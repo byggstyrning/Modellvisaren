@@ -35,6 +35,16 @@
                 </ComboBox>
             </tk:SettingsCard>
 
+            <tk:SettingsCard Header="{loc:T Sv='Visa rum (IfcSpace)', En='Show spaces (IfcSpace)'}"
+                             Description="{loc:T Sv='Rum, schakt och våningsvolymer ritas som massiva lådor som döljer byggnaden och tar klicken som var menade för väggarna. Dolda om du inte slår på dem.', En='Rooms, shafts and storey volumes are drawn as solid boxes that hide the building and take the clicks meant for the walls. Hidden unless you turn them on.'}">
+                <tk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE80F;" />
+                </tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="SpacesSwitch" Toggled="OnSpacesToggled"
+                              AutomationProperties.AutomationId="ShowSpaces"
+                              AutomationProperties.Name="{loc:T Sv='Visa rum (IfcSpace)', En='Show spaces (IfcSpace)'}" />
+            </tk:SettingsCard>
+
             <!-- Disabled, with the reason beside it, in an installation the
                  channel cannot update (Updates.Available). -->
             <tk:SettingsCard x:Name="UpdateCard"

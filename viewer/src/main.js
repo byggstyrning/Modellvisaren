@@ -7,12 +7,14 @@
  * and reports back. The properties pane is the app's, in WinUI; what crosses
  * over is plain JSON (src/props.js).
  *
- * host -> page   {type:"open", url, name}   {type:"clear"}   {type:"fit"}
+ * host -> page   {type:"open", url, name, size, slice}   {type:"clear"}   {type:"fit"}
+ *                {type:"settings", spaces, theme}
  * page -> host   {type:"ready"}   {type:"progress", share}   {type:"opened", name}
  *                {type:"failed", message}   {type:"select", item}   (item null = nothing)
  *
- * The page is opened with ?lang=sv|en and ?theme=light|dark: the section tool
- * in the corner is the one piece of UI the page draws itself.
+ * The page is opened with ?lang=sv|en, ?theme=light|dark and ?spaces=0|1;
+ * `settings` changes the last two while it runs. The section tool in the
+ * corner is the one piece of UI the page draws itself.
  */
 
 import * as THREE from "three";
@@ -21,12 +23,20 @@ import { RenderedFaces } from "@thatopen/fragments";
 import CameraControls from "camera-controls";
 import { ITEM_QUERY, describe } from "./props.js";
 import { AXES, fromFace, plane as cutAt, range as cutRange } from "./section.js";
+import { fetchSlices, reader } from "./slices.js";
 
 const query = new URLSearchParams(location.search);
 const english = query.get("lang") === "en";
 const t = (sv, en) => (english ? en : sv);
 document.documentElement.lang = english ? "en" : "sv";
 document.documentElement.dataset.theme = query.get("theme") === "light" ? "light" : "dark";
+
+/**
+ * Whether IfcSpace is drawn. OFF unless the app says otherwise (Inställningar):
+ * a space is a room-sized solid box that swallows the building and takes the
+ * clicks meant for the walls inside it. The app owns the choice.
+ */
+let showSpaces = query.get("spaces") === "1";
 
 // ------------------------------------------------------------------ the host
 
@@ -50,6 +60,25 @@ function post(message) {
 
 function report(error) {
   post({ type: "failed", message: String(error?.message ?? error) });
+}
+
+/**
+ * web-ifc runs in 32-bit WebAssembly: 4 GB at most, and a model that needs
+ * more ends in an abort or an allocation error whose text means nothing to a
+ * user. Say what it is, with the size. After such an abort the WASM module is
+ * unusable, so the page starts over (see the "open" message below).
+ */
+function tooBig(error, size) {
+  const text = String(error?.message ?? error);
+  if (/memory|OOM|Aborted|allocat|RangeError|out of bounds/i.test(text)) {
+    const gb = (size / 1e9).toLocaleString(english ? "en-GB" : "sv-SE", { maximumFractionDigits: 1 });
+    const failure = new Error(t(
+      `Modellen (${gb} GB) är för stor för visarens IFC-läsare, som har 4 GB minne. (${text})`,
+      `The model (${gb} GB) is too large for the viewer's IFC reader, which has 4 GB of memory. (${text})`));
+    failure.fatal = true;
+    return failure;
+  }
+  return error;
 }
 
 // ----------------------------------------------------------------- the world
@@ -129,26 +158,40 @@ async function close() {
   }
 }
 
-async function open(url, name) {
+/**
+ * Opens a model: its slices first (the first third of the progress bar), then
+ * web-ifc reads them through a callback while fragments converts (the rest).
+ * The slices are dropped as soon as the conversion is done; what is drawn and
+ * what the properties come from is the fragments model.
+ */
+async function open(url, name, size, slice) {
   const mine = ++generation;
   await ready;
   await close();
   post({ type: "progress", share: 0 });
 
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`);
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  bench.stage = "reading";
+  let slices = await fetchSlices(url, size, slice, {
+    onProgress: (share) => post({ type: "progress", share: share / 3 }),
+  });
   if (mine !== generation) {
     return;
   }
   bench.stage = "converting";
-  const loaded = await loader.load(bytes, true, `${mine}:${name}`, {
-    processData: {
-      progressCallback: (share) => post({ type: "progress", share }),
-    },
-  });
+  let loaded;
+  try {
+    loaded = await loader.load(new Uint8Array(0), true, `${mine}:${name}`, {
+      processData: {
+        readFromCallback: true,
+        readCallback: reader(slices, slice),
+        progressCallback: (share) => post({ type: "progress", share: 1 / 3 + (share * 2) / 3 }),
+      },
+    });
+  } catch (error) {
+    throw tooBig(error, size);
+  } finally {
+    slices = null;
+  }
   if (mine !== generation) {
     await fragments.core.disposeModel(loaded.modelId);
     return;
@@ -160,6 +203,7 @@ async function open(url, name) {
   // it is given here, and without them a click lands on what is cut away.
   model.getClippingPlanesEvent = () => world.renderer.clippingPlanes.slice();
   world.scene.three.add(model.object);
+  await applySpaces();
   bench.stage = "updating";
   await fragments.core.update(true);
   bench.stage = "fitting";
@@ -191,6 +235,40 @@ async function fit(smooth = true) {
   grid.three.position.set(sphere.center.x, box.min.y, sphere.center.z);
   world.camera.controls.fitToSphere(sphere, smooth).catch(report);
   await fragments.core.update(true);
+}
+
+// ------------------------------------------------------------------- spaces
+
+// CASE-INSENSITIVE on purpose: fragments keeps the category as the schema
+// writes it (`IfcSpace`) in one place and upper-case (`IFCSPACE`) in another,
+// and a pattern that matches nothing hides nothing WITHOUT failing - the
+// setting just looks dead (Koordinatverktyget, viewer/src/world.js).
+const SPACES = /^ifcspace$/i;
+
+/**
+ * Shows or hides every IfcSpace in the open model. Hidden spaces are not
+ * picked either; a space that is selected when they are hidden is let go.
+ * Never fails the model: one that will not answer is drawn whole.
+ */
+async function applySpaces() {
+  if (!model) {
+    return;
+  }
+  try {
+    const found = await model.getItemsOfCategories([SPACES]);
+    const ids = Object.values(found ?? {}).flat();
+    bench.spaces = ids.length;
+    if (ids.length === 0) {
+      return;
+    }
+    await model.setVisible(ids, showSpaces);
+    if (!showSpaces && picked !== null && ids.includes(picked)) {
+      await select(null);
+    }
+    await fragments.core.update(true);
+  } catch (error) {
+    console.warn("spaces", error);
+  }
 }
 
 // ------------------------------------------------------------------ section
@@ -446,8 +524,14 @@ window.addEventListener("keydown", (event) => {
 function receive(message) {
   switch (message.type) {
     case "open":
-      open(message.url, message.name).catch((error) => {
+      open(message.url, message.name, message.size, message.slice).catch((error) => {
         report(error);
+        if (error?.fatal && webview) {
+          // A WASM abort leaves web-ifc unusable: start the page over. The
+          // app has already dropped the model, so the reload opens nothing.
+          // Not on the bench, whose URL would open the same model again.
+          setTimeout(() => location.reload(), 200);
+        }
       });
       break;
     case "clear":
@@ -456,6 +540,15 @@ function receive(message) {
       break;
     case "fit":
       fit().catch(report);
+      break;
+    case "settings":
+      if (message.theme === "light" || message.theme === "dark") {
+        document.documentElement.dataset.theme = message.theme;
+      }
+      if (typeof message.spaces === "boolean" && message.spaces !== showSpaces) {
+        showSpaces = message.spaces;
+        applySpaces().catch(report);
+      }
       break;
     default:
       break;
@@ -475,7 +568,9 @@ if (webview) {
   bench.receive = receive;
   const asked = new URLSearchParams(location.search).get("model");
   if (asked) {
-    receive({ type: "open", url: asked, name: decodeURIComponent(asked.split("/").pop()) });
+    fetch(`${asked}?size`).then((r) => r.json()).then(({ size }) => receive({
+      type: "open", url: asked, name: decodeURIComponent(asked.split("/").pop()), size, slice: 32 * 1024 * 1024,
+    })).catch(report);
   }
 }
 

@@ -33,6 +33,16 @@ public sealed partial class ModelViewer : UserControl
 
     private const string ModelPath = "/model/";
 
+    /// <summary>
+    /// The largest piece of a model one request may carry. The model is NEVER
+    /// served whole: a 1.3 GB IFC served as one response took the whole app
+    /// down - the WebView2 code inside this process aborted on out-of-memory
+    /// (0xe0000008, Chromium's OOM code) eight seconds after the open
+    /// (2026-10-01, Operan A1-400). The page asks for slices by
+    /// <c>?offset=&amp;length=</c> and feeds them to web-ifc as it reads.
+    /// </summary>
+    public const int SliceBytes = 32 * 1024 * 1024;
+
     private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         [".html"] = "text/html; charset=utf-8",
@@ -85,11 +95,23 @@ public sealed partial class ModelViewer : UserControl
         _count++;
         var url = $"https://{ViewerHost}{ModelPath}{_count}/{Uri.EscapeDataString(Path.GetFileName(path))}";
         _model = (path, url);
+        long size;
+        try
+        {
+            size = new FileInfo(path).Length;
+        }
+        catch (Exception exception)
+        {
+            Failed?.Invoke(this, exception.Message);
+            return;
+        }
         _pendingOpen = new JsonObject
         {
             ["type"] = "open",
             ["url"] = url,
             ["name"] = Path.GetFileName(path),
+            ["size"] = size,
+            ["slice"] = SliceBytes,
         }.ToJsonString();
         if (!_started)
         {
@@ -102,6 +124,18 @@ public sealed partial class ModelViewer : UserControl
     public void ClearSelection() => Post("{\"type\":\"clear\"}");
 
     public void Fit() => Post("{\"type\":\"fit\"}");
+
+    /// <summary>
+    /// Tells a running page the choices that can change while it runs: the
+    /// theme and whether IfcSpace is drawn. A page that is not ready yet gets
+    /// them in its URL instead.
+    /// </summary>
+    public void ApplySettings() => Post(new JsonObject
+    {
+        ["type"] = "settings",
+        ["spaces"] = ViewerSettings.ShowSpaces,
+        ["theme"] = ThemeCode(),
+    }.ToJsonString());
 
     private async Task StartAsync()
     {
@@ -159,11 +193,12 @@ public sealed partial class ModelViewer : UserControl
                 }
             };
             core.WebMessageReceived += OnWebMessage;
+            core.ProcessFailed += OnProcessFailed;
             core.AddWebResourceRequestedFilter($"https://{ViewerHost}/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += OnResourceRequested;
             await WatchPageErrorsAsync(core);
 
-            core.Navigate($"https://{ViewerHost}/index.html?lang={Lang.Code}&theme={ThemeCode()}");
+            core.Navigate($"https://{ViewerHost}/index.html?lang={Lang.Code}&theme={ThemeCode()}&spaces={(ViewerSettings.ShowSpaces ? 1 : 0)}");
             View.Visibility = Visibility.Visible;
             Fallback.Visibility = Visibility.Collapsed;
             _started = true;
@@ -268,6 +303,7 @@ public sealed partial class ModelViewer : UserControl
                 Opened?.Invoke(this, message.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty);
                 break;
             case "failed":
+                _pendingOpen = null;
                 var reason = message.TryGetProperty("message", out var m) ? m.GetString() ?? string.Empty : string.Empty;
                 DiagnosticLog.Write("modellvisare", null, new[] { reason });
                 Failed?.Invoke(this, reason);
@@ -283,6 +319,67 @@ public sealed partial class ModelViewer : UserControl
         }
     }
 
+    /// <summary>
+    /// The viewer's browser process died - in practice a model too big for the
+    /// WebAssembly IFC reader, which has 4 GB. The app must not go with it: say
+    /// what happened, forget the model (so the reload does not open it again)
+    /// and give the page a fresh start.
+    ///
+    /// UNRESPONSIVE IS NOT DEAD. web-ifc parses on the page's main thread, and
+    /// a big model keeps it busy for a minute or more; WebView2 reports that as
+    /// RenderProcessUnresponsive. Reloading on it killed a 1.3 GB open that
+    /// would have finished (2026-10-01, Operan A1-400, 1 368 MB: reported
+    /// unresponsive 87 s in). It is logged and waited out.
+    /// </summary>
+    private void OnProcessFailed(CoreWebView2 sender, CoreWebView2ProcessFailedEventArgs args)
+    {
+        var busy = args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive;
+        DiagnosticLog.Write(busy ? "modellvisare: sidan är upptagen (väntar)" : "modellvisare: processen föll", null, new[]
+        {
+            $"kind   : {args.ProcessFailedKind}",
+            $"reason : {args.Reason}",
+            $"exit   : {args.ExitCode}",
+            $"model  : {_model?.Path ?? "-"}",
+        });
+        if (busy)
+        {
+            return;
+        }
+        var exited = args.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited
+            or CoreWebView2ProcessFailedKind.BrowserProcessExited;
+        if (!exited)
+        {
+            // A GPU or utility process: Chromium restarts those by itself.
+            return;
+        }
+        _ready = false;
+        var hadOpen = _pendingOpen is not null;
+        _pendingOpen = null;
+        var size = _model is { } model && File.Exists(model.Path) ? new FileInfo(model.Path).Length : 0;
+        Failed?.Invoke(this, args.Reason == CoreWebView2ProcessFailedReason.OutOfMemory || (hadOpen && size > 0)
+            ? Lang.T(
+                $"visaren tog slut på minne ({size / 1e9:0.0} GB). Modellen är för stor att läsa här.",
+                $"the viewer ran out of memory ({size / 1e9:0.0} GB). The model is too large to read here.")
+            : Lang.T("visaren stannade och har startats om.", "the viewer stopped and has been restarted."));
+        try
+        {
+            if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                // The whole browser is gone: a new one on the next Open.
+                _started = false;
+                View.Close();
+            }
+            else
+            {
+                sender.Reload();
+            }
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("modellvisare: omstart", exception);
+        }
+    }
+
     private void Post(string message)
     {
         if (!_ready || _closed || View.CoreWebView2 is not { } core)
@@ -294,6 +391,11 @@ public sealed partial class ModelViewer : UserControl
 
     private void OnResourceRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
     {
+        if (_model is { } model && args.Request.Uri.StartsWith(model.Url + "?", StringComparison.Ordinal))
+        {
+            args.Response = ServeSlice(sender, model.Path, args.Request.Uri);
+            return;
+        }
         var path = Resolve(args.Request.Uri);
         if (path is null)
         {
@@ -316,6 +418,47 @@ public sealed partial class ModelViewer : UserControl
     }
 
     /// <summary>
+    /// One slice of the open model: <c>?offset=N&amp;length=M</c>, at most
+    /// <see cref="SliceBytes"/>, read into memory and answered whole. Asked for
+    /// beyond the end it answers what there is (possibly nothing).
+    /// </summary>
+    private static CoreWebView2WebResourceResponse ServeSlice(CoreWebView2 sender, string path, string uri)
+    {
+        try
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(new Uri(uri).Query);
+            if (!long.TryParse(query["offset"], out var offset) || !int.TryParse(query["length"], out var length)
+                || offset < 0 || length <= 0 || length > SliceBytes)
+            {
+                return sender.Environment.CreateWebResourceResponse(null, 400, "Bad slice", string.Empty);
+            }
+            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var available = (int)Math.Max(0, Math.Min(length, file.Length - offset));
+            var buffer = new byte[available];
+            file.Seek(offset, SeekOrigin.Begin);
+            var read = 0;
+            while (read < available)
+            {
+                var got = file.Read(buffer, read, available - read);
+                if (got <= 0)
+                {
+                    break;
+                }
+                read += got;
+            }
+            var stream = new MemoryStream(buffer, 0, read, writable: false);
+            return sender.Environment.CreateWebResourceResponse(
+                stream.AsRandomAccessStream(), 200, "OK",
+                "Content-Type: application/octet-stream\r\nCache-Control: no-store");
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("modellvisare", exception, new[] { path, uri });
+            return sender.Environment.CreateWebResourceResponse(null, 500, "Read failed", string.Empty);
+        }
+    }
+
+    /// <summary>
     /// The file behind a request, or null. The model only by the exact URL
     /// handed out; a bundle file only when its RESOLVED path lies inside the
     /// bundle, so ".." in a request buys nothing.
@@ -324,7 +467,8 @@ public sealed partial class ModelViewer : UserControl
     {
         if (_model is { } model && string.Equals(uri, model.Url, StringComparison.Ordinal))
         {
-            return File.Exists(model.Path) ? model.Path : null;
+            // Never the whole model in one response; see SliceBytes.
+            return null;
         }
         if (_bundle is null || !Uri.TryCreate(uri, UriKind.Absolute, out var address))
         {

@@ -11,7 +11,7 @@
  */
 
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { open as openFile, readFile, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,11 +31,32 @@ const TYPES = {
 };
 
 createServer(async (request, response) => {
-  const path = decodeURIComponent(new URL(request.url, "http://x").pathname);
+  const address = new URL(request.url, "http://x");
+  const path = decodeURIComponent(address.pathname);
   try {
     let file;
     if (path.startsWith("/model/") && model && basename(path) === basename(model)) {
-      file = model;
+      // As the app serves it: ?size, or a slice by ?offset=&length=, never whole.
+      if (address.searchParams.has("size")) {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ size: (await stat(model)).size }));
+        return;
+      }
+      const offset = Number(address.searchParams.get("offset"));
+      const length = Number(address.searchParams.get("length"));
+      if (!(length > 0 && length <= 32 * 1024 * 1024 && offset >= 0)) {
+        throw new Error("slices only");
+      }
+      const handle = await openFile(model, "r");
+      try {
+        const buffer = Buffer.alloc(length);
+        const { bytesRead } = await handle.read(buffer, 0, length, offset);
+        response.writeHead(200, { "Content-Type": "application/octet-stream" });
+        response.end(buffer.subarray(0, bytesRead));
+      } finally {
+        await handle.close();
+      }
+      return;
     } else {
       file = normalize(join(bundle, path === "/" ? "index.html" : path));
       if (!file.startsWith(bundle)) {

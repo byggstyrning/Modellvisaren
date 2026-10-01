@@ -64,3 +64,21 @@ in a clicked face and turned toward the viewer. A slider moves it; there is no m
 loader's COORDINATE_TO_ORIGIN makes the viewer's frame differ from the project's levels. A section box (six
 planes) was not built: one plane answers "look inside here", and a box is a second tool's worth of UI.
 That Open's logo moved to the bottom right to leave the corner to the tool; it is kept, as they ask.
+
+## 10 · A model is served in slices, never whole
+
+The app answers the viewer's requests for a model only in slices of at most 32 MB (`?offset=&length=`); the page
+fetches them, keeps them as separate buffers and feeds web-ifc through its read callback
+(`OpenModelFromCallback`), and drops them once fragments has converted the model. Version 1.0.0 served the file
+as one response, and a 1.3 GB IFC took the whole app down: the WebView2 code inside the app's own process aborted
+with Chromium's out-of-memory code 0xe0000008 eight seconds after the open. With slices the same file opens in
+97 s. The viewer's own failures are contained too: a renderer that exits is reported and reloaded, and
+"unresponsive" - which a long web-ifc parse on the main thread always triggers - is logged and waited out,
+because reloading on it killed an open that would have finished.
+
+## 11 · IfcSpace is hidden by default
+
+As in Koordinatverktyget: a space is a solid box the size of the room, so drawn it hides the building and takes
+the clicks meant for the walls inside it. Off by default, on from Inställningar (`ViewerSettings.ShowSpaces`),
+sent to the page in its URL and, while it runs, as a `settings` message. The model page is kept while the user
+is in Inställningar, so changing the setting does not reopen the model - for a big one that is minutes.

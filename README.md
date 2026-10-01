@@ -26,6 +26,15 @@ against GitHub (below).
 
 One model is open at a time; opening another replaces it.
 
+**Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
+hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either.
+
+**Big models open, slowly.** The Operan A1 model (1.37 GB, IFC2X3) opens in about 97 s on the development
+machine, and the progress line says *läser* (reading) and then *bearbetar* (processing) with a percentage. The
+window may stop answering for a while during the processing; that is web-ifc working, and it is waited out. The
+ceiling is web-ifc's: it runs in 32-bit WebAssembly with 4 GB of memory. A model too big for that is reported
+as too large, and the viewer restarts on its own - the app does not go down with it.
+
 ### The section tool
 
 One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does; *X* and *Y* cut

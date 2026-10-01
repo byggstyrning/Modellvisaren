@@ -1,0 +1,81 @@
+/**
+ * A model held as SLICES, and read back as one file.
+ *
+ * The app never serves a model whole (Views/ModelViewer.xaml.cs, SliceBytes):
+ * a 1.3 GB IFC as one response killed the app. The page fetches it in slices,
+ * keeps them as they arrive - no single allocation the size of the file - and
+ * hands web-ifc a read callback over them (OpenModelFromCallback), which asks
+ * for (offset, size) pieces that may straddle two slices.
+ *
+ * Pure apart from `fetchSlices`, which takes the fetch to use, so the
+ * arithmetic is asserted on in test/slices.test.mjs without a network.
+ */
+
+/** The slices a file of `size` bytes is fetched as: [{offset, length}]. */
+export function plan(size, slice) {
+  const parts = [];
+  for (let offset = 0; offset < size; offset += slice) {
+    parts.push({ offset, length: Math.min(slice, size - offset) });
+  }
+  return parts;
+}
+
+/**
+ * Fetches every slice of `url`, a few at a time. `onProgress(share)` is told
+ * how much has arrived. Returns the slices in file order.
+ */
+export async function fetchSlices(url, size, slice, { fetchImpl = fetch, parallel = 4, onProgress } = {}) {
+  const parts = plan(size, slice);
+  const slices = new Array(parts.length);
+  let next = 0;
+  let done = 0;
+  async function worker() {
+    while (next < parts.length) {
+      const index = next++;
+      const { offset, length } = parts[index];
+      const response = await fetchImpl(`${url}?offset=${offset}&length=${length}`);
+      if (!response.ok) {
+        throw new Error(`${response.status} ${response.statusText}`);
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength !== length) {
+        throw new Error(`slice at ${offset}: ${bytes.byteLength} bytes, expected ${length}`);
+      }
+      slices[index] = bytes;
+      done += length;
+      onProgress?.(done / size);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(parallel, parts.length) }, worker));
+  return slices;
+}
+
+/**
+ * web-ifc's read callback over the slices: (offset, size) -> the bytes there,
+ * fewer at the end of the file, none past it. A piece inside one slice is a
+ * view on it (no copy); one that straddles slices is assembled.
+ */
+export function reader(slices, slice) {
+  const total = slices.reduce((sum, s) => sum + s.byteLength, 0);
+  return (offset, size) => {
+    const end = Math.min(offset + size, total);
+    if (offset >= end) {
+      return new Uint8Array(0);
+    }
+    const first = Math.floor(offset / slice);
+    const last = Math.floor((end - 1) / slice);
+    if (first === last) {
+      const start = offset - first * slice;
+      return slices[first].subarray(start, start + (end - offset));
+    }
+    const out = new Uint8Array(end - offset);
+    let written = 0;
+    for (let index = first; index <= last; index++) {
+      const from = index === first ? offset - first * slice : 0;
+      const to = index === last ? end - last * slice : slices[index].byteLength;
+      out.set(slices[index].subarray(from, to), written);
+      written += to - from;
+    }
+    return out;
+  };
+}

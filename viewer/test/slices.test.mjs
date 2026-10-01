@@ -1,0 +1,43 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fetchSlices, plan, reader } from "../src/slices.js";
+
+const file = Uint8Array.from({ length: 1000 }, (_, i) => i % 251);
+
+/** A fetch that serves `file` by ?offset=&length=, as the app does. */
+function fakeFetch(url) {
+  const query = new URL(url, "https://x").searchParams;
+  const offset = Number(query.get("offset"));
+  const length = Number(query.get("length"));
+  const body = file.slice(offset, offset + length);
+  return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(body.buffer) });
+}
+
+test("a file is planned as whole slices and a short last one", () => {
+  assert.deepEqual(plan(1000, 300), [
+    { offset: 0, length: 300 },
+    { offset: 300, length: 300 },
+    { offset: 600, length: 300 },
+    { offset: 900, length: 100 },
+  ]);
+  assert.deepEqual(plan(0, 300), []);
+});
+
+test("fetched slices read back as the file, across slice boundaries", async () => {
+  const seen = [];
+  const slices = await fetchSlices("/model/1/a.ifc", file.length, 300, {
+    fetchImpl: fakeFetch,
+    onProgress: (share) => seen.push(share),
+  });
+  assert.equal(seen.at(-1), 1);
+  const read = reader(slices, 300);
+  for (const [offset, size] of [[0, 10], [295, 10], [250, 700], [0, 1000], [990, 50], [1000, 10], [599, 2]]) {
+    const expected = file.slice(offset, Math.min(offset + size, 1000));
+    assert.deepEqual([...read(offset, size)], [...expected], `${offset}+${size}`);
+  }
+});
+
+test("a slice that comes back short is an error, not a corrupt model", async () => {
+  const short = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(5)) });
+  await assert.rejects(fetchSlices("/m", 1000, 300, { fetchImpl: short }), /expected 300/);
+});

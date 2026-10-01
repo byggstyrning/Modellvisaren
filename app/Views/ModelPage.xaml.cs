@@ -28,26 +28,70 @@ public sealed partial class ModelPage : Page
 
     private static bool _launchFileTaken;
 
+    /// <summary>When the open started, for the log line that says how long it took.</summary>
+    private DateTime _openedAt;
+
+    private static long SizeOf(string path)
+    {
+        try
+        {
+            return new FileInfo(path).Length;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
     public ModelPage()
     {
         InitializeComponent();
+        // KEPT while the user is in Inställningar or Om: a new page would open
+        // the model again, which for a 1.3 GB model is minutes. A language
+        // change still replaces the frame, and that one does reopen.
+        NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
+        ViewerSettings.Changed += (_, _) => Viewer.ApplySettings();
         Viewer.Progress += (_, share) =>
         {
             Progress.Visibility = Visibility.Visible;
             Progress.IsIndeterminate = share <= 0 || share >= 1;
             Progress.Value = share;
+            // A big model takes minutes; the number says it is moving. The
+            // first third is reading the file, the rest converting it.
+            if (_current is { } path)
+            {
+                FileText.Text = share < 1.0 / 3
+                    ? Lang.T($"{path} — läser {share * 3:P0}", $"{path} — reading {share * 3:P0}")
+                    : Lang.T($"{path} — bearbetar {(share - 1.0 / 3) * 1.5:P0}", $"{path} — processing {(share - 1.0 / 3) * 1.5:P0}");
+            }
         };
         Viewer.Opened += (_, _) =>
         {
             Progress.Visibility = Visibility.Collapsed;
             FitButton.IsEnabled = true;
             OpenButton.IsEnabled = true;
+            if (_current is { } path)
+            {
+                FileText.Text = path;
+                DiagnosticLog.Write("öppnad", null, new[]
+                {
+                    $"file    : {path}",
+                    $"size    : {SizeOf(path) / 1e6:0} MB",
+                    $"seconds : {(DateTime.Now - _openedAt).TotalSeconds:0}",
+                });
+            }
         };
         Viewer.Failed += (_, reason) =>
         {
             Progress.Visibility = Visibility.Collapsed;
             OpenButton.IsEnabled = true;
             FileText.Text = Lang.T($"Kunde inte öppna: {reason}", $"Could not open: {reason}");
+            DiagnosticLog.Write("kunde inte öppna", null, new[]
+            {
+                $"file    : {_current ?? "-"}",
+                $"size    : {(_current is { } p ? SizeOf(p) / 1e6 : 0):0} MB",
+                $"reason  : {reason}",
+            });
         };
         Viewer.Selected += (_, item) => ShowItem(item);
         ShowItem(null);
@@ -78,9 +122,17 @@ public sealed partial class ModelPage : Page
         }
     }
 
+    /// <summary>Back from Inställningar: the theme may have changed under the kept page.</summary>
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs args)
+    {
+        base.OnNavigatedTo(args);
+        Viewer.ApplySettings();
+    }
+
     private void Open(string path)
     {
         _current = path;
+        _openedAt = DateTime.Now;
         EmptyState.Visibility = Visibility.Collapsed;
         FitButton.IsEnabled = false;
         FileText.Text = path;
