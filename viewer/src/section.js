@@ -90,3 +90,25 @@ export function plane(direction, offset, flipped = false) {
 export function keeps({ normal, constant }, point) {
   return dot(normal, point) + constant >= 0;
 }
+
+/**
+ * Dragging the cut: where along the cut's axis the mouse ray passes closest.
+ * The axis is the line through `origin` along `direction` (unit), the ray
+ * starts at `rayOrigin` going `rayDirection` (unit). Returns the OFFSET (d·p)
+ * of that closest point, or null when the ray runs (nearly) along the axis -
+ * looking straight down on a plan cut - and the caller falls back to the
+ * mouse's vertical movement.
+ */
+export function offsetAlongAxis(origin, direction, rayOrigin, rayDirection) {
+  const d = unit(direction);
+  const r = unit(rayDirection);
+  const w = [origin[0] - rayOrigin[0], origin[1] - rayOrigin[1], origin[2] - rayOrigin[2]];
+  const b = dot(d, r);
+  const denominator = 1 - b * b;
+  if (denominator < 0.02) {
+    return null;
+  }
+  // Closest points between two lines: origin + t d and rayOrigin + u r.
+  const t = (b * dot(r, w) - dot(d, w)) / denominator;
+  return dot(d, origin) + t;
+}

@@ -1,0 +1,161 @@
+/**
+ * The section gizmo: the cut drawn in the model - a translucent plane the size
+ * of the model, outlined - with a double arrow through its middle that is
+ * grabbed and dragged to move the cut. main.js owns the cut; this draws it and
+ * says whether a pointer is on the arrow.
+ *
+ * UNCLIPPED ON PURPOSE. The cut is a GLOBAL renderer clipping plane, and three
+ * applies those to every material that carries the clipping shader chunks -
+ * which every built-in material does. The gizmo lies exactly in the cut, so a
+ * built-in material would flicker in and out of it, and the arrow's far half
+ * would be cut off. A ShaderMaterial without the clipping chunks is never
+ * clipped, so the gizmo is drawn with those.
+ */
+
+import * as THREE from "three";
+
+const VERTEX = /* glsl */ `
+  void main() {
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const FRAGMENT = /* glsl */ `
+  uniform vec3 colour;
+  uniform float opacity;
+  void main() {
+    gl_FragColor = vec4(colour, opacity);
+  }
+`;
+
+function flat(colour, opacity, { depthTest = true } = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+    uniforms: {
+      colour: { value: new THREE.Color(colour) },
+      opacity: { value: opacity },
+    },
+    transparent: opacity < 1,
+    depthWrite: false,
+    depthTest,
+    side: THREE.DoubleSide,
+    // Explicit: no clipping chunks in the shader, so the cut never cuts this.
+    clipping: false,
+  });
+}
+
+/** Builds the gizmo and adds it to `scene`, hidden. */
+export function createGizmo(scene, accent = "#e8735a") {
+  const root = new THREE.Object3D();
+  root.visible = false;
+  root.renderOrder = 10;
+  scene.add(root);
+
+  // The plane: unit square in XY, scaled to the model and turned so its normal
+  // (local +Z) is the cut's direction.
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), flat(accent, 0.1));
+  sheet.renderOrder = 10;
+  const outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+    flat(accent, 0.9),
+  );
+  outline.renderOrder = 11;
+  const plane = new THREE.Object3D();
+  plane.add(sheet, outline);
+  root.add(plane);
+
+  // The arrow: a shaft and a head at each end along local +Z, drawn over the
+  // model (no depth test) so it can always be found and grabbed. A wider,
+  // invisible hit volume makes it easy to catch with the mouse.
+  const arrow = new THREE.Object3D();
+  const handle = flat(accent, 1, { depthTest: false });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.4, 12), handle);
+  shaft.rotation.x = Math.PI / 2;
+  const headUp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 20), handle);
+  headUp.rotation.x = Math.PI / 2;
+  headUp.position.z = 0.85;
+  const headDown = headUp.clone();
+  headDown.rotation.x = -Math.PI / 2;
+  headDown.position.z = -0.85;
+  const grab = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.22, 2.1, 8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  grab.rotation.x = Math.PI / 2;
+  for (const part of [shaft, headUp, headDown]) {
+    part.renderOrder = 12;
+  }
+  arrow.add(shaft, headUp, headDown, grab);
+  root.add(arrow);
+
+  const raycaster = new THREE.Raycaster();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const centre = new THREE.Vector3();
+  let arrowLength = 1;
+
+  return {
+    /** The point on the cut the arrow stands on, in scene space. */
+    centre,
+
+    /**
+     * Places the gizmo for a cut along `direction` (unit array) at `offset`,
+     * sized from the model's box (THREE.Box3).
+     */
+    place(direction, offset, box) {
+      const d = new THREE.Vector3(...direction);
+      root.quaternion.setFromUnitVectors(zAxis, d);
+      // The plane is sized to the model's outline ACROSS the cut: the box's
+      // eight corners measured along the plane's own two axes. Sized from the
+      // box diagonal instead, it filled the view and hid the model.
+      const u = new THREE.Vector3(1, 0, 0).applyQuaternion(root.quaternion);
+      const v = new THREE.Vector3(0, 1, 0).applyQuaternion(root.quaternion);
+      let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+      for (const x of [box.min.x, box.max.x]) {
+        for (const y of [box.min.y, box.max.y]) {
+          for (const z of [box.min.z, box.max.z]) {
+            const corner = new THREE.Vector3(x, y, z);
+            uMin = Math.min(uMin, corner.dot(u));
+            uMax = Math.max(uMax, corner.dot(u));
+            vMin = Math.min(vMin, corner.dot(v));
+            vMax = Math.max(vMax, corner.dot(v));
+          }
+        }
+      }
+      const width = Math.max(uMax - uMin, 0.1);
+      const height = Math.max(vMax - vMin, 0.1);
+      // The outline's centre, on the cut.
+      centre.copy(u).multiplyScalar((uMin + uMax) / 2)
+        .addScaledVector(v, (vMin + vMax) / 2)
+        .addScaledVector(d, offset);
+      root.position.copy(centre);
+      plane.scale.set(width * 1.06, height * 1.06, 1);
+      arrowLength = Math.max(Math.max(width, height) * 0.1, 0.5);
+      arrow.scale.setScalar(arrowLength);
+      root.visible = true;
+    },
+
+    hide() {
+      root.visible = false;
+    },
+
+    get visible() {
+      return root.visible;
+    },
+
+    /** Whether the pointer at normalised device coordinates `ndc` is on the arrow. */
+    onArrow(ndc, camera) {
+      if (!root.visible) {
+        return false;
+      }
+      raycaster.setFromCamera(ndc, camera);
+      return raycaster.intersectObject(arrow, true).length > 0;
+    },
+
+    /** Highlights the arrow while it is hovered or dragged. */
+    hot(on) {
+      handle.uniforms.opacity.value = 1;
+      handle.uniforms.colour.value.set(on ? "#ffb39e" : accent);
+    },
+  };
+}

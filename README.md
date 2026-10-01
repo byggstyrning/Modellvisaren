@@ -40,7 +40,8 @@ as too large, and the viewer restarts on its own - the app does not go down with
 One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does; *X* and *Y* cut
 across the IFC's own axes. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
 cut in that face, turned toward you, so what is in front of the face is cut away — click a façade and drag
-into the building. The slider moves the cut, ⇅ keeps the other side, pressing the active button again turns
+into the building. The cut is drawn in the model as a translucent plane with a double arrow through it: grab
+the arrow and drag it back and forth to move the cut (the slider follows). The slider moves the cut too, ⇅ keeps the other side, pressing the active button again turns
 the cut off, and `Esc` cancels a *Klicka yta* that is still waiting for its click. A click on the model while
 a cut is on picks what is visible, never what is cut away.
 

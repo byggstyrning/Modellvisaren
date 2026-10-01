@@ -22,7 +22,8 @@ import * as OBC from "@thatopen/components";
 import { RenderedFaces } from "@thatopen/fragments";
 import CameraControls from "camera-controls";
 import { ITEM_QUERY, describe } from "./props.js";
-import { AXES, fromFace, plane as cutAt, range as cutRange } from "./section.js";
+import { AXES, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
+import { createGizmo } from "./gizmo.js";
 import { fetchSlices, reader } from "./slices.js";
 
 const query = new URLSearchParams(location.search);
@@ -283,6 +284,11 @@ async function applySpaces() {
  * The plane is a renderer clipping plane, so it cuts everything drawn, and it
  * is handed to the model's worker (getClippingPlanesEvent above) so picking
  * agrees with what is on screen.
+ *
+ * The cut is also DRAWN (src/gizmo.js): a translucent plane where it is, and a
+ * double arrow through it that is grabbed and dragged along the cut's
+ * direction. A press on the arrow is the drag's alone - not an orbit, not a
+ * pick - and the slider follows it.
  */
 const section = (() => {
   const tool = document.getElementById("section");
@@ -297,6 +303,11 @@ const section = (() => {
   /** True between pressing "face" and clicking a face in the model. */
   let armed = false;
   let span = { min: 0, max: 1 };
+  const gizmo = createGizmo(world.scene.three);
+  /** The cut's current offset along `direction`, in scene metres. */
+  let offset = 0;
+  /** While the arrow is being dragged: where the press started. */
+  let dragging = null;
 
   document.getElementById("section-title").textContent = t("Snitt", "Section");
   const LABELS = {
@@ -328,9 +339,17 @@ const section = (() => {
       return;
     }
     const at = span.min + (span.max - span.min) * (Number(slider.value) / 1000);
-    const { normal, constant } = cutAt(direction, at, flipped);
+    moveTo(at);
+  }
+
+  /** Puts the cut at `at` (clamped to the model), the gizmo and the slider with it. */
+  function moveTo(at) {
+    offset = Math.min(span.max, Math.max(span.min, at));
+    const { normal, constant } = cutAt(direction, offset, flipped);
     cut.normal.set(...normal);
     cut.constant = constant;
+    slider.value = String(Math.round(((offset - span.min) / (span.max - span.min)) * 1000));
+    gizmo.place(direction, offset, model.box);
     fragments.core.update(true);
   }
 
@@ -340,12 +359,12 @@ const section = (() => {
     direction = along;
     mode = name;
     flipped = false;
-    const share = offset === undefined ? 0.5 : (offset - span.min) / (span.max - span.min);
-    slider.value = String(Math.round(Math.min(1, Math.max(0, share)) * 1000));
     world.renderer.setPlane(true, cut);
     tool.classList.add("active");
     mark(name);
-    apply();
+    // Exactly where asked (a face cut starts IN the face), not rounded to
+    // the slider's thousandths; moveTo sets the slider from it.
+    moveTo(offset === undefined ? (span.min + span.max) / 2 : offset);
   }
 
   function arm(on) {
@@ -400,6 +419,7 @@ const section = (() => {
   function off() {
     mode = null;
     direction = null;
+    gizmo.hide();
     world.renderer.setPlane(false, cut);
     tool.classList.remove("active");
     mark(armed ? "face" : null);
@@ -418,11 +438,77 @@ const section = (() => {
   // neither an orbit (camera-controls listens on the canvas) nor a pick
   // (onStage below).
 
+  // ---- dragging the arrow. Window, capture phase, registered BEFORE the
+  // picking listeners below: a press on the arrow stops right here, so
+  // camera-controls never starts an orbit and no click selects anything.
+  const canvas = world.renderer.three.domElement;
+  const ndcOf = (event) => {
+    const box = canvas.getBoundingClientRect();
+    return new THREE.Vector2(
+      ((event.clientX - box.left) / box.width) * 2 - 1,
+      -((event.clientY - box.top) / box.height) * 2 + 1,
+    );
+  };
+  const rayOf = (event) => {
+    const caster = new THREE.Raycaster();
+    caster.setFromCamera(ndcOf(event), world.camera.three);
+    return caster.ray;
+  };
+
+  window.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !direction || !container.contains(event.target)
+        || !gizmo.onArrow(ndcOf(event), world.camera.three)) {
+      return;
+    }
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    dragging = { y: event.clientY, from: offset };
+    world.camera.controls.enabled = false;
+    gizmo.hot(true);
+    container.classList.add("dragging-cut");
+  }, { capture: true });
+
+  window.addEventListener("pointermove", (event) => {
+    if (dragging) {
+      event.stopImmediatePropagation();
+      const ray = rayOf(event);
+      const along = offsetAlongAxis(
+        gizmo.centre.toArray(), direction, ray.origin.toArray(), ray.direction.toArray());
+      // Looking straight along the axis (down on a plan cut) there is no
+      // closest point: then up and down the screen moves the cut.
+      const at = along ?? dragging.from
+        + ((dragging.y - event.clientY) / canvas.clientHeight) * (span.max - span.min);
+      moveTo(at);
+      return;
+    }
+    if (direction && container.contains(event.target) && event.buttons === 0) {
+      const over = gizmo.onArrow(ndcOf(event), world.camera.three);
+      gizmo.hot(over);
+      container.classList.toggle("over-cut", over);
+    }
+  }, { capture: true });
+
+  const endDrag = (event) => {
+    if (!dragging) {
+      return;
+    }
+    event.stopImmediatePropagation();
+    dragging = null;
+    world.camera.controls.enabled = true;
+    gizmo.hot(false);
+    container.classList.remove("dragging-cut");
+  };
+  window.addEventListener("pointerup", endDrag, { capture: true });
+  window.addEventListener("pointercancel", endDrag, { capture: true });
+
   bench.section = {
     choose,
     off,
     get mode() { return mode; },
     get armed() { return armed; },
+    get offset() { return offset; },
+    get dragging() { return dragging !== null; },
+    gizmo,
     plane: cut,
     slider,
   };

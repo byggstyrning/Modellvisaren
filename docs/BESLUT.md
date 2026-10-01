@@ -82,3 +82,13 @@ As in Koordinatverktyget: a space is a solid box the size of the room, so drawn 
 the clicks meant for the walls inside it. Off by default, on from Inställningar (`ViewerSettings.ShowSpaces`),
 sent to the page in its URL and, while it runs, as a `settings` message. The model page is kept while the user
 is in Inställningar, so changing the setting does not reopen the model - for a big one that is minutes.
+
+## 12 · The cut is drawn, and dragged by its arrow
+
+The active cut is drawn as a translucent plane fitted to the model's outline across it, with a double arrow
+through its middle (`viewer/src/gizmo.js`). A press on the arrow drags the cut along its direction - the offset
+is where the mouse ray passes closest to the arrow's axis, and straight along the axis (looking down on a plan
+cut) the vertical mouse movement stands in. The press is taken in the window's capture phase before the camera
+or picking sees it. The gizmo uses shader materials without the clipping chunks: the cut is a global clipping
+plane, which would otherwise clip the gizmo that lies in it. Only the arrow is grabbable; the plane lets clicks
+through to the model.

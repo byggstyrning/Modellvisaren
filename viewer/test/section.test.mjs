@@ -67,3 +67,18 @@ test("a face cut lands inside its own range, so the slider can start there", () 
   const { min, max } = range(direction, box);
   assert.ok(offset > min && offset < max);
 });
+
+test("dragging finds the offset where the mouse ray passes the axis", async () => {
+  const { offsetAlongAxis } = await import("../src/section.js");
+  // Axis: the X axis through (0, 0, 0). A ray straight down at x = 7.
+  assert.ok(Math.abs(offsetAlongAxis([0, 0, 0], [1, 0, 0], [7, 10, 3], [0, -1, 0]) - 7) < 1e-9);
+  // The same with the axis through (2, 5, 1): the offset is still x = 7.
+  assert.ok(Math.abs(offsetAlongAxis([2, 5, 1], [1, 0, 0], [7, 10, 3], [0, -1, 0]) - 7) < 1e-9);
+  // A slanted ray toward x = 4 on the axis line.
+  const o = [10, 6, 0];
+  const target = [4, 0, 0];
+  const dir = [target[0] - o[0], target[1] - o[1], target[2] - o[2]];
+  assert.ok(Math.abs(offsetAlongAxis([0, 0, 0], [1, 0, 0], o, dir) - 4) < 1e-9);
+  // Looking straight along the axis: no answer, the caller falls back.
+  assert.equal(offsetAlongAxis([0, 0, 0], [0, 1, 0], [0, 10, 0], [0, -1, 0]), null);
+});

@@ -143,3 +143,12 @@ html, body {
 #stage.picking-face canvas {
   cursor: crosshair;
 }
+
+/* The section arrow: a grab hand over it, a grabbing one while dragging. */
+#stage.over-cut canvas {
+  cursor: grab;
+}
+
+#stage.dragging-cut canvas {
+  cursor: grabbing;
+}
