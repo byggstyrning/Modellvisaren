@@ -55,8 +55,15 @@ const LICENCE_NAMES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYI
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 
+// The fragments format the page reads and writes, for the app's cache key: a
+// .frag cached by one fragments version is never handed to another.
+const fragmentsVersion = JSON.parse(
+  await readFile(join(here, "node_modules", "@thatopen", "fragments", "package.json"), "utf8"),
+).version;
+
 await build({
   entryPoints: [join(here, "src", "main.js")],
+  define: { __FRAGMENTS_FORMAT__: JSON.stringify(`fragments-${fragmentsVersion}`) },
   bundle: true,
   format: "iife",
   target: "chrome110",

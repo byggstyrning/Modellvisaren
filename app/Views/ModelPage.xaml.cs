@@ -78,6 +78,7 @@ public sealed partial class ModelPage : Page
                     $"file    : {path}",
                     $"size    : {SizeOf(path) / 1e6:0} MB",
                     $"seconds : {(DateTime.Now - _openedAt).TotalSeconds:0}",
+                    $"from    : {Viewer.LastSource}",
                 });
             }
         };

@@ -67,8 +67,20 @@ public sealed partial class ModelViewer : UserControl
     private bool _ready;
     private bool _closed;
 
-    /// <summary>The last open message, kept until the page is ready for it.</summary>
+    /// <summary>The model waiting to be opened, kept until the page is ready for it.</summary>
     private string? _pendingOpen;
+
+    /// <summary>The fragments format the page reads, from its `ready` (part of the cache key).</summary>
+    private string? _format;
+
+    /// <summary>The cache key of the model being opened; the only key the page may write.</summary>
+    private string? _cacheKey;
+
+    /// <summary>The cached .frag being served for that model, and its URL.</summary>
+    private (string Path, string Url)? _frag;
+
+    /// <summary>Where the last opened model came from: "cache" or "ifc".</summary>
+    public string LastSource { get; private set; } = "ifc";
 
     public ModelViewer()
     {
@@ -95,30 +107,50 @@ public sealed partial class ModelViewer : UserControl
         _count++;
         var url = $"https://{ViewerHost}{ModelPath}{_count}/{Uri.EscapeDataString(Path.GetFileName(path))}";
         _model = (path, url);
-        long size;
-        try
+        if (!File.Exists(path))
         {
-            size = new FileInfo(path).Length;
-        }
-        catch (Exception exception)
-        {
-            Failed?.Invoke(this, exception.Message);
+            Failed?.Invoke(this, Lang.T($"filen finns inte: {path}", $"the file does not exist: {path}"));
             return;
         }
-        _pendingOpen = new JsonObject
-        {
-            ["type"] = "open",
-            ["url"] = url,
-            ["name"] = Path.GetFileName(path),
-            ["size"] = size,
-            ["slice"] = SliceBytes,
-        }.ToJsonString();
+        _pendingOpen = path;
         if (!_started)
         {
             _ = StartAsync();
             return;
         }
-        Post(_pendingOpen);
+        if (_ready)
+        {
+            Post(OpenMessage(path));
+        }
+    }
+
+    /// <summary>
+    /// The `open` message for a model: its slices, and - when the cache holds a
+    /// conversion of this very file in the page's fragments format - the .frag
+    /// to load instead (FragCache). Built when the page is ready, because the
+    /// format is the page's to say.
+    /// </summary>
+    private string OpenMessage(string path)
+    {
+        var size = new FileInfo(path).Length;
+        _cacheKey = _format is { } format ? FragCache.KeyFor(path, format) : null;
+        _frag = null;
+        var message = new JsonObject
+        {
+            ["type"] = "open",
+            ["url"] = _model!.Value.Url,
+            ["name"] = Path.GetFileName(path),
+            ["size"] = size,
+            ["slice"] = SliceBytes,
+            ["cacheKey"] = _cacheKey,
+        };
+        if (_cacheKey is { } key && FragCache.Find(key) is { } cached)
+        {
+            var url = $"https://{ViewerHost}/cache/{_count}/{key}.frag";
+            _frag = (cached, url);
+            message["frag"] = new JsonObject { ["url"] = url, ["size"] = new FileInfo(cached).Length };
+        }
+        return message.ToJsonString();
     }
 
     public void ClearSelection() => Post("{\"type\":\"clear\"}");
@@ -288,9 +320,18 @@ public sealed partial class ModelViewer : UserControl
         {
             case "ready":
                 _ready = true;
+                _format = message.TryGetProperty("format", out var format) ? format.GetString() : null;
                 if (_pendingOpen is { } open)
                 {
-                    Post(open);
+                    try
+                    {
+                        Post(OpenMessage(open));
+                    }
+                    catch (Exception exception)
+                    {
+                        _pendingOpen = null;
+                        Failed?.Invoke(this, exception.Message);
+                    }
                 }
                 break;
             case "progress":
@@ -300,6 +341,7 @@ public sealed partial class ModelViewer : UserControl
                 break;
             case "opened":
                 _pendingOpen = null;
+                LastSource = message.TryGetProperty("from", out var from) ? from.GetString() ?? "ifc" : "ifc";
                 Opened?.Invoke(this, message.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty);
                 break;
             case "failed":
@@ -307,6 +349,20 @@ public sealed partial class ModelViewer : UserControl
                 var reason = message.TryGetProperty("message", out var m) ? m.GetString() ?? string.Empty : string.Empty;
                 DiagnosticLog.Write("modellvisare", null, new[] { reason });
                 Failed?.Invoke(this, reason);
+                break;
+            case "cached":
+                DiagnosticLog.Write("frag-cache: sparad", null, new[]
+                {
+                    $"model  : {_model?.Path ?? "-"}",
+                    $"bytes  : {(message.TryGetProperty("bytes", out var bytes) ? bytes.GetInt64() : 0)}",
+                });
+                break;
+            case "cache-bad":
+                // The page could not load the cached .frag; it reads the IFC
+                // instead and stores a fresh conversion under the same key.
+                DiagnosticLog.Write("frag-cache: kunde inte läsas", null, new[] { $"model  : {_model?.Path ?? "-"}" });
+                FragCache.Forget(_cacheKey);
+                _frag = null;
                 break;
             case "select":
                 Selected?.Invoke(this, message.TryGetProperty("item", out var item) && item.ValueKind == JsonValueKind.Object
@@ -396,6 +452,18 @@ public sealed partial class ModelViewer : UserControl
             args.Response = ServeSlice(sender, model.Path, args.Request.Uri);
             return;
         }
+        if (_frag is { } frag && args.Request.Uri.StartsWith(frag.Url + "?", StringComparison.Ordinal))
+        {
+            args.Response = ServeSlice(sender, frag.Path, args.Request.Uri);
+            return;
+        }
+        if (string.Equals(args.Request.Method, "POST", StringComparison.OrdinalIgnoreCase)
+            && Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var posted)
+            && posted.AbsolutePath.StartsWith("/cache/", StringComparison.Ordinal))
+        {
+            StoreSlice(sender, args, posted);
+            return;
+        }
         var path = Resolve(args.Request.Uri);
         if (path is null)
         {
@@ -415,6 +483,54 @@ public sealed partial class ModelViewer : UserControl
             DiagnosticLog.Write("modellvisare", exception, new[] { path });
             args.Response = sender.Environment.CreateWebResourceResponse(null, 500, "Read failed", string.Empty);
         }
+    }
+
+    /// <summary>
+    /// One slice of a conversion the page hands back to be cached:
+    /// <c>POST /cache/{key}?offset=N&amp;total=T</c>, body = the bytes. Only the
+    /// key of the model being opened is accepted. The body is read off the UI
+    /// thread under a deferral (a POST body does arrive in WebResourceRequested:
+    /// claude-kit patterns/winui-webview2-shell.md).
+    /// </summary>
+    private void StoreSlice(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args, Uri posted)
+    {
+        var key = Uri.UnescapeDataString(posted.AbsolutePath["/cache/".Length..]);
+        var query = System.Web.HttpUtility.ParseQueryString(posted.Query);
+        if (key != _cacheKey || !long.TryParse(query["offset"], out var offset) || !long.TryParse(query["total"], out var total)
+            || args.Request.Content is not { } content)
+        {
+            args.Response = sender.Environment.CreateWebResourceResponse(null, 400, "Not this key", string.Empty);
+            return;
+        }
+        var deferral = args.GetDeferral();
+        var queue = DispatcherQueue;
+        _ = Task.Run(() =>
+        {
+            bool stored;
+            try
+            {
+                using var body = content.AsStreamForRead();
+                stored = FragCache.Write(key, offset, total, body);
+            }
+            catch (Exception exception)
+            {
+                DiagnosticLog.Write("frag-cache: skriv", exception);
+                stored = false;
+            }
+            queue.TryEnqueue(() =>
+            {
+                try
+                {
+                    args.Response = stored
+                        ? sender.Environment.CreateWebResourceResponse(null, 200, "OK", string.Empty)
+                        : sender.Environment.CreateWebResourceResponse(null, 400, "Not stored", string.Empty);
+                }
+                finally
+                {
+                    deferral.Complete();
+                }
+            });
+        });
     }
 
     /// <summary>

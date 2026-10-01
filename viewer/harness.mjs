@@ -21,6 +21,10 @@ const [modelArg, portArg] = process.argv.slice(2);
 const model = modelArg ? resolve(modelArg) : null;
 const port = Number(portArg ?? 5180);
 
+/** The bench's stand-in for the app's .frag cache: one entry, in memory. */
+let cached = null;
+const pending = new Map();
+
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -34,12 +38,43 @@ createServer(async (request, response) => {
   const address = new URL(request.url, "http://x");
   const path = decodeURIComponent(address.pathname);
   try {
+    if (path.startsWith("/cache/") && request.method === "POST") {
+      // A slice of a converted model, as the page hands it to the app.
+      const chunks = [];
+      for await (const chunk of request) {
+        chunks.push(chunk);
+      }
+      const total = Number(address.searchParams.get("total"));
+      const offset = Number(address.searchParams.get("offset"));
+      const target = pending.get("bench") ?? Buffer.alloc(total);
+      Buffer.concat(chunks).copy(target, offset);
+      pending.set("bench", target);
+      if (offset + Buffer.concat(chunks).length >= total) {
+        cached = target;
+        pending.delete("bench");
+        console.log(`cached ${total} bytes`);
+      }
+      response.writeHead(200);
+      response.end();
+      return;
+    }
+    if (path === "/cache/bench.frag" && cached) {
+      const offset = Number(address.searchParams.get("offset"));
+      const length = Number(address.searchParams.get("length"));
+      response.writeHead(200, { "Content-Type": "application/octet-stream" });
+      response.end(cached.subarray(offset, offset + length));
+      return;
+    }
     let file;
     if (path.startsWith("/model/") && model && basename(path) === basename(model)) {
       // As the app serves it: ?size, or a slice by ?offset=&length=, never whole.
       if (address.searchParams.has("size")) {
         response.writeHead(200, { "Content-Type": "application/json" });
-        response.end(JSON.stringify({ size: (await stat(model)).size }));
+        response.end(JSON.stringify({
+          size: (await stat(model)).size,
+          cacheKey: "bench",
+          frag: cached ? { url: "/cache/bench.frag", size: cached.byteLength } : null,
+        }));
         return;
       }
       const offset = Number(address.searchParams.get("offset"));

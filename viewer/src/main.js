@@ -7,9 +7,11 @@
  * and reports back. The properties pane is the app's, in WinUI; what crosses
  * over is plain JSON (src/props.js).
  *
- * host -> page   {type:"open", url, name, size, slice}   {type:"clear"}   {type:"fit"}
+ * host -> page   {type:"open", url, name, size, slice, cacheKey, frag?: {url, size}}
+ *                {type:"clear"}   {type:"fit"}
  *                {type:"settings", spaces, theme}
- * page -> host   {type:"ready"}   {type:"progress", share}   {type:"opened", name}
+ * page -> host   {type:"ready", format}   {type:"progress", share}   {type:"opened", name, from}
+ *                {type:"cached", key, bytes}   {type:"cache-bad", key}
  *                {type:"failed", message}   {type:"select", item}   (item null = nothing)
  *
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?spaces=0|1;
@@ -160,23 +162,111 @@ async function close() {
 }
 
 /**
- * Opens a model: its slices first (the first third of the progress bar), then
- * web-ifc reads them through a callback while fragments converts (the rest).
- * The slices are dropped as soon as the conversion is done; what is drawn and
- * what the properties come from is the fragments model.
+ * The fragments format this page reads and writes, stamped in by build.mjs. It
+ * is part of the app's cache key: a cached .frag from another fragments
+ * version is never loaded, it is converted again.
  */
-async function open(url, name, size, slice) {
+// eslint-disable-next-line no-undef
+const FORMAT = typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev";
+
+/**
+ * Opens a model. With a cached .frag (`frag`, from the app's cache of earlier
+ * opens) it is loaded straight into the fragments worker - no IFC parse at all.
+ * Without one, or when the cached one will not load, the IFC is converted
+ * (`convert`), and the result is handed back to the app to cache (`store`).
+ */
+async function open({ url, name, size, slice, cacheKey, frag }) {
   const mine = ++generation;
   await ready;
   await close();
   post({ type: "progress", share: 0 });
 
+  let loaded = null;
+  let from = "ifc";
+  if (frag) {
+    try {
+      loaded = await loadCached(frag, slice, name, mine);
+      from = "cache";
+    } catch (error) {
+      // A cache entry that will not load is the cache's problem, not the
+      // model's: say so (the app deletes it) and read the IFC instead.
+      console.warn("cached model would not load", error);
+      post({ type: "cache-bad", key: cacheKey });
+    }
+  }
+  if (mine !== generation) {
+    if (loaded) {
+      await fragments.core.disposeModel(loaded.modelId);
+    }
+    return;
+  }
+  let fresh = false;
+  if (!loaded) {
+    loaded = await convert(url, name, size, slice, mine);
+    if (!loaded) {
+      return;
+    }
+    fresh = true;
+  }
+  await show(loaded, name, from);
+  if (fresh && cacheKey && mine === generation) {
+    // AFTER the model is on screen: caching never delays the first view.
+    // A cached open runs `show` like this one did, so the spaces setting is
+    // applied to it afresh whatever the buffer says about visibility.
+    try {
+      const buffer = await loaded.getBuffer(false);
+      await store(cacheKey, new Uint8Array(buffer), slice);
+    } catch (error) {
+      console.warn("could not cache the model", error);
+    }
+  }
+}
+
+/** A cached .frag, fetched in slices and loaded into the fragments worker. */
+async function loadCached(frag, slice, name, mine) {
+  bench.stage = "reading cache";
+  const parts = await fetchSlices(frag.url, frag.size, slice, {
+    onProgress: (share) => post({ type: "progress", share: share * 0.9 }),
+  });
+  const bytes = new Uint8Array(frag.size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
+  fragments.core.settings.autoCoordinate = true;
+  const loaded = await fragments.core.load(bytes, { modelId: `${mine}:${name}` });
+  post({ type: "progress", share: 1 });
+  return loaded;
+}
+
+/** Hands a converted model to the app to cache, in slices, one after another. */
+async function store(key, bytes, slice) {
+  for (let offset = 0; offset < bytes.byteLength; offset += slice) {
+    const part = bytes.subarray(offset, Math.min(offset + slice, bytes.byteLength));
+    const response = await fetch(`./cache/${encodeURIComponent(key)}?offset=${offset}&total=${bytes.byteLength}`, {
+      method: "POST",
+      body: part,
+    });
+    if (!response.ok) {
+      throw new Error(`${response.status} ${response.statusText}`);
+    }
+  }
+  post({ type: "cached", key, bytes: bytes.byteLength });
+}
+
+/**
+ * Converts the IFC: its slices first (the first third of the progress bar),
+ * then web-ifc reads them through a callback while fragments converts (the
+ * rest). The slices are dropped as soon as the conversion is done.
+ */
+async function convert(url, name, size, slice, mine) {
   bench.stage = "reading";
   let slices = await fetchSlices(url, size, slice, {
     onProgress: (share) => post({ type: "progress", share: share / 3 }),
   });
   if (mine !== generation) {
-    return;
+    return null;
   }
   bench.stage = "converting";
   let loaded;
@@ -195,8 +285,13 @@ async function open(url, name, size, slice) {
   }
   if (mine !== generation) {
     await fragments.core.disposeModel(loaded.modelId);
-    return;
+    return null;
   }
+  return loaded;
+}
+
+/** Puts a loaded model on screen. */
+async function show(loaded, name, from) {
   model = loaded;
   bench.stage = "converted";
   model.useCamera(world.camera.three);
@@ -211,7 +306,8 @@ async function open(url, name, size, slice) {
   await fit(false);
   section.reset();
   bench.stage = "opened";
-  post({ type: "opened", name });
+  bench.from = from;
+  post({ type: "opened", name, from });
 }
 
 /**
@@ -610,7 +706,7 @@ window.addEventListener("keydown", (event) => {
 function receive(message) {
   switch (message.type) {
     case "open":
-      open(message.url, message.name, message.size, message.slice).catch((error) => {
+      open(message).catch((error) => {
         report(error);
         if (error?.fatal && webview) {
           // A WASM abort leaves web-ifc unusable: start the page over. The
@@ -654,8 +750,10 @@ if (webview) {
   bench.receive = receive;
   const asked = new URLSearchParams(location.search).get("model");
   if (asked) {
-    fetch(`${asked}?size`).then((r) => r.json()).then(({ size }) => receive({
+    fetch(`${asked}?size`).then((r) => r.json()).then(({ size, cacheKey, frag }) => receive({
       type: "open", url: asked, name: decodeURIComponent(asked.split("/").pop()), size, slice: 32 * 1024 * 1024,
+      // ?nocache=1 converts even with a cached copy, to compare the two.
+      cacheKey, frag: new URLSearchParams(location.search).has("nocache") ? null : frag,
     })).catch(report);
   }
 }
@@ -663,4 +761,4 @@ if (webview) {
 window.addEventListener("error", (event) => report(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => report(event.reason));
 
-ready.then(() => post({ type: "ready" })).catch(report);
+ready.then(() => post({ type: "ready", format: FORMAT })).catch(report);

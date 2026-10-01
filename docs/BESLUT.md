@@ -92,3 +92,14 @@ cut) the vertical mouse movement stands in. The press is taken in the window's c
 or picking sees it. The gizmo uses shader materials without the clipping chunks: the cut is a global clipping
 plane, which would otherwise clip the gizmo that lies in it. Only the arrow is grabbable; the plane lets clicks
 through to the model.
+
+## 13 · Conversions are cached as .frag; the next open skips the IFC
+
+The same idea as the Nobel Hub viewer and the CDE's fragmenter (convert once, load the fragments model after
+that), without a server. After a model is on screen the page takes the converted model's bytes
+(`model.getBuffer(false)`) and posts them to the app in slices; `Services/FragCache.cs` writes them to
+`LocalStaterag-cache\{key}.frag`. The key is a hash of the fragments format (stamped into the page by
+`viewer/build.mjs`), the full path, the size and the last write time, so a changed file or a new fragments
+version is converted again. Capped at 4 GB, least recently used out first. A cached .frag that will not load is
+deleted and the IFC is read instead. Measured in the installed app: 1.37 GB IFC 138 s → 15 s, 41 MB IFC
+14 s → 2 s; the converted model reads back identical (box, item counts, a wall's GUID, name and property sets).
