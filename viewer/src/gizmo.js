@@ -92,7 +92,14 @@ export function createGizmo(scene, accent = "#e8735a") {
   const raycaster = new THREE.Raycaster();
   const zAxis = new THREE.Vector3(0, 0, 1);
   const centre = new THREE.Vector3();
+  /**
+   * The arrow's size in the model when the camera stands back: a tenth of the
+   * model. Zoomed in, it is smaller than that - see `fitToView`.
+   */
   let arrowLength = 1;
+
+  /** The arrow's length on screen, in CSS pixels, when the model is zoomed in on. */
+  const SCREEN_PIXELS = 120;
 
   return {
     /** The point on the cut the arrow stands on, in scene space. */
@@ -135,8 +142,32 @@ export function createGizmo(scene, accent = "#e8735a") {
       root.visible = true;
     },
 
+    /**
+     * Keeps the arrow the same size ON SCREEN as the camera closes in. Its
+     * size in the model is the smaller of two: a tenth of the model (what it
+     * is with the camera standing back - it never grows beyond that) and
+     * what makes it SCREEN_PIXELS long at its distance from the camera. So
+     * zooming out it shrinks with the model, zooming in it stays put on
+     * screen instead of filling it. Called on every camera move.
+     */
+    fitToView(camera, viewportHeight) {
+      if (!root.visible || !camera.isPerspectiveCamera || viewportHeight <= 0) {
+        return;
+      }
+      const distance = camera.position.distanceTo(centre);
+      const metresPerPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportHeight;
+      // The arrow spans about two units of its own geometry (heads at +-1).
+      const onScreen = (SCREEN_PIXELS / 2) * metresPerPixel;
+      arrow.scale.setScalar(Math.min(arrowLength, onScreen));
+    },
+
     hide() {
       root.visible = false;
+    },
+
+    /** The arrow's current scale in the model (for the bench). */
+    get arrowScale() {
+      return arrow.scale.x;
     },
 
     get visible() {

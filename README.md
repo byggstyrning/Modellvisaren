@@ -47,7 +47,8 @@ One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan d
 across the IFC's own axes. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
 cut in that face, turned toward you, so what is in front of the face is cut away — click a façade and drag
 into the building. The cut is drawn in the model as a translucent plane with a double arrow through it: grab
-the arrow and drag it back and forth to move the cut (the slider follows). The slider moves the cut too, ⇅ keeps the other side, pressing the active button again turns
+the arrow and drag it back and forth to move the cut (the slider follows). The arrow keeps its size on screen
+as you zoom in, and never gets bigger than a tenth of the model as you zoom out. The slider moves the cut too, ⇅ keeps the other side, pressing the active button again turns
 the cut off, and `Esc` cancels a *Klicka yta* that is still waiting for its click. A click on the model while
 a cut is on picks what is visible, never what is cut away.
 

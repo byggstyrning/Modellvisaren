@@ -372,6 +372,16 @@ async function fit(smooth = true) {
     return;
   }
   const sphere = box.getBoundingSphere(new THREE.Sphere());
+  // Zooming out stops at ten model sizes. Without a limit the wheel kept
+  // going - 40 notches put the camera 10^14 m away and the model was lost
+  // (seen on the bench, 2026-10-01). A distance limit ALONE does nothing:
+  // components turns on camera-controls' infinityDolly, which at the limit
+  // pushes the orbit point outward instead of stopping. So the orbit point is
+  // fenced in too, to the model's box with room to spare; zooming IN through
+  // the model still works. F brings it back either way.
+  const reach = Math.max(sphere.radius * 20, 50);
+  world.camera.controls.maxDistance = reach;
+  world.camera.controls.setBoundary(box.clone().expandByScalar(sphere.radius * 2));
   // The grid stands under the model, not at the origin it may be far from.
   grid.three.position.set(sphere.center.x, box.min.y, sphere.center.z);
   world.camera.controls.fitToSphere(sphere, smooth).catch(report);
@@ -490,6 +500,7 @@ const section = (() => {
     cut.constant = constant;
     slider.value = String(Math.round(((offset - span.min) / (span.max - span.min)) * 1000));
     gizmo.place(direction, offset, model.box);
+    gizmo.fitToView(world.camera.three, canvas.clientHeight);
     fragments.core.update(true);
   }
 
@@ -582,6 +593,8 @@ const section = (() => {
   // picking listeners below: a press on the arrow stops right here, so
   // camera-controls never starts an orbit and no click selects anything.
   const canvas = world.renderer.three.domElement;
+  // The arrow keeps its size on screen as the camera moves (gizmo.fitToView).
+  world.camera.controls.addEventListener("update", () => gizmo.fitToView(world.camera.three, canvas.clientHeight));
   const ndcOf = (event) => {
     const box = canvas.getBoundingClientRect();
     return new THREE.Vector2(
