@@ -27,7 +27,7 @@ folder, so a change that is pushed but not released has not reached anyone.
   `Cert:\CurrentUser\My`. Run `.\packaging\new_release.ps1 -DryRun` first; if it reports no key, stop and say
   so plainly.
 - **Where the key is:** ONE key, created on the machine named `MSI` on 2026-10-01, thumbprint
-  `<filled in at first release>`. A further machine gets it as a `.pfx` (Export-PfxCertificate there,
+  `FC27BE3FDCC144500F116CBF4F869EAAAFA05F51` (valid to 2031-10-01). A further machine gets it as a `.pfx` (Export-PfxCertificate there,
   Import-PfxCertificate into `Cert:\CurrentUser\My` here); the user types the password — a session never
   does — and the `.pfx` is deleted afterwards, never committed, never put in the shared folder.
 - **Never pass `-NewCertificate` or `-CreateCertificate` on your own.** `-CreateCertificate` was for the first
