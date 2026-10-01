@@ -52,6 +52,21 @@ public sealed partial class ModelPage : Page
         Viewer.Selected += (_, item) => ShowItem(item);
         ShowItem(null);
 
+        // Esc deselects wherever the focus is. Inside the model the page
+        // handles it itself; this covers the properties pane and the bar,
+        // where the key never reaches the WebView2. PreviewKeyDown, not a
+        // KeyboardAccelerator: with focus on an expander in the pane the
+        // accelerator never fired (seen in the app, 1.0.1 work).
+        PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key == Windows.System.VirtualKey.Escape)
+            {
+                Viewer.ClearSelection();
+                ShowItem(null);
+                args.Handled = true;
+            }
+        };
+
         if (!_launchFileTaken && App.LaunchFile is { } launched)
         {
             _launchFileTaken = true;
@@ -138,8 +153,8 @@ public sealed partial class ModelPage : Page
         {
             ItemTitle.Visibility = Visibility.Collapsed;
             ItemSubtitle.Text = Lang.T(
-                "Klicka på ett element i modellen. Esc avmarkerar.",
-                "Click an element in the model. Esc clears.");
+                "Klicka på ett element i modellen. Esc avmarkerar.\nVänster: rotera · mitten eller höger: panorera · hjul: zooma · F: hela modellen.",
+                "Click an element in the model. Esc clears.\nLeft: orbit · middle or right: pan · wheel: zoom · F: whole model.");
             return;
         }
 

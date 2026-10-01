@@ -55,3 +55,12 @@ work stays in `byggstyrning/Modellvisaren`.
 Like Koordinatverktyget, every release copies the zip into the OneDrive folder `Modellvisaren`
 (`$env:OneDriveCommercial\Modellvisaren`) as `Modellvisaren-latest.zip`, newest five versioned copies kept.
 New machines install from there. `-NoShare` skips it for one release.
+
+## 9 · Sections are one renderer clipping plane, placed by preset or by a clicked face
+
+One cut at a time, as a three.js renderer clipping plane, also handed to the model's fragments worker
+(`model.getClippingPlanesEvent`) so that picking agrees with what is drawn. Presets Plan / X / Y, or a cut laid
+in a clicked face and turned toward the viewer. A slider moves it; there is no metre reading, because the
+loader's COORDINATE_TO_ORIGIN makes the viewer's frame differ from the project's levels. A section box (six
+planes) was not built: one plane answers "look inside here", and a box is a second tool's worth of UI.
+That Open's logo moved to the bottom right to leave the corner to the tool; it is kept, as they ask.

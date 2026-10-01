@@ -163,7 +163,7 @@ public sealed partial class ModelViewer : UserControl
             core.WebResourceRequested += OnResourceRequested;
             await WatchPageErrorsAsync(core);
 
-            core.Navigate($"https://{ViewerHost}/index.html?lang={Lang.Code}");
+            core.Navigate($"https://{ViewerHost}/index.html?lang={Lang.Code}&theme={ThemeCode()}");
             View.Visibility = Visibility.Visible;
             Fallback.Visibility = Visibility.Collapsed;
             _started = true;
@@ -180,6 +180,21 @@ public sealed partial class ModelViewer : UserControl
         {
             _starting = false;
         }
+    }
+
+    /// <summary>
+    /// The theme the page draws its section tool in: the app's choice, or
+    /// Windows' when the app follows the system. A theme change in Settings
+    /// navigates away from this page, so the next one starts with the new value.
+    /// </summary>
+    private string ThemeCode()
+    {
+        var theme = ActualTheme;
+        if (theme == ElementTheme.Default)
+        {
+            theme = Application.Current.RequestedTheme == ApplicationTheme.Light ? ElementTheme.Light : ElementTheme.Dark;
+        }
+        return theme == ElementTheme.Light ? "light" : "dark";
     }
 
     private void ShowFallback(string text)

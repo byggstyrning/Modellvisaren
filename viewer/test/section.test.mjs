@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { AXES, fromFace, keeps, plane, range } from "../src/section.js";
+
+const box = { min: [-20, -2, -5], max: [22, 6, 30] };
+
+test("a plan cut keeps what is below it; flipped, what is above", () => {
+  const cut = plane(AXES.plan, 3);
+  assert.ok(keeps(cut, [0, 2.9, 0]));
+  assert.ok(!keeps(cut, [0, 3.1, 0]));
+  const flipped = plane(AXES.plan, 3, true);
+  assert.ok(!keeps(flipped, [0, 2.9, 0]));
+  assert.ok(keeps(flipped, [0, 3.1, 0]));
+});
+
+test("an X cut keeps the side below the offset", () => {
+  const cut = plane(AXES.x, 10);
+  assert.ok(keeps(cut, [9, 0, 0]));
+  assert.ok(!keeps(cut, [11, 0, 0]));
+});
+
+test("a Y cut works in IFC Y, which is scene -Z", () => {
+  // Offset 4 along IFC Y: keeps IFC y <= 4, scene z >= -4.
+  const cut = plane(AXES.y, 4);
+  assert.ok(keeps(cut, [0, 0, -3]));
+  assert.ok(!keeps(cut, [0, 0, -5]));
+});
+
+test("ranges cover the box along any direction, with a margin", () => {
+  const plan = range(AXES.plan, box);
+  assert.ok(plan.min < -2 && plan.min > -2.2);
+  assert.ok(plan.max > 6 && plan.max < 6.2);
+  const y = range(AXES.y, box);
+  assert.ok(y.min < -30 && y.min > -31);
+  assert.ok(y.max > 5 && y.max < 5.5);
+  const diagonal = range([1, 1, 0], box);
+  assert.ok(diagonal.max > (22 + 6) / Math.SQRT2);
+});
+
+test("at either end of a range the cut keeps everything or nothing", () => {
+  const corners = [[-20, -2, -5], [22, 6, 30], [0, 2, 10], [22, -2, -5]];
+  for (const direction of [AXES.plan, AXES.x, AXES.y, [1, 2, -3]]) {
+    const { min, max } = range(direction, box);
+    assert.ok(corners.every((p) => keeps(plane(direction, max), p)));
+    assert.ok(corners.every((p) => !keeps(plane(direction, min), p)));
+  }
+});
+
+test("a cut from a face goes through the face and removes the viewer's side", () => {
+  // A wall face at x = 5 facing +x, seen from +x looking toward -x.
+  const { direction, offset } = fromFace([1, 0, 0], [5, 1, 2], [-1, 0, 0]);
+  const cut = plane(direction, offset);
+  assert.ok(keeps(cut, [4.9, 0, 0]));   // behind the face: kept
+  assert.ok(!keeps(cut, [5.1, 0, 0]));  // the viewer's side: cut away
+});
+
+test("a face wound the wrong way still cuts the viewer's side", () => {
+  // Same wall, but the file's normal points away from the viewer.
+  const { direction, offset } = fromFace([-1, 0, 0], [5, 1, 2], [-1, 0, 0]);
+  const cut = plane(direction, offset);
+  assert.ok(keeps(cut, [4.9, 0, 0]));
+  assert.ok(!keeps(cut, [5.1, 0, 0]));
+});
+
+test("a face cut lands inside its own range, so the slider can start there", () => {
+  const { direction, offset } = fromFace([0, 0, 1], [0, 0, 12], [0, 0, -1]);
+  const { min, max } = range(direction, box);
+  assert.ok(offset > min && offset < max);
+});

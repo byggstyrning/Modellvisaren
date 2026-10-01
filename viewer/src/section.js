@@ -1,0 +1,92 @@
+/**
+ * The section tool's arithmetic: which plane cuts where.
+ *
+ * Pure: plain numbers in, plain numbers out, no three.js. main.js turns the
+ * answer into a THREE.Plane. Asserted on in test/section.test.mjs.
+ *
+ * A cut is a DIRECTION d (a unit vector in scene space) and an OFFSET s: it
+ * keeps the points with d·p <= s and cuts away the rest. The slider moves s;
+ * the flip keeps the other side instead.
+ *
+ * Axes are the SCENE's: three.js is Y-up, and web-ifc turns the IFC's Z-up
+ * into that, so IFC Z is scene Y and IFC Y is scene -Z. The presets are named
+ * in the IFC's terms: "plan" (a horizontal cut, keeping what is below, as a
+ * plan drawing shows), "x" and "y". A cut can also come from a clicked face
+ * (`fromFace`): its direction is the face's normal turned toward the viewer,
+ * so what is in front of the face is cut away and the face is what you see.
+ */
+
+/** Preset directions. d·p <= s keeps the lower / nearer side. */
+export const AXES = {
+  plan: [0, 1, 0],
+  x: [1, 0, 0],
+  // IFC Y is scene -Z.
+  y: [0, 0, -1],
+};
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+function unit(v) {
+  const length = Math.hypot(v[0], v[1], v[2]);
+  if (!(length > 1e-9)) {
+    throw new Error("a cut needs a direction");
+  }
+  return v.map((c) => c / length);
+}
+
+/**
+ * The offsets a cut along `direction` can sweep over the model's box
+ * ({min:[x,y,z], max:[x,y,z]}): { min, max }, with a small margin either side
+ * so the ends show the whole model and nothing. Any direction, so the corners
+ * are all eight of the box's.
+ */
+export function range(direction, box) {
+  const d = unit(direction);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const x of [box.min[0], box.max[0]]) {
+    for (const y of [box.min[1], box.max[1]]) {
+      for (const z of [box.min[2], box.max[2]]) {
+        const s = dot(d, [x, y, z]);
+        lo = Math.min(lo, s);
+        hi = Math.max(hi, s);
+      }
+    }
+  }
+  const margin = Math.max((hi - lo) * 0.01, 0.01);
+  return { min: lo - margin, max: hi + margin };
+}
+
+/**
+ * The cut through a clicked face: direction and offset. `normal` is the face's
+ * normal in scene space, `point` where the click hit it, `view` the ray's
+ * direction (camera toward the model). The normal is turned to face the viewer
+ * whichever way the file wound the face, so the cut always removes the side
+ * the viewer is on.
+ */
+export function fromFace(normal, point, view) {
+  let d = unit(normal);
+  if (dot(d, view) > 0) {
+    d = d.map((c) => -c);
+  }
+  return { direction: d.map((c) => c + 0), offset: dot(d, point) };
+}
+
+/**
+ * The THREE.Plane for a cut, as { normal: [x, y, z], constant }. A THREE.Plane
+ * keeps normal·p + constant >= 0, so d·p <= s is normal = -d, constant = s.
+ * `flipped` keeps the other side.
+ */
+export function plane(direction, offset, flipped = false) {
+  const d = unit(direction);
+  const sign = flipped ? 1 : -1;
+  return {
+    normal: d.map((c) => sign * c + 0),
+    constant: -sign * offset + 0,
+  };
+}
+
+/** Whether a scene point is kept (drawn) by a plane from `plane`. */
+export function keeps({ normal, constant }, point) {
+  return dot(normal, point) + constant >= 0;
+}

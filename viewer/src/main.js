@@ -10,12 +10,23 @@
  * host -> page   {type:"open", url, name}   {type:"clear"}   {type:"fit"}
  * page -> host   {type:"ready"}   {type:"progress", share}   {type:"opened", name}
  *                {type:"failed", message}   {type:"select", item}   (item null = nothing)
+ *
+ * The page is opened with ?lang=sv|en and ?theme=light|dark: the section tool
+ * in the corner is the one piece of UI the page draws itself.
  */
 
 import * as THREE from "three";
 import * as OBC from "@thatopen/components";
 import { RenderedFaces } from "@thatopen/fragments";
+import CameraControls from "camera-controls";
 import { ITEM_QUERY, describe } from "./props.js";
+import { AXES, fromFace, plane as cutAt, range as cutRange } from "./section.js";
+
+const query = new URLSearchParams(location.search);
+const english = query.get("lang") === "en";
+const t = (sv, en) => (english ? en : sv);
+document.documentElement.lang = english ? "en" : "sv";
+document.documentElement.dataset.theme = query.get("theme") === "light" ? "light" : "dark";
 
 // ------------------------------------------------------------------ the host
 
@@ -54,6 +65,18 @@ world.scene.setup();
 // shows through, so the view follows light and dark without a colour here.
 world.scene.three.background = null;
 components.init();
+
+// Left orbits, right pans, wheel zooms (camera-controls' defaults), and the
+// MIDDLE button pans too, the way Revit, Navisworks and Solibri do. The
+// default for the middle button is a dolly, which nobody reaches for.
+world.camera.controls.mouseButtons.middle = CameraControls.ACTION.TRUCK;
+// Without this the page scrolls itself on a middle press in some hosts, and
+// a middle click on a link-less page still gets the autoscroll cursor.
+container.addEventListener("mousedown", (event) => {
+  if (event.button === 1) {
+    event.preventDefault();
+  }
+});
 
 const grids = components.get(OBC.Grids);
 const grid = grids.create(world);
@@ -97,6 +120,7 @@ const HIGHLIGHT = {
 
 async function close() {
   picked = null;
+  section.off();
   if (model) {
     const old = model;
     model = null;
@@ -132,11 +156,15 @@ async function open(url, name) {
   model = loaded;
   bench.stage = "converted";
   model.useCamera(world.camera.three);
+  // The cut has to reach the worker too: it culls and RAYCASTS with the planes
+  // it is given here, and without them a click lands on what is cut away.
+  model.getClippingPlanesEvent = () => world.renderer.clippingPlanes.slice();
   world.scene.three.add(model.object);
   bench.stage = "updating";
   await fragments.core.update(true);
   bench.stage = "fitting";
   await fit(false);
+  section.reset();
   bench.stage = "opened";
   post({ type: "opened", name });
 }
@@ -164,6 +192,174 @@ async function fit(smooth = true) {
   world.camera.controls.fitToSphere(sphere, smooth).catch(report);
   await fragments.core.update(true);
 }
+
+// ------------------------------------------------------------------ section
+
+/**
+ * The section tool, bottom left: one cut at a time. Plan (horizontal), X or Y
+ * in the IFC's terms, or FACE: arm it, click a face in the model, and the cut
+ * is laid on that face, facing the viewer, so what is in front of it is cut
+ * away. The slider then moves the cut along its direction, the flip keeps the
+ * other side. The arithmetic is src/section.js.
+ *
+ * The plane is a renderer clipping plane, so it cuts everything drawn, and it
+ * is handed to the model's worker (getClippingPlanesEvent above) so picking
+ * agrees with what is on screen.
+ */
+const section = (() => {
+  const tool = document.getElementById("section");
+  const slider = document.getElementById("section-slider");
+  const flip = document.getElementById("section-flip");
+  const buttons = [...tool.querySelectorAll("button[data-axis]")];
+  const cut = new THREE.Plane();
+  /** The active cut's name ("plan", "x", "y", "face") or null. */
+  let mode = null;
+  let direction = null;
+  let flipped = false;
+  /** True between pressing "face" and clicking a face in the model. */
+  let armed = false;
+  let span = { min: 0, max: 1 };
+
+  document.getElementById("section-title").textContent = t("Snitt", "Section");
+  const LABELS = {
+    plan: [t("Plan", "Plan"), t("Horisontellt snitt, som en planritning", "Horizontal cut, like a plan drawing")],
+    x: ["X", t("Snitt vinkelrätt mot X", "Cut across X")],
+    y: ["Y", t("Snitt vinkelrätt mot Y", "Cut across Y")],
+    face: [t("Klicka yta", "Pick face"), t(
+      "Klicka sedan på en yta i modellen: snittet läggs i ytan och skär bort det som är framför den",
+      "Then click a face in the model: the cut is laid on that face and removes what is in front of it")],
+  };
+  for (const button of buttons) {
+    const [label, hint] = LABELS[button.dataset.axis];
+    button.textContent = label;
+    button.title = hint;
+  }
+  flip.title = t("Visa andra sidan", "Show the other side");
+  slider.title = t("Dra för att flytta snittet", "Drag to move the cut");
+
+  const boxOf = () => ({ min: model.box.min.toArray(), max: model.box.max.toArray() });
+
+  function mark(name) {
+    for (const button of buttons) {
+      button.classList.toggle("on", button.dataset.axis === name);
+    }
+  }
+
+  function apply() {
+    if (!direction) {
+      return;
+    }
+    const at = span.min + (span.max - span.min) * (Number(slider.value) / 1000);
+    const { normal, constant } = cutAt(direction, at, flipped);
+    cut.normal.set(...normal);
+    cut.constant = constant;
+    fragments.core.update(true);
+  }
+
+  /** Puts a cut along `along` at `offset` (the middle of the model when omitted). */
+  function place(name, along, offset) {
+    span = cutRange(along, boxOf());
+    direction = along;
+    mode = name;
+    flipped = false;
+    const share = offset === undefined ? 0.5 : (offset - span.min) / (span.max - span.min);
+    slider.value = String(Math.round(Math.min(1, Math.max(0, share)) * 1000));
+    world.renderer.setPlane(true, cut);
+    tool.classList.add("active");
+    mark(name);
+    apply();
+  }
+
+  function arm(on) {
+    armed = on;
+    container.classList.toggle("picking-face", on);
+    tool.classList.toggle("armed", on);
+    mark(on ? "face" : mode);
+  }
+
+  function choose(name) {
+    if (!model) {
+      return;
+    }
+    if (name === "face") {
+      // Pressed again while armed, or while a face cut is on: off.
+      if (armed || mode === "face") {
+        arm(false);
+        off();
+      } else {
+        arm(true);
+      }
+      return;
+    }
+    arm(false);
+    if (name === mode) {
+      off();
+      return;
+    }
+    place(name, AXES[name]);
+  }
+
+  /**
+   * The click that ends an armed "face": true when it was taken (whether or
+   * not it hit anything), so that click selects nothing.
+   */
+  function takeClick(hit) {
+    if (!armed) {
+      return false;
+    }
+    arm(false);
+    if (!hit || !hit.point) {
+      return true;
+    }
+    const view = hit.point.clone().sub(world.camera.three.position).normalize();
+    // A hit with no normal still gets a cut: square to the line of sight.
+    const normal = hit.normal ? hit.normal.toArray() : view.clone().negate().toArray();
+    const face = fromFace(normal, hit.point.toArray(), view.toArray());
+    place("face", face.direction, face.offset);
+    return true;
+  }
+
+  function off() {
+    mode = null;
+    direction = null;
+    world.renderer.setPlane(false, cut);
+    tool.classList.remove("active");
+    mark(armed ? "face" : null);
+    fragments.core.update(true);
+  }
+
+  for (const button of buttons) {
+    button.addEventListener("click", () => choose(button.dataset.axis));
+  }
+  slider.addEventListener("input", apply);
+  flip.addEventListener("click", () => {
+    flipped = !flipped;
+    apply();
+  });
+  // The tool is a sibling of the stage, not inside it, so a press on it is
+  // neither an orbit (camera-controls listens on the canvas) nor a pick
+  // (onStage below).
+
+  bench.section = {
+    choose,
+    off,
+    get mode() { return mode; },
+    get armed() { return armed; },
+    plane: cut,
+    slider,
+  };
+  return {
+    off,
+    takeClick,
+    get armed() { return armed; },
+    disarm: () => arm(false),
+    reset() {
+      arm(false);
+      off();
+      tool.hidden = false;
+    },
+  };
+})();
 
 // ------------------------------------------------------------------ picking
 
@@ -197,6 +393,10 @@ async function pick(event) {
     mouse: new THREE.Vector2(event.clientX, event.clientY),
     dom: world.renderer.three.domElement,
   });
+  bench.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray() };
+  if (section.takeClick(hit)) {
+    return;
+  }
   await select(hit ? hit.localId : null);
 }
 
@@ -212,7 +412,12 @@ async function pick(event) {
  */
 let pressed = null;
 const onStage = (event) => container.contains(event.target);
+// The canvas takes keyboard focus on a press, so Esc reaches the page after a click.
+world.renderer.three.domElement.tabIndex = -1;
 window.addEventListener("pointerdown", (event) => {
+  if (onStage(event)) {
+    world.renderer.three.domElement.focus({ preventScroll: true });
+  }
   pressed = event.button === 0 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
 }, { capture: true });
 window.addEventListener("pointerup", (event) => {
@@ -223,6 +428,13 @@ window.addEventListener("pointerup", (event) => {
 }, { capture: true });
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
+    // Esc first cancels a "pick face" that is waiting for its click, then
+    // clears the SELECTION; a cut that is on stays. The app sends `clear` for
+    // an Esc pressed anywhere else in the window (ModelPage).
+    if (section.armed) {
+      section.disarm();
+      return;
+    }
     select(null).catch(report);
   } else if (event.key === "f" || event.key === "F") {
     fit().catch(report);
@@ -239,6 +451,7 @@ function receive(message) {
       });
       break;
     case "clear":
+      section.disarm();
       select(null).catch(report);
       break;
     case "fit":

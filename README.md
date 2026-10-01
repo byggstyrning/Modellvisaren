@@ -18,12 +18,25 @@ against GitHub (below).
 | To | Do |
 |---|---|
 | Open a model | the *Open* button, drag an `.ifc` onto the window, or double-click an `.ifc` in Explorer (the app registers the file type) |
-| Orbit / pan / zoom | left drag / right drag / wheel |
+| Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
-| Clear the selection | `Esc` |
+| Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F` |
+| Cut a section | the *Snitt* tool, bottom left of the view (below) |
 
 One model is open at a time; opening another replaces it.
+
+### The section tool
+
+One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does; *X* and *Y* cut
+across the IFC's own axes. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
+cut in that face, turned toward you, so what is in front of the face is cut away — click a façade and drag
+into the building. The slider moves the cut, ⇅ keeps the other side, pressing the active button again turns
+the cut off, and `Esc` cancels a *Klicka yta* that is still waiting for its click. A click on the model while
+a cut is on picks what is visible, never what is cut away.
+
+The slider has no metre reading on purpose: the loader moves the model to the origin, so a number there would
+be the viewer's own frame rather than the project's levels.
 
 ## Building
 
