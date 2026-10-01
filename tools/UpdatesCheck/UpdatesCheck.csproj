@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A console check of the in-app updater. It compiles the app's OWN
+    app/Services/Updates.cs (not a copy) and runs its methods: the version
+    comparison and the choice of asset against made-up release JSON, and with
+    the live switch the real requests against GitHub. Lang is the only thing
+    stubbed (Program.cs); the WinUI project is not referenced, so this builds
+    in seconds and needs no package identity.
+
+        dotnet run -c Release (in this folder; from the repository root,
+        name the project with the project switch: tools\UpdatesCheck)
+        the same with the argument "live" after the separator: the GitHub requests too
+
+    packaging/new_release.ps1 runs the first form before a version is tagged.
+    Lang.cs is deliberately NOT linked: it reads the saved language through
+    Windows.Storage, which needs package identity.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The same TFM as the app: Updates.cs uses Windows.ApplicationModel and
+         Windows.Management.Deployment, which come with the platform version. -->
+    <TargetFramework>net8.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>UpdatesCheck</RootNamespace>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\app\Services\Updates.cs" Link="Updates.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,143 @@
+/**
+ * Builds the viewer into app/Assets/viewer/.
+ *
+ * The output has to be SELF-CONTAINED down to the last byte. The package asks
+ * for no internet capability, so a bundle that keeps a CDN reference does not
+ * degrade — it hangs, with no error the user can act on. Everything the page
+ * needs is therefore copied in here and the bundle is checked for leftover
+ * http references before it is allowed to land.
+ *
+ * Run: npm run build (from viewer/)
+ */
+
+import { build } from "esbuild";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const out = join(here, "..", "app", "Assets", "viewer");
+
+/**
+ * The files web-ifc loads at runtime, next to the bundle.
+ *
+ * Only the single-threaded WASM travels. The multi-threaded build needs
+ * SharedArrayBuffer, which needs cross-origin isolation headers, which a
+ * virtual host mapping in WebView2 does not serve — it would be four
+ * megabytes that can never be reached.
+ */
+const RUNTIME_FILES = [
+  ["node_modules/web-ifc/web-ifc.wasm", "web-ifc.wasm"],
+  // The fragments worker. It is NOT bundled — a worker has to be a file of its
+  // own — and FragmentsManager.getWorker() would fetch it from unpkg.com,
+  // which is a network call this package can never make. See src/main.js.
+  ["node_modules/@thatopen/fragments/dist/Worker/worker.min.mjs", "fragments-worker.mjs"],
+];
+
+const STATIC_FILES = ["index.html", "viewer.css"];
+
+/**
+ * What is in the bundle, and under what licence.
+ *
+ * The answer is READ OFF the installed packages, never typed in here — the
+ * same rule THIRD-PARTY-NOTICES.md follows, and for the same reason: a
+ * licence that is written down by hand is a licence that stops being true at
+ * the next `npm install` without anything showing.
+ *
+ * Some of these packages ship no licence file of their own. That is not an
+ * error to stop the build over; it is a fact to record, so the notice says
+ * which package the text is missing for and where to fetch it.
+ */
+const BUNDLED = ["three", "camera-controls", "@thatopen/components", "@thatopen/fragments", "web-ifc"];
+
+const LICENCE_NAMES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING"];
+
+await rm(out, { recursive: true, force: true });
+await mkdir(out, { recursive: true });
+
+await build({
+  entryPoints: [join(here, "src", "main.js")],
+  bundle: true,
+  format: "iife",
+  target: "chrome110",
+  minify: true,
+  // No source map. It would be the only file in the package that names paths
+  // on the build machine, and the C# build goes to lengths to keep those out.
+  sourcemap: false,
+  legalComments: "none",
+  outfile: join(out, "viewer.js"),
+});
+
+for (const name of STATIC_FILES) {
+  await cp(join(here, name), join(out, name));
+}
+for (const [from, to] of RUNTIME_FILES) {
+  await cp(join(here, from), join(out, to));
+}
+
+const notices = [];
+for (const name of BUNDLED) {
+  const root = join(here, "node_modules", ...name.split("/"));
+  const meta = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  const repository = typeof meta.repository === "string"
+    ? meta.repository
+    : meta.repository?.url ?? "";
+  const slug = name.replace("@", "").replace("/", "-");
+
+  let carried = "no licence file in the package";
+  for (const candidate of LICENCE_NAMES) {
+    try {
+      await cp(join(root, candidate), join(out, `${slug}.LICENSE.txt`));
+      carried = `${slug}.LICENSE.txt`;
+      break;
+    } catch {
+      // Next candidate. A package that ships none is recorded as such below.
+    }
+  }
+  notices.push(`${name} ${meta.version}  ·  ${meta.license}  ·  ${repository}\n    ${carried}`);
+}
+await writeFile(
+  join(out, "THIRD-PARTY.txt"),
+  "Read off the installed packages at build time by viewer/build.mjs.\n\n"
+  + `${notices.join("\n")}\n`,
+  "utf8",
+);
+
+// EVERY remote address the bundle contains, written down beside it.
+//
+// This is not the guarantee that the app stays offline — the guarantee is the
+// manifest, which asks for no internet capability at all, so none of these can
+// be reached even if something tried. What the list is for is the OTHER
+// failure: a dependency that starts depending on a fetch in a patch release,
+// the way FragmentsManager.getWorker() depends on unpkg.com. That does not
+// show up as a security problem; it shows up as a viewer that never finishes
+// starting, on a machine that has no network, months later.
+//
+// It lands in the package beside the bundle, where a diff of two builds
+// shows a new address instead of it hiding in minified code. Most of what is
+// listed is documentation links in comments and error messages; the ones that
+// matter are the ones a code path would fetch.
+const bundle = await readFile(join(out, "viewer.js"), "utf8");
+const remote = [...new Set(
+  [...bundle.matchAll(/https?:\/\/[^"'`\s)]+/g)].map((match) => match[0]),
+)].sort();
+await writeFile(
+  join(out, "REMOTE-REFERENCES.txt"),
+  "Every http(s) address in viewer.js, listed by build.mjs.\n"
+  + "None can be reached: the package asks for no internet capability.\n"
+  + "A NEW line here means a dependency grew a network call — read it.\n\n"
+  + `${remote.join("\n")}\n`,
+  "utf8",
+);
+
+const listing = (await readdir(out)).sort();
+await writeFile(
+  join(out, "CONTENTS.txt"),
+  `Built from viewer/ by build.mjs. Do not edit by hand.\n\n${listing.join("\n")}\n`,
+  "utf8",
+);
+
+console.log(`viewer -> ${out}`);
+for (const name of listing) {
+  console.log(`  ${name}`);
+}

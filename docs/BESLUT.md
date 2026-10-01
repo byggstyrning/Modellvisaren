@@ -1,0 +1,57 @@
+# Beslut — Modellvisaren
+
+The decisions behind the app, numbered so the rest of the repository can point at them (`BESLUT 5`). A
+decision that is changed gets a *Revisited* note under it rather than being rewritten.
+
+## 1 · Same shell, build and deployment as the sister apps
+
+The WinUI 3 shell (Windows App SDK 1.8, MSIX, CommunityToolkit SettingsControls), the build scripts, the
+sideload zip with `Install.cmd`, the self-signed certificate, the release script and the in-app updater are
+copied from Koordinatverktyget and Taggverktyget, not re-decided. They are proven on two apps already, and
+three apps that install, update and release the same way are three apps one person can keep running.
+
+## 2 · No Python engine
+
+The sister apps start a PyInstaller-built Python engine for their IFC work. Modellvisaren has none: That Open
+Engine (`@thatopen/components`, `@thatopen/fragments`) with web-ifc, in the WebView2, does both the geometry
+and the properties. An engine process would add about 100 MB, a second runtime and a protocol, for nothing
+the page cannot already do.
+
+## 3 · One model at a time
+
+Opening a model replaces the one that is open. Federation (several models, toggling them) is not needed for
+"open a file and look at an element's properties", and leaving it out keeps the state, the selection and the
+properties pane simple.
+
+## 4 · The properties pane is native WinUI; the page sends plain JSON
+
+The page renders the model and handles picking. When an element is clicked it reads the element's attributes,
+property sets, quantity sets and type property sets and posts them to the app as plain JSON. The pane that
+shows them is native WinUI, so it looks, scrolls, selects and copies like the rest of the app and follows its
+theme and language. The page knows nothing of the pane; the app knows nothing of IFC.
+
+## 5 · Offline: one origin, served by the app
+
+The app serves the built viewer itself, from `Assets\viewer\` inside the package, through WebView2's
+`WebResourceRequested` on one origin; the model file is served the same way. Nothing is fetched from a CDN: the
+web-ifc WASM and the fragments worker (which That Open would otherwise load from unpkg.com) are copied into the
+build output by `viewer/build.mjs`. Models never leave the machine.
+
+## 6 · `version.txt` is the one version source
+
+`version.txt` at the repository root (`x.y.z`). The csproj reads it, the release script bumps it and makes the
+tag from it, and the manifest is stamped from it — never the other way round, so no release can be named after
+a version that exists in no file.
+
+## 7 · The update channel is a public repository, with no key
+
+Installed apps ask `VilhelmH-git/Modellvisaren-releases` (public) for the latest release and install its
+signed package. No token is involved anywhere: none in the app, none in a package (the release refuses one).
+This is where Koordinatverktyget ended up after its token-based channel; Modellvisaren starts there. Private
+work stays in `byggstyrning/Modellvisaren`.
+
+## 8 · The shared OneDrive folder is on by default
+
+Like Koordinatverktyget, every release copies the zip into the OneDrive folder `Modellvisaren`
+(`$env:OneDriveCommercial\Modellvisaren`) as `Modellvisaren-latest.zip`, newest five versioned copies kept.
+New machines install from there. `-NoShare` skips it for one release.

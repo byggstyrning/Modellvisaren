@@ -1,0 +1,8 @@
+# The Windows tools read these files themselves, straight out of the working
+# tree: make_delivery.ps1 copies packaging/delivery/ into the zip a recipient
+# unpacks. cmd.exe and Windows PowerShell can trip on LF, so they lie with CRLF
+# whatever core.autocrlf says on the machine that checks out. In the history
+# they are LF like everything else.
+*.ps1                           text eol=crlf
+*.cmd                           text eol=crlf
+packaging/delivery/README.txt   text eol=crlf

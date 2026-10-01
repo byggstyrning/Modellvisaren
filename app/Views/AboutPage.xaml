@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Modellvisaren.Views.AboutPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:loc="using:Modellvisaren.Views">
+
+    <ScrollViewer Padding="28,16,28,20">
+        <StackPanel Spacing="14" MaxWidth="900">
+            <TextBlock Text="{loc:T Sv='Om', En='About'}" Style="{StaticResource TitleTextBlockStyle}" />
+
+            <!-- The app name is not translated: it is the name in the Start menu. -->
+            <tk:SettingsCard Header="Modellvisaren"
+                             Description="{loc:T Sv='Öppnar IFC-modeller och visar egenskaperna för elementet du klickar på.', En='Opens IFC models and shows the properties of the element you click.'}">
+                <tk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8EC;" />
+                </tk:SettingsCard.HeaderIcon>
+                <TextBlock x:Name="VersionText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </tk:SettingsCard>
+
+            <tk:SettingsCard Header="{loc:T Sv='Fungerar offline', En='Works offline'}"
+                             Description="{loc:T Sv='Modellerna lämnar aldrig datorn. Ingen telemetri. Det enda appen frågar nätet om är om det finns en ny version av den själv — vid start och när du trycker på knappen i Inställningar.', En='Models never leave the computer. No telemetry. The only thing the app asks the network is whether there is a new version of itself — at start, and when you press the button in Settings.'}">
+                <tk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE774;" />
+                </tk:SettingsCard.HeaderIcon>
+            </tk:SettingsCard>
+
+            <tk:SettingsCard Header="{loc:T Sv='Licens', En='Licence'}"
+                             Description="{loc:T Sv='MIT. Bygger på That Open Engine, web-ifc (MPL-2.0), three.js och Windows App SDK — se THIRD-PARTY-NOTICES.md.', En='MIT. Built on That Open Engine, web-ifc (MPL-2.0), three.js and the Windows App SDK — see THIRD-PARTY-NOTICES.md.'}">
+                <tk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8A5;" />
+                </tk:SettingsCard.HeaderIcon>
+            </tk:SettingsCard>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

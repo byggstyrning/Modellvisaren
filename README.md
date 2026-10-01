@@ -1,0 +1,132 @@
+# Modellvisaren
+
+A simple IFC viewer for Windows. Open an `.ifc`, orbit, pan and zoom around it, click an element, and its
+properties appear in a native pane beside the model: the attributes, the property sets, the quantity sets and
+the property sets of its type.
+
+It is a WinUI 3 app (Windows App SDK 1.8, packaged as MSIX) with the model view in a WebView2. The view is
+[That Open Engine](https://github.com/ThatOpen) (`@thatopen/components`, `@thatopen/fragments`) on three.js,
+reading the IFC with web-ifc (WebAssembly). The same shell, build and deployment as the sister apps
+Koordinatverktyget and Taggverktyget. The decisions behind it are in [`docs/BESLUT.md`](docs/BESLUT.md).
+
+**Offline.** Models never leave the machine. The page is served by the app itself, from files inside the
+package, and has nothing to fetch from anywhere. The only network call the app makes is the update check
+against GitHub (below).
+
+## Using it
+
+| To | Do |
+|---|---|
+| Open a model | the *Open* button, drag an `.ifc` onto the window, or double-click an `.ifc` in Explorer (the app registers the file type) |
+| Orbit / pan / zoom | left drag / right drag / wheel |
+| See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
+| Clear the selection | `Esc` |
+| Fit the model to the view | `F` |
+
+One model is open at a time; opening another replaces it.
+
+## Building
+
+Requires the .NET SDK (8 or 10) and Node on PATH.
+
+```powershell
+# the model view, built into app\Assets\viewer\
+cd viewer
+npm ci && npm run build
+cd ..
+
+# the app
+dotnet build app\Modellvisaren.csproj -c Debug -p:Platform=x64
+```
+
+`npm ci` (not `npm install`) so the versions are the ones in `viewer/package-lock.json`. `npm test` in
+`viewer\` runs the viewer's tests.
+
+The app only runs packaged: the loose exe has no package identity. On a machine with developer mode
+(Settings → System → For developers), register the Debug layout and start it from the Start menu:
+
+```powershell
+Add-AppxPackage -Register app\bin\x64\Debug\net8.0-windows10.0.26100.0\win-x64\AppxManifest.xml
+```
+
+### The bench
+
+The built viewer can be run without the app, served the same way the app serves it:
+
+```powershell
+node viewer\harness.mjs path\to\model.ifc
+```
+
+It prints a URL (`http://localhost:5180/index.html?model=/model/<file>`); open it in a browser and the page
+loads that model as if the app had told it to. What the page would send to the app is logged to the console
+and kept in `window.bench.sent`; `window.bench.receive` plays the app's side. Build the viewer first — the bench
+serves `app\Assets\viewer\`. It never ships.
+
+## Releasing
+
+Nothing runs on GitHub. A release is one command on the development machine, the same as for
+Koordinatverktyget:
+
+```powershell
+.\packaging\new_release.ps1 -Version 1.0.0 -CreateCertificate   # the first release only (the source is at 0.1.0)
+.\packaging\new_release.ps1                                     # patch bump: 1.0.0 -> 1.0.1
+.\packaging\new_release.ps1 -Bump minor -Notes .\whats-new.md
+.\packaging\new_release.ps1 -NoShare                            # GitHub only, nothing into the shared folder
+.\packaging\new_release.ps1 -DryRun                             # say what it would do, and whether this machine can
+.\packaging\new_release.ps1 -Rehearse                           # every check and build; nothing committed or published
+```
+
+It refuses a dirty tree, a branch other than `main`, a `main` behind origin, a machine without the signing key
+or the release gate, and a version that already exists — before a version number is spent. Then it runs the
+viewer's tests and the updater check, bumps `version.txt` (the one version source), commits, tags and pushes,
+builds the package unsigned and signed, packs the sideload zip, runs the release gate over everything, and
+publishes:
+
+| Where | What |
+|---|---|
+| `byggstyrning/Modellvisaren` (private) | the zip and the **unsigned** package (for a Store upload later) |
+| `VilhelmH-git/Modellvisaren-releases` (public) | the zip and the **signed** package — the update channel the installed apps ask |
+| the OneDrive folder `Modellvisaren` (`$env:OneDriveCommercial\Modellvisaren`) | `Modellvisaren-latest.zip`, plus the versioned zip (newest five kept) |
+
+The shared-folder copy is on by default; `-NoShare` skips it and `-ShareFolder` points it elsewhere.
+`.\packaging\share_release.ps1` fills the folder on its own, for a machine that did not cut the release.
+Every release spends a version number: two builds with the same version cannot both be installed.
+
+## Installing
+
+Unpack the **whole** `Modellvisaren-<version>-sidladdning.zip` (or `Modellvisaren-latest.zip` from the shared
+folder) and double-click `Install.cmd`. Windows asks once for administrator rights: the package is signed with
+a self-signed certificate, which has to be trusted on the machine before Windows installs it. That is once per
+machine. The app is then in the Start menu as *Modellvisaren*.
+
+After that the app updates itself: it asks the public update channel for a newer version and installs the
+signed package from there. No key or token is involved.
+
+## The signing key
+
+Packages are signed with the self-signed `CN=Modellvisaren` certificate, with its private key, in
+`Cert:\CurrentUser\My`. The first release creates it (`-CreateCertificate`); every later release must be signed
+with the same key, or the package installs on no machine that already trusts the old one and the in-app update
+is refused. The release script checks this before and after signing.
+
+The key moves between machines as a `.pfx`, protected by a password the user types. The `.pfx` is deleted on
+both machines once imported, and is never committed (`*.pfx` is gitignored) or put in the shared folder:
+
+```powershell
+# on the machine that has it
+Export-PfxCertificate -Cert (Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq "CN=Modellvisaren") -FilePath modellvisaren.pfx -Password (Read-Host -AsSecureString)
+# on the machine that will cut releases
+Import-PfxCertificate -FilePath modellvisaren.pfx -CertStoreLocation Cert:\CurrentUser\My -Password (Read-Host -AsSecureString)
+```
+
+`.\packaging\new_release.ps1 -DryRun` reports whether the machine has the key.
+
+## Icons
+
+`app\Assets\` (everything except `app\Assets\viewer\`, which the viewer build writes) is drawn by
+`python tools\make-icons.py` (needs Pillow). It redraws every icon at the pixel size of the file already there.
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE). Third-party components and their licences are in
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

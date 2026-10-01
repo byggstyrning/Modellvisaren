@@ -1,0 +1,23 @@
+# build output
+bin/
+obj/
+AppPackages/
+dist/
+app/Assets/viewer/
+node_modules/
+.playwright-mcp/
+
+# models and project data — never commit
+*.ifc
+*.ifczip
+*.rvt
+*.dwg
+*.pdf
+*.xlsx
+*.csv
+*.frag
+
+# secrets
+*.pfx
+*.cer
+update-token.txt

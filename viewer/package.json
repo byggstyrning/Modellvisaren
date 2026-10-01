@@ -1,0 +1,22 @@
+{
+  "name": "modellvisaren-viewer",
+  "version": "1.0.0",
+  "description": "The model view inside the app: That Open + web-ifc, click an element for its properties. Built into app/Assets/viewer/.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "harness": "node harness.mjs"
+  },
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@thatopen/components": "3.4.8",
+    "@thatopen/fragments": "3.4.7",
+    "three": "0.185.1",
+    "web-ifc": "0.0.77"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

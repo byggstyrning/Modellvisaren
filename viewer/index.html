@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8" />
+<!--
+  The viewer runs inside a WebView2 in the app, never over the network. The app
+  serves this folder and the open model on one origin (Views/ModelViewer.xaml.cs).
+  'wasm-unsafe-eval' is what web-ifc needs for its WebAssembly, blob: what
+  fragments builds geometry buffers from. connect-src is 'self': nothing here
+  may reach outside the app.
+-->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none';
+               script-src 'self' 'wasm-unsafe-eval' blob:;
+               worker-src 'self' blob:;
+               style-src 'self' 'unsafe-inline';
+               img-src 'self' data: blob:;
+               connect-src 'self' blob: data:;
+               font-src 'self';
+               base-uri 'none';
+               form-action 'none'" />
+<title>Modellvisaren</title>
+<link rel="stylesheet" href="viewer.css" />
+</head>
+<body>
+  <div id="stage"></div>
+  <script src="viewer.js"></script>
+</body>
+</html>

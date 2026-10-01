@@ -1,0 +1,89 @@
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="StampPackageVersion">
+  <!--
+    The WinUI 3 shell. The model is drawn by the JavaScript viewer (viewer/,
+    That Open + web-ifc) in a WebView2 (Views/ModelViewer); the shell opens the
+    file, shows the picked element's properties and updates itself. Same build
+    model as Koordinatverktyget and Taggverktyget, copied rather than re-decided.
+    Builds from the command line with the .NET SDK alone.
+
+    PACKAGED IN EVERY CONFIGURATION (single-project MSIX). Never set
+    WindowsPackageType=None: an unpackaged build generates an auto-initializer
+    that calls the Windows App SDK bootstrapper, and that call crashes the app
+    the moment it runs with package identity (E_FAIL out of combase.dll, no
+    message).
+  -->
+
+  <!-- The version has ONE source: version.txt at the repository root. -->
+  <PropertyGroup>
+    <VersionFile>$(MSBuildThisFileDirectory)..\version.txt</VersionFile>
+    <Version>$([System.IO.File]::ReadAllText($(VersionFile)).Trim())</Version>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!--
+      The platform version goes into the TFM, not TargetPlatformVersion: the SDK
+      writes the TFM's value back over TargetPlatformVersion, and
+      WinAppSdkGenerateAppxManifest stamps MaxVersionTested from it.
+    -->
+    <TargetFramework>net8.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>Modellvisaren</RootNamespace>
+    <AssemblyName>Modellvisaren</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishProfile>win-x64</PublishProfile>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <!--
+      Framework-dependent Windows App SDK (the manifest declares
+      Microsoft.WindowsAppRuntime.1.8; sideloading installs it from
+      AppPackages\...\Dependencies\x64\), self-contained .NET.
+    -->
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
+    <AppxBundle>Never</AppxBundle>
+    <!-- Signing is packaging/build_msix.ps1's job, never MSBuild's. -->
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <DefaultLanguage>sv-SE</DefaultLanguage>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <DotNetCliToolsTelemetryOptOut>true</DotNetCliToolsTelemetryOptOut>
+    <!-- Deterministic, source paths mapped to /_/: keeps the build machine's
+         path (user name included) out of the shipped binary. -->
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned. 1.7 dies silently in XamlCompiler on .NET SDK 10; 1.8 works. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260710003" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Assets\viewer\ is the viewer's build output (viewer/: npm run build).
+         Gitignored; the ModelViewer control says so when it is missing. -->
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <Manifest Include="$(ApplicationManifest)" />
+    <AppxManifest Include="Package.appxmanifest">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+  </ItemGroup>
+
+  <!--
+    Stamp the version into the manifest. InitialTargets, not BeforeTargets: a
+    BeforeTargets stamp ran after MSBuild had read the manifest, and the package
+    carried the previous build's number.
+  -->
+  <Target Name="StampPackageVersion">
+    <XmlPoke XmlInputPath="$(MSBuildThisFileDirectory)Package.appxmanifest"
+             Query="/pkg:Package/pkg:Identity/@Version"
+             Value="$(Version).0"
+             Namespaces="&lt;Namespace Prefix='pkg' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10' /&gt;" />
+  </Target>
+</Project>
