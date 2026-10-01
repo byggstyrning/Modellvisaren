@@ -26,7 +26,7 @@ import CameraControls from "camera-controls";
 import { ITEM_QUERY, describe } from "./props.js";
 import { AXES, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createGizmo } from "./gizmo.js";
-import { fetchSlices, reader } from "./slices.js";
+import { fetchSlices } from "./slices.js";
 
 const query = new URLSearchParams(location.search);
 const english = query.get("lang") === "en";
@@ -68,8 +68,7 @@ function report(error) {
 /**
  * web-ifc runs in 32-bit WebAssembly: 4 GB at most, and a model that needs
  * more ends in an abort or an allocation error whose text means nothing to a
- * user. Say what it is, with the size. After such an abort the WASM module is
- * unusable, so the page starts over (see the "open" message below).
+ * user. Say what it is, with the size.
  */
 function tooBig(error, size) {
   const text = String(error?.message ?? error);
@@ -122,6 +121,9 @@ fragments.init(new URL("./fragments-worker.mjs", document.baseURI).href);
 world.camera.controls.addEventListener("rest", () => fragments.core.update(true));
 world.onCameraChanged.add(() => fragments.core.update(true));
 
+// IfcLoader is not what converts any more (src/convert-worker.js does, off the
+// main thread), but its settings are the reference: the worker is handed its
+// web-ifc settings so a model converts exactly as IfcLoader would convert it.
 const loader = components.get(OBC.IfcLoader);
 const ready = loader.setup({
   // The WASM sits next to the bundle. autoSetWasm points at a CDN.
@@ -200,22 +202,21 @@ async function open({ url, name, size, slice, cacheKey, frag }) {
     }
     return;
   }
-  let fresh = false;
+  let converted = null;
   if (!loaded) {
-    loaded = await convert(url, name, size, slice, mine);
-    if (!loaded) {
+    const result = await convert(url, name, size, slice, mine);
+    if (!result) {
       return;
     }
-    fresh = true;
+    ({ loaded } = result);
+    converted = result.bytes;
   }
   await show(loaded, name, from);
-  if (fresh && cacheKey && mine === generation) {
+  if (converted && cacheKey && mine === generation) {
     // AFTER the model is on screen: caching never delays the first view.
-    // A cached open runs `show` like this one did, so the spaces setting is
-    // applied to it afresh whatever the buffer says about visibility.
+    // The bytes are the worker's output, exactly what was just loaded.
     try {
-      const buffer = await loaded.getBuffer(false);
-      await store(cacheKey, new Uint8Array(buffer), slice);
+      await store(cacheKey, converted, slice);
     } catch (error) {
       console.warn("could not cache the model", error);
     }
@@ -242,6 +243,9 @@ async function loadCached(frag, slice, name, mine) {
 
 /** Hands a converted model to the app to cache, in slices, one after another. */
 async function store(key, bytes, slice) {
+  if (!bytes || bytes.byteLength === 0) {
+    throw new Error("nothing to cache: the converted model's bytes are empty");
+  }
   for (let offset = 0; offset < bytes.byteLength; offset += slice) {
     const part = bytes.subarray(offset, Math.min(offset + slice, bytes.byteLength));
     const response = await fetch(`./cache/${encodeURIComponent(key)}?offset=${offset}&total=${bytes.byteLength}`, {
@@ -262,32 +266,72 @@ async function store(key, bytes, slice) {
  */
 async function convert(url, name, size, slice, mine) {
   bench.stage = "reading";
-  let slices = await fetchSlices(url, size, slice, {
+  const slices = await fetchSlices(url, size, slice, {
     onProgress: (share) => post({ type: "progress", share: share / 3 }),
   });
   if (mine !== generation) {
     return null;
   }
   bench.stage = "converting";
-  let loaded;
+  let bytes;
   try {
-    loaded = await loader.load(new Uint8Array(0), true, `${mine}:${name}`, {
-      processData: {
-        readFromCallback: true,
-        readCallback: reader(slices, slice),
-        progressCallback: (share) => post({ type: "progress", share: 1 / 3 + (share * 2) / 3 }),
-      },
-    });
+    bytes = await convertInWorker(slices, slice, (share) => post({ type: "progress", share: 1 / 3 + (share * 2) / 3 }));
   } catch (error) {
     throw tooBig(error, size);
-  } finally {
-    slices = null;
   }
+  if (mine !== generation) {
+    return null;
+  }
+  fragments.core.settings.autoCoordinate = true;
+  // A COPY goes to the loader: fragments.core.load transfers its buffer to the
+  // fragments worker, which leaves the page's array empty - and the original
+  // is wanted for the cache. Without the copy the cache stored 0 bytes and
+  // every open converted again (seen in the app, 1.37 GB model).
+  const loaded = await fragments.core.load(bytes.slice(), { modelId: `${mine}:${name}` });
   if (mine !== generation) {
     await fragments.core.disposeModel(loaded.modelId);
     return null;
   }
-  return loaded;
+  return { loaded, bytes };
+}
+
+/**
+ * Runs the conversion in src/convert-worker.js. The slices are TRANSFERRED to
+ * it (the page keeps no copy) and the converted bytes are transferred back.
+ * One worker per conversion, closed afterwards: a WebAssembly abort (a model
+ * too big for web-ifc's 4 GB) leaves its module unusable, and a worker that is
+ * thrown away takes that with it - the page itself never needs restarting.
+ */
+function convertInWorker(slices, slice, onProgress) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./convert-worker.js", document.baseURI));
+    bench.converter = worker;
+    const finish = () => {
+      worker.terminate();
+      bench.converter = null;
+    };
+    worker.onmessage = ({ data }) => {
+      if (data.type === "progress") {
+        onProgress(data.share);
+      } else if (data.type === "done") {
+        finish();
+        resolve(data.bytes);
+      } else if (data.type === "error") {
+        finish();
+        reject(new Error(data.message));
+      }
+    };
+    worker.onerror = (event) => {
+      finish();
+      reject(new Error(event.message || "the conversion worker stopped"));
+    };
+    worker.postMessage({
+      slices,
+      slice,
+      wasmPath: new URL("./", document.baseURI).href,
+      webIfc: { ...loader.settings.webIfc },
+    }, slices.map((part) => part.buffer));
+  });
 }
 
 /** Puts a loaded model on screen. */
@@ -708,12 +752,8 @@ function receive(message) {
     case "open":
       open(message).catch((error) => {
         report(error);
-        if (error?.fatal && webview) {
-          // A WASM abort leaves web-ifc unusable: start the page over. The
-          // app has already dropped the model, so the reload opens nothing.
-          // Not on the bench, whose URL would open the same model again.
-          setTimeout(() => location.reload(), 200);
-        }
+        // A web-ifc abort happened inside the conversion worker, which has
+        // been thrown away with it; the page goes on as it was.
       });
       break;
     case "clear":

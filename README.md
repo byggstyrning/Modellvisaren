@@ -32,14 +32,14 @@ hides the building and takes the clicks meant for its walls. Hidden spaces canno
 **The second open is fast.** Every conversion is kept in a cache (`LocalStaterag-cache`, at most 4 GB, the
 least recently used models go first), keyed by the file's path, size and last write time and the fragments
 version. The next open of the same, unchanged file loads the converted model instead of the IFC: the Operan A1
-model (1.37 GB) in 15 s instead of 138 s, a 41 MB model in 2 s instead of 14 s. A changed file is converted
+model (1.37 GB) in 10 s instead of 100 s, a 41 MB model in 2 s instead of 14 s. A changed file is converted
 again. The cached models are about a sixth of their IFC (85 MB for the 1.37 GB file).
 
-**Big models open, slowly the first time.** The Operan A1 model (1.37 GB, IFC2X3) opens in 97–138 s on the development
-machine the first time, and the progress line says *läser* (reading) and then *bearbetar* (processing) with a percentage. The
-window may stop answering for a while during the processing; that is web-ifc working, and it is waited out. The
-ceiling is web-ifc's: it runs in 32-bit WebAssembly with 4 GB of memory. A model too big for that is reported
-as too large, and the viewer restarts on its own - the app does not go down with it.
+**Big models open, slowly the first time.** The Operan A1 model (1.37 GB, IFC2X3) opens in about 100 s on the
+development machine the first time, and the progress line says *läser* (reading) and then *bearbetar*
+(processing) with a percentage. The conversion runs in a background worker, so the window stays responsive while
+it works. The ceiling is web-ifc's: it runs in 32-bit WebAssembly with 4 GB of memory. A model too big for that
+is reported as too large; the worker is thrown away and the app carries on.
 
 ### The section tool
 

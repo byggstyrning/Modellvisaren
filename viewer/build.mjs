@@ -75,6 +75,19 @@ await build({
   outfile: join(out, "viewer.js"),
 });
 
+// The conversion worker (src/convert-worker.js): a file of its own, because a
+// worker is loaded by URL. Classic (iife), like the page bundle.
+await build({
+  entryPoints: [join(here, "src", "convert-worker.js")],
+  bundle: true,
+  format: "iife",
+  target: "chrome110",
+  minify: true,
+  sourcemap: false,
+  legalComments: "none",
+  outfile: join(out, "convert-worker.js"),
+});
+
 for (const name of STATIC_FILES) {
   await cp(join(here, name), join(out, name));
 }
@@ -124,7 +137,8 @@ await writeFile(
 // shows a new address instead of it hiding in minified code. Most of what is
 // listed is documentation links in comments and error messages; the ones that
 // matter are the ones a code path would fetch.
-const bundle = await readFile(join(out, "viewer.js"), "utf8");
+const bundle = (await readFile(join(out, "viewer.js"), "utf8"))
+  + (await readFile(join(out, "convert-worker.js"), "utf8"));
 const remote = [...new Set(
   [...bundle.matchAll(/https?:\/\/[^"'`\s)]+/g)].map((match) => match[0]),
 )].sort();

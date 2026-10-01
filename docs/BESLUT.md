@@ -96,10 +96,25 @@ through to the model.
 ## 13 · Conversions are cached as .frag; the next open skips the IFC
 
 The same idea as the Nobel Hub viewer and the CDE's fragmenter (convert once, load the fragments model after
-that), without a server. After a model is on screen the page takes the converted model's bytes
-(`model.getBuffer(false)`) and posts them to the app in slices; `Services/FragCache.cs` writes them to
-`LocalStaterag-cache\{key}.frag`. The key is a hash of the fragments format (stamped into the page by
+that), without a server. After a model is on screen the page posts the converted model's bytes (the
+conversion worker's output, decision 14) to the app in slices; `Services/FragCache.cs` writes them to
+`LocalState\frag-cache\{key}.frag`. The key is a hash of the fragments format (stamped into the page by
 `viewer/build.mjs`), the full path, the size and the last write time, so a changed file or a new fragments
 version is converted again. Capped at 4 GB, least recently used out first. A cached .frag that will not load is
-deleted and the IFC is read instead. Measured in the installed app: 1.37 GB IFC 138 s → 15 s, 41 MB IFC
+deleted and the IFC is read instead. Measured in the installed app: 1.37 GB IFC 100 s → 10 s, 41 MB IFC
 14 s → 2 s; the converted model reads back identical (box, item counts, a wall's GUID, name and property sets).
+
+## 14 · The conversion runs in a Web Worker
+
+web-ifc parses and fragments converts in one long synchronous stretch; on the page's main thread that froze the
+view for the whole of it, and WebView2 reported the page unresponsive every 30 s. `viewer/src/convert-worker.js`
+runs fragments' `IfcImporter` with IfcLoader's web-ifc settings (COORDINATE_TO_ORIGIN) in a worker of its own:
+the page transfers the file's slices to it and gets the converted bytes back, loads them into the fragments
+worker with autoCoordinate on, and hands the same bytes to the cache. One worker per conversion, terminated
+afterwards, so a web-ifc abort (a model too big for 4 GB) is thrown away with it and the page needs no restart.
+Measured: the converted model is identical to IfcLoader's (box, 776 walls, a wall's GUID and sets); a 41 MB
+conversion in the bench kept 2 372 frames coming with the longest gap 0.3 s; the 1.37 GB Operan model opened in
+the app in 100 s with no "unresponsive" reports (two per open before).
+
+`fragments.core.load` TRANSFERS the buffer it is given to the fragments worker, emptying the page's array. The
+loader is given a copy; without it the cache stored 0 bytes.
