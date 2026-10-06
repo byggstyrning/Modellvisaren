@@ -17,11 +17,20 @@ Engine (`@thatopen/components`, `@thatopen/fragments`) with web-ifc, in the WebV
 and the properties. An engine process would add about 100 MB, a second runtime and a protocol, for nothing
 the page cannot already do.
 
-## 3 · One model at a time
+## 3 · Several models side by side, added one open at a time
 
-Opening a model replaces the one that is open. Federation (several models, toggling them) is not needed for
-"open a file and look at an element's properties", and leaving it out keeps the state, the selection and the
-properties pane simple.
+Every open adds a model to the view; *Stäng modell* empties it (decided 2026-10-06, replacing "one model at a
+time": the disciplines of a project are looked at together). There is no per-model toggling or removal: one
+button empties all, which keeps the state simple. The opens are queued in the page and run one after another,
+so only one conversion holds web-ifc's memory at a time. Each `open` carries the app's `id`, and the page's
+progress, opened and failed say which open they are about.
+
+The models are placed by fragments' `autoCoordinate`: the first model is moved to the origin and every later
+one is moved by the difference between its coordination offset and the first one's. That lines up models of
+one coordinate system, and only those. A model in SWEREF 99 and one in a local project system end up as far
+apart as their systems are (seen with Friedländers gata 20, R-510 from Civil 3D against A-400 from Revit:
+6 400 km). The viewer does not try to bridge them: IFC2X3 has no IfcMapConversion, and a guessed shift
+would put the models wrong without saying so.
 
 ## 4 · The properties pane is native WinUI; the page sends plain JSON
 

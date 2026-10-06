@@ -18,7 +18,7 @@ namespace Modellvisaren.Views;
 /// <c>https://viewer.modellvisaren/</c>.
 ///
 /// Copied from Taggverktyget's SheetViewer, itself Koordinatverktyget's
-/// RotationViewer: EVERYTHING the page loads — the bundle and the one model —
+/// RotationViewer: EVERYTHING the page loads — the bundle and the models —
 /// is served through <c>WebResourceRequested</c> on that one origin, and every
 /// other path is a 404. A folder mapping for the model would be a second origin
 /// the page cannot fetch from.
@@ -26,6 +26,10 @@ namespace Modellvisaren.Views;
 /// The control decides nothing. host → page <c>open</c>, <c>close</c>, <c>clear</c>, <c>fit</c>;
 /// page → host <c>ready</c>, <c>progress</c>, <c>opened</c>, <c>failed</c>, <c>select</c>,
 /// raised here as events for the page that holds it.
+///
+/// The page holds SEVERAL models: every open adds one, <c>close</c> empties it.
+/// Each open carries an <c>id</c>, and the page's progress, opened and failed
+/// for it carry the same id back, so each says which file it is about.
 /// </summary>
 public sealed partial class ModelViewer : UserControl
 {
@@ -57,8 +61,31 @@ public sealed partial class ModelViewer : UserControl
         [".ifc"] = "application/octet-stream",
     };
 
-    /// <summary>The model the handler may serve, and the URL it is served on.</summary>
-    private (string Path, string Url)? _model;
+    /// <summary>
+    /// One model the page holds or is opening: its file and the URL it is
+    /// served on, its cache key and the cached .frag served for it.
+    /// </summary>
+    private sealed class Entry
+    {
+        public required int Id { get; init; }
+        public required string Path { get; init; }
+        public required string Url { get; init; }
+        public string? CacheKey { get; set; }
+        public (string Path, string Url)? Frag { get; set; }
+        /// <summary>Handed to the page (not just waiting for it to be ready).</summary>
+        public bool Sent { get; set; }
+        public bool Opened { get; set; }
+    }
+
+    /// <summary>The models the handler may serve, in the order they were opened.</summary>
+    private readonly List<Entry> _models = new();
+
+    /// <summary>
+    /// The cache keys handed out this session: the only keys the page may write.
+    /// Kept across a close, so a conversion being stored as the view is emptied
+    /// still reaches the cache.
+    /// </summary>
+    private readonly HashSet<string> _writableKeys = new(StringComparer.Ordinal);
 
     private int _count;
     private string? _bundle;
@@ -67,20 +94,9 @@ public sealed partial class ModelViewer : UserControl
     private bool _ready;
     private bool _closed;
 
-    /// <summary>The model waiting to be opened, kept until the page is ready for it.</summary>
-    private string? _pendingOpen;
-
     /// <summary>The fragments format the page reads, from its `ready` (part of the cache key).</summary>
     private string? _format;
 
-    /// <summary>The cache key of the model being opened; the only key the page may write.</summary>
-    private string? _cacheKey;
-
-    /// <summary>The cached .frag being served for that model, and its URL.</summary>
-    private (string Path, string Url)? _frag;
-
-    /// <summary>Where the last opened model came from: "cache" or "ifc".</summary>
-    public string LastSource { get; private set; } = "ifc";
 
     public ModelViewer()
     {
@@ -91,28 +107,43 @@ public sealed partial class ModelViewer : UserControl
         Loaded += (_, _) => _ = StartAsync();
     }
 
-    /// <summary>The page's share of the read, 0..1.</summary>
-    public event EventHandler<double>? Progress;
+    /// <summary>How far the open of a file has come, 0..1.</summary>
+    public event EventHandler<(string Path, double Share)>? Progress;
 
-    public event EventHandler<string>? Opened;
+    /// <summary>A file is on screen; From is where it came from: "cache" or "ifc".</summary>
+    public event EventHandler<(string Path, string From)>? Opened;
 
-    public event EventHandler<string>? Failed;
+    /// <summary>
+    /// Something went wrong. With a Path, the open of that file failed and the
+    /// other models stay; without one, the page reported an error of its own.
+    /// </summary>
+    public event EventHandler<(string? Path, string Reason)>? Failed;
+
+    /// <summary>The viewer holds no models any more (its process died, or it never started), and why.</summary>
+    public event EventHandler<string>? Lost;
 
     /// <summary>The picked element as the page describes it (viewer/src/props.js); null when nothing is.</summary>
     public event EventHandler<JsonElement?>? Selected;
 
-    /// <summary>Opens a model. Kept while the page is not ready yet, so the handshake delivers it.</summary>
+    /// <summary>
+    /// Opens a model BESIDE the ones already open. Kept while the page is not
+    /// ready yet, so the handshake delivers it.
+    /// </summary>
     public void Open(string path)
     {
         _count++;
-        var url = $"https://{ViewerHost}{ModelPath}{_count}/{Uri.EscapeDataString(Path.GetFileName(path))}";
-        _model = (path, url);
         if (!File.Exists(path))
         {
-            Failed?.Invoke(this, Lang.T($"filen finns inte: {path}", $"the file does not exist: {path}"));
+            Failed?.Invoke(this, (path, Lang.T($"filen finns inte: {path}", $"the file does not exist: {path}")));
             return;
         }
-        _pendingOpen = path;
+        var entry = new Entry
+        {
+            Id = _count,
+            Path = path,
+            Url = $"https://{ViewerHost}{ModelPath}{_count}/{Uri.EscapeDataString(Path.GetFileName(path))}",
+        };
+        _models.Add(entry);
         if (!_started)
         {
             _ = StartAsync();
@@ -120,7 +151,21 @@ public sealed partial class ModelViewer : UserControl
         }
         if (_ready)
         {
-            Post(OpenMessage(path));
+            Send(entry);
+        }
+    }
+
+    private void Send(Entry entry)
+    {
+        try
+        {
+            entry.Sent = true;
+            Post(OpenMessage(entry));
+        }
+        catch (Exception exception)
+        {
+            _models.Remove(entry);
+            Failed?.Invoke(this, (entry.Path, exception.Message));
         }
     }
 
@@ -130,38 +175,47 @@ public sealed partial class ModelViewer : UserControl
     /// to load instead (FragCache). Built when the page is ready, because the
     /// format is the page's to say.
     /// </summary>
-    private string OpenMessage(string path)
+    private string OpenMessage(Entry entry)
     {
-        var size = new FileInfo(path).Length;
-        _cacheKey = _format is { } format ? FragCache.KeyFor(path, format) : null;
-        _frag = null;
+        var size = new FileInfo(entry.Path).Length;
+        entry.CacheKey = _format is { } format ? FragCache.KeyFor(entry.Path, format) : null;
+        entry.Frag = null;
+        if (entry.CacheKey is { } writable)
+        {
+            _writableKeys.Add(writable);
+        }
         var message = new JsonObject
         {
             ["type"] = "open",
-            ["url"] = _model!.Value.Url,
-            ["name"] = Path.GetFileName(path),
+            ["id"] = entry.Id,
+            ["url"] = entry.Url,
+            ["name"] = Path.GetFileName(entry.Path),
             ["size"] = size,
             ["slice"] = SliceBytes,
-            ["cacheKey"] = _cacheKey,
+            ["cacheKey"] = entry.CacheKey,
         };
-        if (_cacheKey is { } key && FragCache.Find(key) is { } cached)
+        if (entry.CacheKey is { } key && FragCache.Find(key) is { } cached)
         {
-            var url = $"https://{ViewerHost}/cache/{_count}/{key}.frag";
-            _frag = (cached, url);
+            var url = $"https://{ViewerHost}/cache/{entry.Id}/{key}.frag";
+            entry.Frag = (cached, url);
             message["frag"] = new JsonObject { ["url"] = url, ["size"] = new FileInfo(cached).Length };
         }
         return message.ToJsonString();
     }
 
+    /// <summary>The entry a page message is about, by its id.</summary>
+    private Entry? EntryOf(JsonElement message) =>
+        message.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number
+            ? _models.Find(entry => entry.Id == id.GetInt32())
+            : null;
+
     /// <summary>
-    /// Takes the model off the screen and out of the page's memory, and stops
-    /// an open that is still on its way. Its file is served no longer.
+    /// Takes every model off the screen and out of the page's memory, and
+    /// stops the opens still on their way. Their files are served no longer.
     /// </summary>
     public void CloseModel()
     {
-        _model = null;
-        _frag = null;
-        _pendingOpen = null;
+        _models.Clear();
         Post("{\"type\":\"close\"}");
     }
 
@@ -281,7 +335,8 @@ public sealed partial class ModelViewer : UserControl
         View.Visibility = Visibility.Collapsed;
         Fallback.Visibility = Visibility.Visible;
         Fallback.Text = text;
-        Failed?.Invoke(this, text);
+        _models.Clear();
+        Lost?.Invoke(this, text);
     }
 
     /// <summary>
@@ -333,48 +388,53 @@ public sealed partial class ModelViewer : UserControl
             case "ready":
                 _ready = true;
                 _format = message.TryGetProperty("format", out var format) ? format.GetString() : null;
-                if (_pendingOpen is { } open)
+                // The opens asked for before the page was ready, in their order.
+                foreach (var waiting in _models.FindAll(entry => !entry.Sent))
                 {
-                    try
-                    {
-                        Post(OpenMessage(open));
-                    }
-                    catch (Exception exception)
-                    {
-                        _pendingOpen = null;
-                        Failed?.Invoke(this, exception.Message);
-                    }
+                    Send(waiting);
                 }
                 break;
             case "progress":
-                Progress?.Invoke(this, message.TryGetProperty("share", out var share) && share.ValueKind == JsonValueKind.Number
-                    ? share.GetDouble()
-                    : 0);
+                if (EntryOf(message) is { } progressing)
+                {
+                    Progress?.Invoke(this, (progressing.Path,
+                        message.TryGetProperty("share", out var share) && share.ValueKind == JsonValueKind.Number ? share.GetDouble() : 0));
+                }
                 break;
             case "opened":
-                _pendingOpen = null;
-                LastSource = message.TryGetProperty("from", out var from) ? from.GetString() ?? "ifc" : "ifc";
-                Opened?.Invoke(this, message.TryGetProperty("name", out var name) ? name.GetString() ?? string.Empty : string.Empty);
+                if (EntryOf(message) is { } opened)
+                {
+                    opened.Opened = true;
+                    Opened?.Invoke(this, (opened.Path, message.TryGetProperty("from", out var from) ? from.GetString() ?? "ifc" : "ifc"));
+                }
                 break;
             case "failed":
-                _pendingOpen = null;
                 var reason = message.TryGetProperty("message", out var m) ? m.GetString() ?? string.Empty : string.Empty;
-                DiagnosticLog.Write("modellvisare", null, new[] { reason });
-                Failed?.Invoke(this, reason);
+                var failed = EntryOf(message);
+                DiagnosticLog.Write("modellvisare", null, new[] { reason, $"model  : {failed?.Path ?? "-"}" });
+                if (failed is not null)
+                {
+                    _models.Remove(failed);
+                }
+                Failed?.Invoke(this, (failed?.Path, reason));
                 break;
             case "cached":
                 DiagnosticLog.Write("frag-cache: sparad", null, new[]
                 {
-                    $"model  : {_model?.Path ?? "-"}",
+                    $"model  : {KeyHolder(message)?.Path ?? "-"}",
                     $"bytes  : {(message.TryGetProperty("bytes", out var bytes) ? bytes.GetInt64() : 0)}",
                 });
                 break;
             case "cache-bad":
                 // The page could not load the cached .frag; it reads the IFC
                 // instead and stores a fresh conversion under the same key.
-                DiagnosticLog.Write("frag-cache: kunde inte läsas", null, new[] { $"model  : {_model?.Path ?? "-"}" });
-                FragCache.Forget(_cacheKey);
-                _frag = null;
+                var bad = KeyHolder(message);
+                DiagnosticLog.Write("frag-cache: kunde inte läsas", null, new[] { $"model  : {bad?.Path ?? "-"}" });
+                if (bad is not null)
+                {
+                    FragCache.Forget(bad.CacheKey);
+                    bad.Frag = null;
+                }
                 break;
             case "select":
                 Selected?.Invoke(this, message.TryGetProperty("item", out var item) && item.ValueKind == JsonValueKind.Object
@@ -399,6 +459,12 @@ public sealed partial class ModelViewer : UserControl
     /// would have finished (2026-10-01, Operan A1-400, 1 368 MB: reported
     /// unresponsive 87 s in). It is logged and waited out.
     /// </summary>
+    /// <summary>The entry whose cache key a page message names (`key`).</summary>
+    private Entry? KeyHolder(JsonElement message) =>
+        message.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String
+            ? _models.Find(entry => entry.CacheKey == key.GetString())
+            : null;
+
     private void OnProcessFailed(CoreWebView2 sender, CoreWebView2ProcessFailedEventArgs args)
     {
         var busy = args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive;
@@ -407,7 +473,7 @@ public sealed partial class ModelViewer : UserControl
             $"kind   : {args.ProcessFailedKind}",
             $"reason : {args.Reason}",
             $"exit   : {args.ExitCode}",
-            $"model  : {_model?.Path ?? "-"}",
+            $"models : {(_models.Count == 0 ? "-" : string.Join(" | ", _models.ConvertAll(entry => entry.Path)))}",
         });
         if (busy)
         {
@@ -421,10 +487,12 @@ public sealed partial class ModelViewer : UserControl
             return;
         }
         _ready = false;
-        var hadOpen = _pendingOpen is not null;
-        _pendingOpen = null;
-        var size = _model is { } model && File.Exists(model.Path) ? new FileInfo(model.Path).Length : 0;
-        Failed?.Invoke(this, args.Reason == CoreWebView2ProcessFailedReason.OutOfMemory || (hadOpen && size > 0)
+        // The page that comes back holds nothing: every model is gone, not
+        // only the one being opened, and none is opened again by itself.
+        var opening = _models.Find(entry => !entry.Opened);
+        _models.Clear();
+        var size = opening is not null && File.Exists(opening.Path) ? new FileInfo(opening.Path).Length : 0;
+        Lost?.Invoke(this, args.Reason == CoreWebView2ProcessFailedReason.OutOfMemory || size > 0
             ? Lang.T(
                 $"visaren tog slut på minne ({size / 1e9:0.0} GB). Modellen är för stor att läsa här.",
                 $"the viewer ran out of memory ({size / 1e9:0.0} GB). The model is too large to read here.")
@@ -459,15 +527,18 @@ public sealed partial class ModelViewer : UserControl
 
     private void OnResourceRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
     {
-        if (_model is { } model && args.Request.Uri.StartsWith(model.Url + "?", StringComparison.Ordinal))
+        foreach (var entry in _models)
         {
-            args.Response = ServeSlice(sender, model.Path, args.Request.Uri);
-            return;
-        }
-        if (_frag is { } frag && args.Request.Uri.StartsWith(frag.Url + "?", StringComparison.Ordinal))
-        {
-            args.Response = ServeSlice(sender, frag.Path, args.Request.Uri);
-            return;
+            if (args.Request.Uri.StartsWith(entry.Url + "?", StringComparison.Ordinal))
+            {
+                args.Response = ServeSlice(sender, entry.Path, args.Request.Uri);
+                return;
+            }
+            if (entry.Frag is { } frag && args.Request.Uri.StartsWith(frag.Url + "?", StringComparison.Ordinal))
+            {
+                args.Response = ServeSlice(sender, frag.Path, args.Request.Uri);
+                return;
+            }
         }
         if (string.Equals(args.Request.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var posted)
@@ -500,7 +571,7 @@ public sealed partial class ModelViewer : UserControl
     /// <summary>
     /// One slice of a conversion the page hands back to be cached:
     /// <c>POST /cache/{key}?offset=N&amp;total=T</c>, body = the bytes. Only the
-    /// key of the model being opened is accepted. The body is read off the UI
+    /// keys handed out in an open are accepted. The body is read off the UI
     /// thread under a deferral (a POST body does arrive in WebResourceRequested:
     /// claude-kit patterns/winui-webview2-shell.md).
     /// </summary>
@@ -508,7 +579,7 @@ public sealed partial class ModelViewer : UserControl
     {
         var key = Uri.UnescapeDataString(posted.AbsolutePath["/cache/".Length..]);
         var query = System.Web.HttpUtility.ParseQueryString(posted.Query);
-        if (key != _cacheKey || !long.TryParse(query["offset"], out var offset) || !long.TryParse(query["total"], out var total)
+        if (!_writableKeys.Contains(key) || !long.TryParse(query["offset"], out var offset) || !long.TryParse(query["total"], out var total)
             || args.Request.Content is not { } content)
         {
             args.Response = sender.Environment.CreateWebResourceResponse(null, 400, "Not this key", string.Empty);
@@ -593,7 +664,7 @@ public sealed partial class ModelViewer : UserControl
     /// </summary>
     private string? Resolve(string uri)
     {
-        if (_model is { } model && string.Equals(uri, model.Url, StringComparison.Ordinal))
+        if (_models.Exists(entry => string.Equals(uri, entry.Url, StringComparison.Ordinal)))
         {
             // Never the whole model in one response; see SliceBytes.
             return null;

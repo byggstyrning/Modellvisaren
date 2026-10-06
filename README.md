@@ -17,15 +17,23 @@ against GitHub (below).
 
 | To | Do |
 |---|---|
-| Open a model | the *Open* button, drag an `.ifc` onto the window, or double-click an `.ifc` in Explorer (the app registers the file type) |
+| Open a model | the *Öppna IFC* button, drag an `.ifc` onto the window, or double-click an `.ifc` in Explorer (the app registers the file type) |
+| Add another model | open or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F` |
-| Empty the viewer | *Stäng modell* — the model goes, also one that is still opening |
+| Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 
-One model is open at a time; opening another replaces it.
+**Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
+that is already open is not opened twice, and several files dropped at once open one after another. Fragments
+places each model after the first in the first one's coordinates, so the disciplines of one project line up
+(Friedländers gata 20: A-400 and K-150, both from Revit, stand exactly on each other). Models made in
+different coordinate systems land as far apart as those systems are: the R-510 model of the same project,
+from Civil 3D in SWEREF 99, opens 6 400 km from A-400, which is in a local project system. IFC2X3 carries
+no IfcMapConversion to bridge the two, and the viewer does not guess one. With several models open, the
+properties pane names the file the element is from; a click picks the nearest element in any model.
 
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
 hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either.

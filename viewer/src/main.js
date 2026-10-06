@@ -1,18 +1,22 @@
 /**
- * The model view: one IFC at a time, orbit / pan / zoom, and a click on an
- * element sends its properties to the app.
+ * The model view: one IFC or several side by side, orbit / pan / zoom, and a
+ * click on an element sends its properties to the app.
  *
  * The page DECIDES NOTHING about files. The app opens the file, serves it on
  * this page's own origin and says where (`open`); the page reads it, draws it
  * and reports back. The properties pane is the app's, in WinUI; what crosses
  * over is plain JSON (src/props.js).
  *
- * host -> page   {type:"open", url, name, size, slice, cacheKey, frag?: {url, size}}
- *                {type:"clear"}   {type:"fit"}
+ * host -> page   {type:"open", id, url, name, size, slice, cacheKey, frag?: {url, size}}
+ *                {type:"close"}   {type:"clear"}   {type:"fit"}
  *                {type:"settings", spaces, theme}
- * page -> host   {type:"ready", format}   {type:"progress", share}   {type:"opened", name, from}
+ * page -> host   {type:"ready", format}   {type:"progress", id, share}   {type:"opened", id, name, from}
  *                {type:"cached", key, bytes}   {type:"cache-bad", key}
- *                {type:"failed", message}   {type:"select", item}   (item null = nothing)
+ *                {type:"failed", id?, message}   {type:"select", item}   (item null = nothing)
+ *
+ * Every `open` ADDS a model; `close` empties the view. The opens run one after
+ * another, and `id` (the app's) says which open a progress, opened or failed
+ * is about. A failed without an id is an error of the page's own.
  *
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?spaces=0|1;
  * `settings` changes the last two while it runs. The section tool in the
@@ -133,19 +137,43 @@ const ready = loader.setup({
 
 // ----------------------------------------------------------------- the model
 
-/** The one open model, and the item picked in it. */
-let model = null;
+/**
+ * The models on screen, by fragments modelId, each with its file name. Every
+ * open ADDS one; only `close` empties the view. Fragments lays each model after
+ * the first in the first one's coordinates (settings.autoCoordinate), so the
+ * models of one project stand where they belong to each other.
+ */
+const models = new Map();
+/** The picked item: `{ model, localId }`, or null. */
 let picked = null;
-/** Bumped per open and per close, so a slow read that has been superseded throws itself away. */
+/** Bumped per close, so an open that was closed on its way throws itself away. */
 let generation = 0;
+/** The opens run one after another: one conversion at a time, in the order asked. */
+let queue = Promise.resolve();
+/** For unique fragments modelIds: the same file name may be open twice from two folders. */
+let serial = 0;
 /** Throws away the conversion worker that is running, if one is. */
 let stopConversion = null;
+
+/** The box around every model on screen (empty with none). */
+function boxOfAll() {
+  const box = new THREE.Box3();
+  for (const { model } of models.values()) {
+    box.union(model.box);
+  }
+  return box;
+}
 
 // For the bench and for a debugger: the page's own state, read-only by convention.
 bench.world = world;
 bench.fragments = fragments;
-bench.model = () => model;
-bench.select = (localId) => select(localId);
+bench.model = () => models.values().next().value?.model ?? null;
+bench.models = () => [...models.values()];
+bench.box = boxOfAll;
+bench.select = (localId, index = 0) => {
+  const entry = [...models.values()][index];
+  return select(entry && localId !== null ? { model: entry.model, localId } : null);
+};
 
 const HIGHLIGHT = {
   color: new THREE.Color("#2f80ff"),
@@ -154,14 +182,15 @@ const HIGHLIGHT = {
   transparent: false,
 };
 
+/** Takes every model off the screen and out of the fragments worker. */
 async function close() {
   picked = null;
   section.off();
-  if (model) {
-    const old = model;
-    model = null;
-    world.scene.three.remove(old.object);
-    await fragments.core.disposeModel(old.modelId);
+  const gone = [...models.values()];
+  models.clear();
+  for (const { model } of gone) {
+    world.scene.three.remove(model.object);
+    await fragments.core.disposeModel(model.modelId);
   }
 }
 
@@ -179,17 +208,20 @@ const FORMAT = typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ :
  * Without one, or when the cached one will not load, the IFC is converted
  * (`convert`), and the result is handed back to the app to cache (`store`).
  */
-async function open({ url, name, size, slice, cacheKey, frag }) {
-  const mine = ++generation;
+async function open({ id, url, name, size, slice, cacheKey, frag }, mine) {
   await ready;
-  await close();
-  post({ type: "progress", share: 0 });
+  if (mine !== generation) {
+    return;
+  }
+  const modelId = `${++serial}:${name}`;
+  const progress = (share) => post({ type: "progress", id, share });
+  progress(0);
 
   let loaded = null;
   let from = "ifc";
   if (frag) {
     try {
-      loaded = await loadCached(frag, slice, name, mine);
+      loaded = await loadCached(frag, slice, modelId, progress);
       from = "cache";
     } catch (error) {
       // A cache entry that will not load is the cache's problem, not the
@@ -206,14 +238,14 @@ async function open({ url, name, size, slice, cacheKey, frag }) {
   }
   let converted = null;
   if (!loaded) {
-    const result = await convert(url, name, size, slice, mine);
+    const result = await convert(url, modelId, size, slice, mine, progress);
     if (!result) {
       return;
     }
     ({ loaded } = result);
     converted = result.bytes;
   }
-  await show(loaded, name, from, mine);
+  await show(loaded, id, name, from, mine);
   if (converted && cacheKey && mine === generation) {
     // AFTER the model is on screen: caching never delays the first view.
     // The bytes are the worker's output, exactly what was just loaded.
@@ -226,10 +258,10 @@ async function open({ url, name, size, slice, cacheKey, frag }) {
 }
 
 /** A cached .frag, fetched in slices and loaded into the fragments worker. */
-async function loadCached(frag, slice, name, mine) {
+async function loadCached(frag, slice, modelId, progress) {
   bench.stage = "reading cache";
   const parts = await fetchSlices(frag.url, frag.size, slice, {
-    onProgress: (share) => post({ type: "progress", share: share * 0.9 }),
+    onProgress: (share) => progress(share * 0.9),
   });
   const bytes = new Uint8Array(frag.size);
   let at = 0;
@@ -238,8 +270,8 @@ async function loadCached(frag, slice, name, mine) {
     at += part.byteLength;
   }
   fragments.core.settings.autoCoordinate = true;
-  const loaded = await fragments.core.load(bytes, { modelId: `${mine}:${name}` });
-  post({ type: "progress", share: 1 });
+  const loaded = await fragments.core.load(bytes, { modelId });
+  progress(1);
   return loaded;
 }
 
@@ -266,10 +298,10 @@ async function store(key, bytes, slice) {
  * then web-ifc reads them through a callback while fragments converts (the
  * rest). The slices are dropped as soon as the conversion is done.
  */
-async function convert(url, name, size, slice, mine) {
+async function convert(url, modelId, size, slice, mine, progress) {
   bench.stage = "reading";
   const slices = await fetchSlices(url, size, slice, {
-    onProgress: (share) => post({ type: "progress", share: share / 3 }),
+    onProgress: (share) => progress(share / 3),
   });
   if (mine !== generation) {
     return null;
@@ -277,7 +309,7 @@ async function convert(url, name, size, slice, mine) {
   bench.stage = "converting";
   let bytes;
   try {
-    bytes = await convertInWorker(slices, slice, (share) => post({ type: "progress", share: 1 / 3 + (share * 2) / 3 }));
+    bytes = await convertInWorker(slices, slice, (share) => progress(1 / 3 + (share * 2) / 3));
   } catch (error) {
     throw tooBig(error, size);
   }
@@ -289,7 +321,7 @@ async function convert(url, name, size, slice, mine) {
   // fragments worker, which leaves the page's array empty - and the original
   // is wanted for the cache. Without the copy the cache stored 0 bytes and
   // every open converted again (seen in the app, 1.37 GB model).
-  const loaded = await fragments.core.load(bytes.slice(), { modelId: `${mine}:${name}` });
+  const loaded = await fragments.core.load(bytes.slice(), { modelId });
   if (mine !== generation) {
     await fragments.core.disposeModel(loaded.modelId);
     return null;
@@ -342,16 +374,22 @@ function convertInWorker(slices, slice, onProgress) {
   });
 }
 
-/** Puts a loaded model on screen. */
-async function show(loaded, name, from, mine) {
-  model = loaded;
+/**
+ * Puts a loaded model on screen beside the ones already there, and frames
+ * them all.
+ */
+async function show(model, id, name, from, mine) {
+  models.set(model.modelId, { model, name });
   bench.stage = "converted";
+  // Fragments MOVES a second model into the first one's coordinates; its box
+  // is read through matrixWorld, which no render has updated yet.
+  model.object.updateMatrixWorld(true);
   model.useCamera(world.camera.three);
   // The cut has to reach the worker too: it culls and RAYCASTS with the planes
   // it is given here, and without them a click lands on what is cut away.
   model.getClippingPlanesEvent = () => world.renderer.clippingPlanes.slice();
   world.scene.three.add(model.object);
-  await applySpaces();
+  await applySpaces(model);
   bench.stage = "updating";
   await fragments.core.update(true);
   bench.stage = "fitting";
@@ -360,14 +398,15 @@ async function show(loaded, name, from, mine) {
     // Closed while it was being put up: close() has taken it down again.
     return;
   }
+  // The cut's range was the box of the models before this one: it starts over.
   section.reset();
   bench.stage = "opened";
   bench.from = from;
-  post({ type: "opened", name, from });
+  post({ type: "opened", id, name, from });
 }
 
 /**
- * Frames the whole model, on the model's own box: it is known before every
+ * Frames every model, on the models' own boxes: they are known before every
  * tile has streamed in.
  *
  * The camera move is NOT awaited. camera-controls settles its promise on an
@@ -376,10 +415,7 @@ async function show(loaded, name, from, mine) {
  * `opened` (seen on the bench, 2026-10-01).
  */
 async function fit(smooth = true) {
-  if (!model) {
-    return;
-  }
-  const box = model.box;
+  const box = boxOfAll();
   if (box.isEmpty()) {
     return;
   }
@@ -409,28 +445,27 @@ async function fit(smooth = true) {
 const SPACES = /^ifcspace$/i;
 
 /**
- * Shows or hides every IfcSpace in the open model. Hidden spaces are not
- * picked either; a space that is selected when they are hidden is let go.
- * Never fails the model: one that will not answer is drawn whole.
+ * Shows or hides every IfcSpace in one model, or in every model on screen.
+ * Hidden spaces are not picked either; a space that is selected when they are
+ * hidden is let go. Never fails a model: one that will not answer is drawn whole.
  */
-async function applySpaces() {
-  if (!model) {
-    return;
-  }
-  try {
-    const found = await model.getItemsOfCategories([SPACES]);
-    const ids = Object.values(found ?? {}).flat();
-    bench.spaces = ids.length;
-    if (ids.length === 0) {
-      return;
+async function applySpaces(only) {
+  for (const model of only ? [only] : [...models.values()].map((entry) => entry.model)) {
+    try {
+      const found = await model.getItemsOfCategories([SPACES]);
+      const ids = Object.values(found ?? {}).flat();
+      bench.spaces = ids.length;
+      if (ids.length === 0) {
+        continue;
+      }
+      await model.setVisible(ids, showSpaces);
+      if (!showSpaces && picked?.model === model && ids.includes(picked.localId)) {
+        await select(null);
+      }
+      await fragments.core.update(true);
+    } catch (error) {
+      console.warn("spaces", error);
     }
-    await model.setVisible(ids, showSpaces);
-    if (!showSpaces && picked !== null && ids.includes(picked)) {
-      await select(null);
-    }
-    await fragments.core.update(true);
-  } catch (error) {
-    console.warn("spaces", error);
   }
 }
 
@@ -488,7 +523,10 @@ const section = (() => {
   flip.title = t("Visa andra sidan", "Show the other side");
   slider.title = t("Dra för att flytta snittet", "Drag to move the cut");
 
-  const boxOf = () => ({ min: model.box.min.toArray(), max: model.box.max.toArray() });
+  const boxOf = () => {
+    const box = boxOfAll();
+    return { min: box.min.toArray(), max: box.max.toArray() };
+  };
 
   function mark(name) {
     for (const button of buttons) {
@@ -511,7 +549,7 @@ const section = (() => {
     cut.normal.set(...normal);
     cut.constant = constant;
     slider.value = String(Math.round(((offset - span.min) / (span.max - span.min)) * 1000));
-    gizmo.place(direction, offset, model.box);
+    gizmo.place(direction, offset, boxOfAll());
     gizmo.fitToView(world.camera.three, canvas.clientHeight);
     fragments.core.update(true);
   }
@@ -538,7 +576,7 @@ const section = (() => {
   }
 
   function choose(name) {
-    if (!model) {
+    if (models.size === 0) {
       return;
     }
     if (name === "face") {
@@ -698,41 +736,66 @@ const section = (() => {
 
 // ------------------------------------------------------------------ picking
 
-async function select(localId) {
-  if (!model) {
+/**
+ * Picks `{ model, localId }`, or nothing (null). One item at a time across
+ * all the models: picking in one lets go of what was picked in another. The
+ * pane is told which file the item is from.
+ */
+async function select(target) {
+  if (models.size === 0) {
     return;
   }
-  await model.resetHighlight();
-  picked = localId;
-  if (localId === null) {
+  const previous = picked?.model;
+  picked = target;
+  if (previous && previous !== target?.model && models.has(previous.modelId)) {
+    await previous.resetHighlight();
+  }
+  if (target === null) {
     await fragments.core.update(true);
     post({ type: "select", item: null });
     return;
   }
-  await model.highlight([localId], HIGHLIGHT);
+  await target.model.resetHighlight();
+  await target.model.highlight([target.localId], HIGHLIGHT);
   await fragments.core.update(true);
-  const [data] = await model.getItemsData([localId], ITEM_QUERY);
-  if (picked !== localId) {
+  const [data] = await target.model.getItemsData([target.localId], ITEM_QUERY);
+  if (picked !== target) {
     return;
   }
-  post({ type: "select", item: describe(data ?? {}, localId) });
+  const item = describe(data ?? {}, target.localId);
+  item.file = models.get(target.model.modelId)?.name ?? "";
+  post({ type: "select", item });
 }
 
+/**
+ * What is under the pointer: every model is asked, and the hit nearest the
+ * camera wins - a model in front hides the one behind it, as on screen.
+ */
 async function pick(event) {
-  if (!model) {
+  if (models.size === 0) {
     return;
   }
-  const hit = await model.raycast({
+  const at = {
     camera: world.camera.three,
     // Client pixels: fragments maps them onto the canvas itself.
     mouse: new THREE.Vector2(event.clientX, event.clientY),
     dom: world.renderer.three.domElement,
-  });
+  };
+  const eye = world.camera.three.position;
+  let hit = null;
+  let model = null;
+  for (const entry of [...models.values()]) {
+    const found = await entry.model.raycast(at);
+    if (found?.point && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
+      hit = found;
+      model = entry.model;
+    }
+  }
   bench.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray() };
   if (section.takeClick(hit)) {
     return;
   }
-  await select(hit ? hit.localId : null);
+  await select(hit && models.has(model.modelId) ? { model, localId: hit.localId } : null);
 }
 
 /**
@@ -781,22 +844,25 @@ window.addEventListener("keydown", (event) => {
 function receive(message) {
   switch (message.type) {
     case "open": {
-      const task = open(message);
+      // Queued behind the opens before it, and ADDED to what is on screen.
       const mine = generation;
+      const task = queue.then(() => open(message, mine));
+      queue = task.catch(() => {});
       task.catch((error) => {
-        // An open that was closed or replaced fails quietly: its slices are
+        // An open that was closed on its way fails quietly: its slices are
         // no longer served and its worker is gone, and that is not news.
+        // Otherwise the app is told WHICH open failed; the models already
+        // on screen stay. A web-ifc abort happened inside the conversion
+        // worker, which has been thrown away with it.
         if (mine === generation) {
-          report(error);
+          post({ type: "failed", id: message.id, message: String(error?.message ?? error) });
         }
-        // A web-ifc abort happened inside the conversion worker, which has
-        // been thrown away with it; the page goes on as it was.
       });
       break;
     }
     case "close":
-      // The model off the screen and out of memory, an open on its way
-      // stopped where it is. The page is left as it started: empty.
+      // Every model off the screen and out of memory, the opens on their way
+      // stopped where they are. The page is left as it started: empty.
       generation++;
       stopConversion?.();
       section.hide();
@@ -835,15 +901,18 @@ if (webview) {
     }
   });
 } else {
-  // The bench: `?model=<url>` opens a model the way the app's `open` would.
+  // The bench: `?model=<url>` opens a model the way the app's `open` would,
+  // and `bench.add(url)` opens another beside it.
   bench.receive = receive;
+  let opened = 0;
+  bench.add = (url) => fetch(`${url}?size`).then((r) => r.json()).then(({ size, cacheKey, frag }) => receive({
+    type: "open", id: ++opened, url, name: decodeURIComponent(url.split("/").pop()), size, slice: 32 * 1024 * 1024,
+    // ?nocache=1 converts even with a cached copy, to compare the two.
+    cacheKey, frag: new URLSearchParams(location.search).has("nocache") ? null : frag,
+  }));
   const asked = new URLSearchParams(location.search).get("model");
   if (asked) {
-    fetch(`${asked}?size`).then((r) => r.json()).then(({ size, cacheKey, frag }) => receive({
-      type: "open", url: asked, name: decodeURIComponent(asked.split("/").pop()), size, slice: 32 * 1024 * 1024,
-      // ?nocache=1 converts even with a cached copy, to compare the two.
-      cacheKey, frag: new URLSearchParams(location.search).has("nocache") ? null : frag,
-    })).catch(report);
+    bench.add(asked).catch(report);
   }
 }
 

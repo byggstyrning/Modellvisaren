@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -13,23 +14,25 @@ using Windows.Storage;
 namespace Modellvisaren.Views;
 
 /// <summary>
-/// The one page that does anything: open a model, look at it, click an
-/// element, read its properties. The view is <see cref="ModelViewer"/>; the
+/// The one page that does anything: open models, look at them, click an
+/// element, read its properties. Every open adds a model to the view;
+/// Stäng modell empties it. The view is <see cref="ModelViewer"/>; the
 /// properties pane is built here from the JSON the page sends
 /// (viewer/src/props.js).
 /// </summary>
 public sealed partial class ModelPage : Page
 {
     /// <summary>
-    /// The open model's path. Static, because a language change REPLACES the
-    /// frame and with it this page: the new page opens the same model again.
+    /// The models open or opening, in the order they were opened. Static,
+    /// because a language change REPLACES the frame and with it this page: the
+    /// new page opens the same models again.
     /// </summary>
-    private static string? _current;
+    private static readonly List<string> _paths = new();
 
     private static bool _launchFileTaken;
 
-    /// <summary>When the open started, for the log line that says how long it took.</summary>
-    private DateTime _openedAt;
+    /// <summary>When each open started, for the log line that says how long it took.</summary>
+    private readonly Dictionary<string, DateTime> _openedAt = new(StringComparer.OrdinalIgnoreCase);
 
     private static long SizeOf(string path)
     {
@@ -43,63 +46,87 @@ public sealed partial class ModelPage : Page
         }
     }
 
+    private static bool IsOpen(string path) => _paths.Exists(open => string.Equals(open, path, StringComparison.OrdinalIgnoreCase));
+
     public ModelPage()
     {
         InitializeComponent();
         // KEPT while the user is in Inställningar or Om: a new page would open
-        // the model again, which for a 1.3 GB model is minutes. A language
+        // the models again, which for a 1.3 GB model is minutes. A language
         // change still replaces the frame, and that one does reopen.
         NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
         ViewerSettings.Changed += (_, _) => Viewer.ApplySettings();
-        Viewer.Progress += (_, share) =>
+        Viewer.Progress += (_, progress) =>
         {
-            if (_current is null)
+            if (!IsOpen(progress.Path))
             {
                 // Closed while opening: the page's last words are not news.
                 return;
             }
+            var (path, share) = progress;
             Progress.Visibility = Visibility.Visible;
             Progress.IsIndeterminate = share <= 0 || share >= 1;
             Progress.Value = share;
             // A big model takes minutes; the number says it is moving. The
             // first third is reading the file, the rest converting it.
-            if (_current is { } path)
-            {
-                FileText.Text = share < 1.0 / 3
-                    ? Lang.T($"{path} — läser {share * 3:P0}", $"{path} — reading {share * 3:P0}")
-                    : Lang.T($"{path} — bearbetar {(share - 1.0 / 3) * 1.5:P0}", $"{path} — processing {(share - 1.0 / 3) * 1.5:P0}");
-            }
+            FileText.Text = share < 1.0 / 3
+                ? Lang.T($"{path} — läser {share * 3:P0}", $"{path} — reading {share * 3:P0}")
+                : Lang.T($"{path} — bearbetar {(share - 1.0 / 3) * 1.5:P0}", $"{path} — processing {(share - 1.0 / 3) * 1.5:P0}");
         };
-        Viewer.Opened += (_, _) =>
+        Viewer.Opened += (_, opened) =>
         {
-            if (_current is null)
+            if (!IsOpen(opened.Path))
             {
                 return;
             }
             Progress.Visibility = Visibility.Collapsed;
             FitButton.IsEnabled = true;
-            OpenButton.IsEnabled = true;
-            if (_current is { } path)
+            ShowOpen();
+            DiagnosticLog.Write("öppnad", null, new[]
             {
-                FileText.Text = path;
-                DiagnosticLog.Write("öppnad", null, new[]
-                {
-                    $"file    : {path}",
-                    $"size    : {SizeOf(path) / 1e6:0} MB",
-                    $"seconds : {(DateTime.Now - _openedAt).TotalSeconds:0}",
-                    $"from    : {Viewer.LastSource}",
-                });
-            }
+                $"file    : {opened.Path}",
+                $"size    : {SizeOf(opened.Path) / 1e6:0} MB",
+                $"seconds : {(DateTime.Now - _openedAt.GetValueOrDefault(opened.Path, DateTime.Now)).TotalSeconds:0}",
+                $"from    : {opened.From}",
+                $"open    : {_paths.Count}",
+            });
         };
-        Viewer.Failed += (_, reason) =>
+        Viewer.Failed += (_, failure) =>
         {
+            if (failure.Path is not { } path)
+            {
+                // An error of the page's own; the models stay as they are.
+                FileText.Text = Lang.T($"Fel i visaren: {failure.Reason}", $"Viewer error: {failure.Reason}");
+                return;
+            }
+            if (!IsOpen(path))
+            {
+                return;
+            }
+            _paths.RemoveAll(open => string.Equals(open, path, StringComparison.OrdinalIgnoreCase));
             Progress.Visibility = Visibility.Collapsed;
-            OpenButton.IsEnabled = true;
+            if (_paths.Count == 0)
+            {
+                ShowEmpty();
+            }
+            FileText.Text = Lang.T($"Kunde inte öppna {Path.GetFileName(path)}: {failure.Reason}",
+                $"Could not open {Path.GetFileName(path)}: {failure.Reason}");
+            DiagnosticLog.Write("kunde inte öppna", null, new[]
+            {
+                $"file    : {path}",
+                $"size    : {SizeOf(path) / 1e6:0} MB",
+                $"reason  : {failure.Reason}",
+            });
+        };
+        Viewer.Lost += (_, reason) =>
+        {
+            var lost = _paths.ToList();
+            _paths.Clear();
+            ShowEmpty();
             FileText.Text = Lang.T($"Kunde inte öppna: {reason}", $"Could not open: {reason}");
             DiagnosticLog.Write("kunde inte öppna", null, new[]
             {
-                $"file    : {_current ?? "-"}",
-                $"size    : {(_current is { } p ? SizeOf(p) / 1e6 : 0):0} MB",
+                $"files   : {(lost.Count == 0 ? "-" : string.Join(" | ", lost))}",
                 $"reason  : {reason}",
             });
         };
@@ -124,11 +151,15 @@ public sealed partial class ModelPage : Page
         if (!_launchFileTaken && App.LaunchFile is { } launched)
         {
             _launchFileTaken = true;
-            _current = launched;
+            if (!IsOpen(launched))
+            {
+                _paths.Add(launched);
+            }
         }
-        if (_current is { } path && File.Exists(path))
+        _paths.RemoveAll(path => !File.Exists(path));
+        foreach (var path in _paths)
         {
-            Open(path);
+            Load(path);
         }
     }
 
@@ -139,19 +170,51 @@ public sealed partial class ModelPage : Page
         Viewer.ApplySettings();
     }
 
+    /// <summary>
+    /// Adds a model to the view, beside the ones already in it; Stäng modell
+    /// empties it. A file that is already open is not opened twice.
+    /// </summary>
     private void Open(string path)
     {
-        _current = path;
-        _openedAt = DateTime.Now;
+        if (IsOpen(path))
+        {
+            FileText.Text = Lang.T($"{Path.GetFileName(path)} är redan öppen.", $"{Path.GetFileName(path)} is already open.");
+            return;
+        }
+        _paths.Add(path);
+        Load(path);
+    }
+
+    private void Load(string path)
+    {
+        _openedAt[path] = DateTime.Now;
         EmptyState.Visibility = Visibility.Collapsed;
-        FitButton.IsEnabled = false;
         CloseButton.IsEnabled = true;
-        FileText.Text = path;
-        ToolTipService.SetToolTip(FileText, path);
+        ShowOpen();
         Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
-        ShowItem(null);
         Viewer.Open(path);
+    }
+
+    /// <summary>What is open, in the bar: the path of one model, the names of several.</summary>
+    private void ShowOpen()
+    {
+        FileText.Text = _paths.Count == 1
+            ? _paths[0]
+            : Lang.T($"{_paths.Count} modeller: ", $"{_paths.Count} models: ") + string.Join(", ", _paths.Select(Path.GetFileName));
+        ToolTipService.SetToolTip(FileText, _paths.Count == 0 ? null : string.Join("\n", _paths));
+    }
+
+    /// <summary>The bar and the view with nothing open.</summary>
+    private void ShowEmpty()
+    {
+        EmptyState.Visibility = Visibility.Visible;
+        Progress.Visibility = Visibility.Collapsed;
+        FitButton.IsEnabled = false;
+        CloseButton.IsEnabled = false;
+        FileText.Text = string.Empty;
+        ToolTipService.SetToolTip(FileText, null);
+        ShowItem(null);
     }
 
     private async void OnOpen(object sender, RoutedEventArgs args)
@@ -171,19 +234,13 @@ public sealed partial class ModelPage : Page
 
     private void OnFit(object sender, RoutedEventArgs args) => Viewer.Fit();
 
-    /// <summary>Empties the viewer: the model goes, open or still opening, and nothing reopens it.</summary>
+    /// <summary>Empties the viewer: every model goes, open or still opening, and nothing reopens them.</summary>
     private void OnClose(object sender, RoutedEventArgs args)
     {
-        _current = null;
+        _paths.Clear();
+        _openedAt.Clear();
         Viewer.CloseModel();
-        EmptyState.Visibility = Visibility.Visible;
-        Progress.Visibility = Visibility.Collapsed;
-        FitButton.IsEnabled = false;
-        CloseButton.IsEnabled = false;
-        OpenButton.IsEnabled = true;
-        FileText.Text = string.Empty;
-        ToolTipService.SetToolTip(FileText, null);
-        ShowItem(null);
+        ShowEmpty();
     }
 
     private void OnDragOver(object sender, DragEventArgs args)
@@ -191,7 +248,7 @@ public sealed partial class ModelPage : Page
         if (args.DataView.Contains(StandardDataFormats.StorageItems))
         {
             args.AcceptedOperation = DataPackageOperation.Link;
-            args.DragUIOverride.Caption = Lang.T("Öppna", "Open");
+            args.DragUIOverride.Caption = _paths.Count == 0 ? Lang.T("Öppna", "Open") : Lang.T("Lägg till", "Add");
         }
     }
 
@@ -204,15 +261,18 @@ public sealed partial class ModelPage : Page
                 return;
             }
             var items = await args.DataView.GetStorageItemsAsync();
-            var ifc = items.OfType<StorageFile>()
-                .FirstOrDefault(file => file.FileType.Equals(".ifc", StringComparison.OrdinalIgnoreCase));
-            if (ifc is not null)
-            {
-                Open(ifc.Path);
-            }
-            else
+            var ifcs = items.OfType<StorageFile>()
+                .Where(file => file.FileType.Equals(".ifc", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (ifcs.Count == 0)
             {
                 FileText.Text = Lang.T("Bara .ifc-filer kan öppnas.", "Only .ifc files can be opened.");
+                return;
+            }
+            // Several at once are opened one after another, in the order dropped.
+            foreach (var ifc in ifcs)
+            {
+                Open(ifc.Path);
             }
         }
         catch (Exception exception)
@@ -241,7 +301,9 @@ public sealed partial class ModelPage : Page
         var type = Str(item, "type");
         ItemTitle.Visibility = Visibility.Visible;
         ItemTitle.Text = name.Length > 0 ? name : category;
-        ItemSubtitle.Text = string.Join("  ·  ", new[] { category, type }.Where(s => s.Length > 0));
+        // With several models open, which file the element is from.
+        var file = _paths.Count > 1 ? Str(item, "file") : string.Empty;
+        ItemSubtitle.Text = string.Join("  ·  ", new[] { category, type, file }.Where(s => s.Length > 0));
 
         // The item's own attributes, with the GlobalId first: it is what is
         // copied into a BCF or a search.
