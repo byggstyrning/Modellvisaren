@@ -136,8 +136,10 @@ const ready = loader.setup({
 /** The one open model, and the item picked in it. */
 let model = null;
 let picked = null;
-/** Bumped per open, so a slow read that has been superseded throws itself away. */
+/** Bumped per open and per close, so a slow read that has been superseded throws itself away. */
 let generation = 0;
+/** Throws away the conversion worker that is running, if one is. */
+let stopConversion = null;
 
 // For the bench and for a debugger: the page's own state, read-only by convention.
 bench.world = world;
@@ -211,7 +213,7 @@ async function open({ url, name, size, slice, cacheKey, frag }) {
     ({ loaded } = result);
     converted = result.bytes;
   }
-  await show(loaded, name, from);
+  await show(loaded, name, from, mine);
   if (converted && cacheKey && mine === generation) {
     // AFTER the model is on screen: caching never delays the first view.
     // The bytes are the worker's output, exactly what was just loaded.
@@ -309,6 +311,12 @@ function convertInWorker(slices, slice, onProgress) {
     const finish = () => {
       worker.terminate();
       bench.converter = null;
+      stopConversion = null;
+    };
+    // A close while converting: the worker and its gigabytes go at once.
+    stopConversion = () => {
+      finish();
+      reject(new Error("the conversion was cancelled"));
     };
     worker.onmessage = ({ data }) => {
       if (data.type === "progress") {
@@ -335,7 +343,7 @@ function convertInWorker(slices, slice, onProgress) {
 }
 
 /** Puts a loaded model on screen. */
-async function show(loaded, name, from) {
+async function show(loaded, name, from, mine) {
   model = loaded;
   bench.stage = "converted";
   model.useCamera(world.camera.three);
@@ -348,6 +356,10 @@ async function show(loaded, name, from) {
   await fragments.core.update(true);
   bench.stage = "fitting";
   await fit(false);
+  if (mine !== generation) {
+    // Closed while it was being put up: close() has taken it down again.
+    return;
+  }
   section.reset();
   bench.stage = "opened";
   bench.from = from;
@@ -675,6 +687,12 @@ const section = (() => {
       off();
       tool.hidden = false;
     },
+    /** No model: no cut and no tool. */
+    hide() {
+      arm(false);
+      off();
+      tool.hidden = true;
+    },
   };
 })();
 
@@ -762,12 +780,30 @@ window.addEventListener("keydown", (event) => {
 
 function receive(message) {
   switch (message.type) {
-    case "open":
-      open(message).catch((error) => {
-        report(error);
+    case "open": {
+      const task = open(message);
+      const mine = generation;
+      task.catch((error) => {
+        // An open that was closed or replaced fails quietly: its slices are
+        // no longer served and its worker is gone, and that is not news.
+        if (mine === generation) {
+          report(error);
+        }
         // A web-ifc abort happened inside the conversion worker, which has
         // been thrown away with it; the page goes on as it was.
       });
+      break;
+    }
+    case "close":
+      // The model off the screen and out of memory, an open on its way
+      // stopped where it is. The page is left as it started: empty.
+      generation++;
+      stopConversion?.();
+      section.hide();
+      close()
+        .then(() => fragments.core.update(true))
+        .then(() => { bench.stage = "closed"; })
+        .catch(report);
       break;
     case "clear":
       section.disarm();

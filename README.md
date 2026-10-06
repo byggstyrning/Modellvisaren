@@ -22,6 +22,7 @@ against GitHub (below).
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F` |
+| Empty the viewer | *Stäng modell* — the model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 
 One model is open at a time; opening another replaces it.

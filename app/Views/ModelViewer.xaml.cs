@@ -23,7 +23,7 @@ namespace Modellvisaren.Views;
 /// other path is a 404. A folder mapping for the model would be a second origin
 /// the page cannot fetch from.
 ///
-/// The control decides nothing. host → page <c>open</c>, <c>clear</c>, <c>fit</c>;
+/// The control decides nothing. host → page <c>open</c>, <c>close</c>, <c>clear</c>, <c>fit</c>;
 /// page → host <c>ready</c>, <c>progress</c>, <c>opened</c>, <c>failed</c>, <c>select</c>,
 /// raised here as events for the page that holds it.
 /// </summary>
@@ -151,6 +151,18 @@ public sealed partial class ModelViewer : UserControl
             message["frag"] = new JsonObject { ["url"] = url, ["size"] = new FileInfo(cached).Length };
         }
         return message.ToJsonString();
+    }
+
+    /// <summary>
+    /// Takes the model off the screen and out of the page's memory, and stops
+    /// an open that is still on its way. Its file is served no longer.
+    /// </summary>
+    public void CloseModel()
+    {
+        _model = null;
+        _frag = null;
+        _pendingOpen = null;
+        Post("{\"type\":\"close\"}");
     }
 
     public void ClearSelection() => Post("{\"type\":\"clear\"}");

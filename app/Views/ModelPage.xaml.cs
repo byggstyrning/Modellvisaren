@@ -53,6 +53,11 @@ public sealed partial class ModelPage : Page
         ViewerSettings.Changed += (_, _) => Viewer.ApplySettings();
         Viewer.Progress += (_, share) =>
         {
+            if (_current is null)
+            {
+                // Closed while opening: the page's last words are not news.
+                return;
+            }
             Progress.Visibility = Visibility.Visible;
             Progress.IsIndeterminate = share <= 0 || share >= 1;
             Progress.Value = share;
@@ -67,6 +72,10 @@ public sealed partial class ModelPage : Page
         };
         Viewer.Opened += (_, _) =>
         {
+            if (_current is null)
+            {
+                return;
+            }
             Progress.Visibility = Visibility.Collapsed;
             FitButton.IsEnabled = true;
             OpenButton.IsEnabled = true;
@@ -136,6 +145,7 @@ public sealed partial class ModelPage : Page
         _openedAt = DateTime.Now;
         EmptyState.Visibility = Visibility.Collapsed;
         FitButton.IsEnabled = false;
+        CloseButton.IsEnabled = true;
         FileText.Text = path;
         ToolTipService.SetToolTip(FileText, path);
         Progress.Visibility = Visibility.Visible;
@@ -160,6 +170,21 @@ public sealed partial class ModelPage : Page
     }
 
     private void OnFit(object sender, RoutedEventArgs args) => Viewer.Fit();
+
+    /// <summary>Empties the viewer: the model goes, open or still opening, and nothing reopens it.</summary>
+    private void OnClose(object sender, RoutedEventArgs args)
+    {
+        _current = null;
+        Viewer.CloseModel();
+        EmptyState.Visibility = Visibility.Visible;
+        Progress.Visibility = Visibility.Collapsed;
+        FitButton.IsEnabled = false;
+        CloseButton.IsEnabled = false;
+        OpenButton.IsEnabled = true;
+        FileText.Text = string.Empty;
+        ToolTipService.SetToolTip(FileText, null);
+        ShowItem(null);
+    }
 
     private void OnDragOver(object sender, DragEventArgs args)
     {

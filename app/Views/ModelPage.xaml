@@ -19,9 +19,10 @@
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
 
-        <!-- The bar: open, fit, and what is open. -->
+        <!-- The bar: open, fit, close, and what is open. -->
         <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -40,7 +41,15 @@
                     <TextBlock Text="{loc:T Sv='Hela modellen', En='Whole model'}" />
                 </StackPanel>
             </Button>
-            <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4">
+            <Button Grid.Column="2" x:Name="CloseButton" Click="OnClose" IsEnabled="False"
+                    AutomationProperties.AutomationId="CloseModel"
+                    ToolTipService.ToolTip="{loc:T Sv='Töm visaren', En='Empty the viewer'}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE711;" FontSize="14" />
+                    <TextBlock Text="{loc:T Sv='Stäng modell', En='Close model'}" />
+                </StackPanel>
+            </Button>
+            <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
                 <TextBlock x:Name="FileText" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AutomationId="ModelFile" />
