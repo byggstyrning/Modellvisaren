@@ -30,8 +30,9 @@
             <Button x:Name="OpenButton" Click="OnOpen" Style="{StaticResource AccentButtonStyle}"
                     AutomationProperties.AutomationId="OpenModel">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon Glyph="&#xE8E5;" FontSize="14" />
-                    <TextBlock Text="{loc:T Sv='Öppna IFC', En='Open IFC'}" />
+                    <FontIcon x:Name="OpenIcon" Glyph="&#xE8E5;" FontSize="14" />
+                    <!-- "Lägg till IFC" once a model is in the view: ShowOpenLabel. -->
+                    <TextBlock x:Name="OpenText" Text="{loc:T Sv='Öppna IFC', En='Open IFC'}" />
                 </StackPanel>
             </Button>
             <Button Grid.Column="1" x:Name="FitButton" Click="OnFit" IsEnabled="False"

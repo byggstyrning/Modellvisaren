@@ -18,7 +18,7 @@ against GitHub (below).
 | To | Do |
 |---|---|
 | Open a model | the *Öppna IFC* button, drag an `.ifc` onto the window, or double-click an `.ifc` in Explorer (the app registers the file type) |
-| Add another model | open or drag in the next one: it is added beside the ones already in the view |
+| Add another model | *Lägg till IFC* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |

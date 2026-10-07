@@ -203,6 +203,18 @@ public sealed partial class ModelPage : Page
             ? _paths[0]
             : Lang.T($"{_paths.Count} modeller: ", $"{_paths.Count} models: ") + string.Join(", ", _paths.Select(Path.GetFileName));
         ToolTipService.SetToolTip(FileText, _paths.Count == 0 ? null : string.Join("\n", _paths));
+        ShowOpenLabel();
+    }
+
+    /// <summary>
+    /// The open button says what it will do: with a model in the view (or on
+    /// its way) a new file is ADDED beside it, so the button says so.
+    /// </summary>
+    private void ShowOpenLabel()
+    {
+        var adding = _paths.Count > 0;
+        OpenText.Text = adding ? Lang.T("Lägg till IFC", "Add IFC") : Lang.T("Öppna IFC", "Open IFC");
+        OpenIcon.Glyph = adding ? "" : "";
     }
 
     /// <summary>The bar and the view with nothing open.</summary>
@@ -214,6 +226,7 @@ public sealed partial class ModelPage : Page
         CloseButton.IsEnabled = false;
         FileText.Text = string.Empty;
         ToolTipService.SetToolTip(FileText, null);
+        ShowOpenLabel();
         ShowItem(null);
     }
 
