@@ -22,7 +22,7 @@
  * `settings` changes the last two while it runs. The section tool in the
  * corner is the one piece of UI the page draws itself.
  *
- * There is a second host besides the app: claude-kit's IFC viewer
+ * There is a second host besides the app: claude-kit-byggstyrning's IFC viewer
  * (tools/ifc-viewer), which downloads this build from the update channel with
  * every release and puts its own page around it. Out of a WebView2 the
  * messages travel on the page itself: `window.viewer.receive(message)` in,
@@ -58,7 +58,7 @@ let showSpaces = query.get("spaces") === "1";
 
 /**
  * The app when the page runs in its WebView2. In a plain browser it is the
- * page around the view (claude-kit's IFC viewer), listening for "viewer"
+ * page around the view (claude-kit-byggstyrning's IFC viewer), listening for "viewer"
  * events, or the bench (harness.mjs), where messages also go to the console
  * and to `window.bench` for whoever drives the page.
  */

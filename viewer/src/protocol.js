@@ -3,7 +3,7 @@
  * the table at the top): their types and their fields.
  *
  * The app is built together with the view, so it never sees another version.
- * claude-kit's IFC viewer is not: it downloads the view from the update channel
+ * claude-kit-byggstyrning's IFC viewer is not: it downloads the view from the update channel
  * (Modellvisaren-viewer-<version>.zip, VIEWER.json inside) and keeps the copy
  * it has when a release carries a protocol it does not know.
  *

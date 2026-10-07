@@ -152,7 +152,7 @@ await writeFile(
   "utf8",
 );
 
-// What a host outside the app needs to know about this build: claude-kit's IFC
+// What a host outside the app needs to know about this build: claude-kit-byggstyrning's IFC
 // viewer reads it from Modellvisaren-viewer-<version>.zip on the update channel
 // (packaging/new_release.ps1) to key its .frag cache and to refuse a protocol
 // it does not speak (src/protocol.js).

@@ -134,14 +134,14 @@ everything, and publishes:
 ### The viewer outside the app
 
 `Modellvisaren-viewer-<version>.zip` is `app\Assets\viewer\` as the release's packages carry it, with
-`VIEWER.json` (`{format, protocol}`) inside. claude-kit's IFC viewer (`tools/ifc-viewer` there) downloads the
+`VIEWER.json` (`{format, protocol}`) inside. claude-kit-byggstyrning's IFC viewer (`tools/ifc-viewer` there) downloads the
 newest one from the update channel when it opens and puts its own file sidebar around it, so a release here
-reaches everyone with claude-kit without anything to rebuild there.
+reaches everyone with claude-kit-byggstyrning without anything to rebuild there.
 
 Out of a WebView2 the view talks on the page: `window.viewer.receive(message)` in, a window `viewer`
 CustomEvent out, the same messages as with the app (the table at the top of `viewer/src/main.js`). Their
 version is `PROTOCOL` in `viewer/src/protocol.js`. Raise it when a message is renamed or removed or a field
-changes meaning; claude-kit then keeps the viewer it has until claude-kit itself is updated to the new
+changes meaning; claude-kit-byggstyrning then keeps the viewer it has until it is updated to the new
 protocol. Adding a message or an optional field needs no raise.
 
 The shared-folder copy is on by default; `-NoShare` skips it and `-ShareFolder` points it elsewhere.
