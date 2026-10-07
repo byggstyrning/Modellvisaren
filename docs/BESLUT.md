@@ -74,6 +74,12 @@ loader's COORDINATE_TO_ORIGIN makes the viewer's frame differ from the project's
 planes) was not built: one plane answers "look inside here", and a box is a second tool's worth of UI.
 That Open's logo moved to the bottom right to leave the corner to the tool; it is kept, as they ask.
 
+The cut faces are filled by colouring BACK faces flat while a clipping plane is on (`viewer/src/caps.js`): through
+a cut, a back face shows exactly where the line of sight enters a closed solid, so this fills every cut solid
+and leaves holes (a pipe's bore) open, with no cap geometry and no stencil passes. Every opaque fragments
+material is made double-sided for it. It relies on the IFC solids being closed; an open shell shows its
+inside in the cap colour. Translucent materials are excluded, since a pane shows its own back face uncut.
+
 ## 10 · A model is served in slices, never whole
 
 The app answers the viewer's requests for a model only in slices of at most 32 MB (`?offset=&length=`); the page

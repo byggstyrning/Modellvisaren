@@ -61,6 +61,10 @@ as you zoom in, and never gets bigger than a tenth of the model as you zoom out.
 the cut off, and `Esc` cancels a *Klicka yta* that is still waiting for its click. A click on the model while
 a cut is on picks what is visible, never what is cut away.
 
+Whatever the cut goes through is drawn filled, in a darker shade of the element's own colour, so a cut wall,
+slab or insulation layer reads as solid material rather than an empty shell. Only the material is filled: a
+pipe cut across shows its wall and an open bore. Translucent elements (glazing) are not filled.
+
 The slider has no metre reading on purpose: the loader moves the model to the origin, so a number there would
 be the viewer's own frame rather than the project's levels.
 

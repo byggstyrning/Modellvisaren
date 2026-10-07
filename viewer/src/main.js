@@ -30,6 +30,7 @@ import CameraControls from "camera-controls";
 import { ITEM_QUERY, describe } from "./props.js";
 import { AXES, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createGizmo } from "./gizmo.js";
+import { capMaterial } from "./caps.js";
 import { fetchSlices } from "./slices.js";
 
 const query = new URLSearchParams(location.search);
@@ -124,6 +125,10 @@ fragments.init(new URL("./fragments-worker.mjs", document.baseURI).href);
 // loads and never appears.
 world.camera.controls.addEventListener("rest", () => fragments.core.update(true));
 world.onCameraChanged.add(() => fragments.core.update(true));
+// A cut fills the solids it goes through (src/caps.js). Every material
+// fragments makes passes through this list, highlights included, so hooking
+// it before the first model loads catches them all.
+fragments.core.models.materials.list.onItemSet.add(({ value }) => capMaterial(value, THREE.DoubleSide));
 
 // IfcLoader is not what converts any more (src/convert-worker.js does, off the
 // main thread), but its settings are the reference: the worker is handed its
