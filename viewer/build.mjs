@@ -14,6 +14,7 @@ import { build } from "esbuild";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PROTOCOL } from "./src/protocol.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "app", "Assets", "viewer");
@@ -148,6 +149,16 @@ await writeFile(
   + "None can be reached: the package asks for no internet capability.\n"
   + "A NEW line here means a dependency grew a network call — read it.\n\n"
   + `${remote.join("\n")}\n`,
+  "utf8",
+);
+
+// What a host outside the app needs to know about this build: claude-kit's IFC
+// viewer reads it from Modellvisaren-viewer-<version>.zip on the update channel
+// (packaging/new_release.ps1) to key its .frag cache and to refuse a protocol
+// it does not speak (src/protocol.js).
+await writeFile(
+  join(out, "VIEWER.json"),
+  `${JSON.stringify({ format: `fragments-${fragmentsVersion}`, protocol: PROTOCOL }, null, 2)}\n`,
   "utf8",
 );
 

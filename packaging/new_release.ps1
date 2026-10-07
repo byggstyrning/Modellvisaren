@@ -9,14 +9,19 @@
     by way of Taggverktyget's. Everything a release is, on this machine.
     Nothing runs on GitHub: Actions is not paid for on the organisation
     (refused for billing since 2026-09-11), so the runner is the developer's
-    own PC. A release is two assets, in two places:
+    own PC. A release is three assets, in two places:
 
       Modellvisaren-<version>-sidladdning.zip   signed app + framework + certificate + Install.cmd
       Modellvisaren_<version>.0_x64.msix        the package on its own
+      Modellvisaren-viewer-<version>.zip        the model viewer alone (app\Assets\viewer, VIEWER.json
+                                                inside) - what claude-kit's IFC viewer downloads
 
-      byggstyrning/Modellvisaren (private)          the zip and the UNSIGNED package (for a Store upload later)
-      VilhelmH-git/Modellvisaren-releases (PUBLIC)  the zip and the SIGNED package - the update channel,
-                                                    what the installed apps ask for their next version
+      byggstyrning/Modellvisaren (private)          the zip, the UNSIGNED package (for a Store upload later)
+                                                    and the viewer
+      VilhelmH-git/Modellvisaren-releases (PUBLIC)  the zip, the SIGNED package and the viewer - the update
+                                                    channel, what the installed apps ask for their next
+                                                    version (they take the .msix and nothing else) and
+                                                    where claude-kit fetches the viewer from
 
     The steps, in order, each refusing to go on when the one before failed:
 
@@ -48,15 +53,18 @@
          -CreateCertificate as well on the first release, see below).
       6. make_delivery.ps1 -SkipBuild: the zip under dist\. It checks by
          itself that the package is signed and that the certificate
-         travelling with it is the one it was signed with.
+         travelling with it is the one it was signed with. Then the viewer
+         the packages were built with, app\Assets\viewer\, zipped on its own
+         as dist\Modellvisaren-viewer-<version>.zip.
       7. The last stop before anything is public: neither package may carry
-         an update key, and the zip and both packages pass the release gate,
-         run on the system python.
-      8. gh release create on the code repository, with the zip and the
-         unsigned package.
-      9. The same version on the update channel, with the zip and the SIGNED
-         package. An empty channel repository gets its README first: GitHub
-         cannot create a release in a repository without a commit.
+         an update key, and the zip, both packages and the viewer zip pass
+         the release gate, run on the system python.
+      8. gh release create on the code repository, with the zip, the
+         unsigned package and the viewer zip.
+      9. The same version on the update channel, with the zip, the SIGNED
+         package and the viewer zip. An empty channel repository gets its
+         README first: GitHub cannot create a release in a repository
+         without a commit.
      10. share_release.ps1 copies the zip into the shared OneDrive folder,
          under its own name and as Modellvisaren-latest.zip, the newest five
          kept - on by default, the same as Koordinatverktyget. -NoShare skips
@@ -556,21 +564,22 @@ if ($DryRun) {
         Write-Host "   signed with $($signer.Thumbprint) (valid to $($signer.NotAfter.ToString('yyyy-MM-dd'))) via packaging\build_msix.ps1 -Sign -SkipViewer"
     }
     Write-Host "   packed dist\Modellvisaren-$next-sidladdning.zip with packaging\make_delivery.ps1 -SkipBuild"
+    Write-Host "   packed app\Assets\viewer as dist\Modellvisaren-viewer-$next.zip"
     Write-Host "   read both packages for an update key: neither may carry one"
     if ($SkipReleaseGate) { Write-Host "   SKIPPED the release gate (-SkipReleaseGate)" -ForegroundColor Yellow }
     elseif ($pythonProblem) { Write-Host "   FAILED before publishing: $pythonProblem" -ForegroundColor Yellow }
     elseif ($gateProblem) { Write-Host "   FAILED before publishing: $gateProblem" -ForegroundColor Yellow }
-    else { Write-Host "   run the release gate over the zip and both packages: $($python.Label) $gate" }
+    else { Write-Host "   run the release gate over the zip, both packages and the viewer zip: $($python.Label) $gate" }
     if ($Rehearse) {
         Write-Host "   stopped there (-Rehearse): nothing published, nothing copied into the shared folder"
     }
     else {
         $withNotes = if ($Notes) { " and the notes in $Notes" } else { "" }
-        Write-Host "   published $tag on GitHub with the zip and the unsigned package$withNotes"
+        Write-Host "   published $tag on GitHub with the zip, the unsigned package and the viewer zip$withNotes"
         if ($channelProblem) { Write-Host "   FAILED before any of it: $channelProblem" -ForegroundColor Yellow }
         else {
             if ($channelEmpty) { Write-Host "   put a README in $channel, which is empty - a release needs a commit to tag" }
-            Write-Host "   mirrored $tag to $channel (PUBLIC) with the zip and the signed package - the in-app update channel"
+            Write-Host "   mirrored $tag to $channel (PUBLIC) with the zip, the signed package and the viewer zip - the in-app update channel, and claude-kit's"
         }
         if ($NoShare) {
             Write-Host "   not copied into the shared folder (-NoShare)"
@@ -701,6 +710,24 @@ Invoke-Step "Packing the sideload zip" {
 }
 $zip = Get-Item (Join-Path $distDir "Modellvisaren-$next-sidladdning.zip")
 
+# The viewer on its own, for claude-kit's IFC viewer (tools\ifc-viewer there),
+# which downloads it from the update channel. It is app\Assets\viewer as the
+# packages carry it - built once, by the unsigned build above - so the view in
+# claude-kit is byte for byte the view in this release. VIEWER.json in it says
+# the fragments format and the message protocol (viewer\src\protocol.js).
+$viewerZipPath = Join-Path $distDir "Modellvisaren-viewer-$next.zip"
+Invoke-Step "Packing the viewer for claude-kit" {
+    $built = Join-Path $root "app\Assets\viewer"
+    if (-not (Test-Path (Join-Path $built "VIEWER.json"))) {
+        throw "$built has no VIEWER.json: the viewer was built by an older viewer\build.mjs."
+    }
+    Remove-Item $viewerZipPath -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    # A flat folder, so the entry names carry no path separator either way.
+    [IO.Compression.ZipFile]::CreateFromDirectory($built, $viewerZipPath)
+}
+$viewerZip = Get-Item $viewerZipPath
+
 # No package carries an update key - read off the packages themselves, before
 # anything is published.
 foreach ($package in @($msix, $signed)) {
@@ -718,7 +745,7 @@ else {
     Invoke-Step "Release gate" {
         $env:PYTHONIOENCODING = "utf-8"
         $pythonArgs = $python.Args
-        & $python.Exe @pythonArgs $gate $zip.FullName $signed.FullName $msix.FullName | ForEach-Object { Write-Host "   $_" }
+        & $python.Exe @pythonArgs $gate $zip.FullName $signed.FullName $msix.FullName $viewerZip.FullName | ForEach-Object { Write-Host "   $_" }
         if ($LASTEXITCODE -ne 0) {
             throw "The release gate stopped the release (see above). Nothing was published. Fix the cause, then -OnlyPublish."
         }
@@ -740,6 +767,7 @@ if ($Rehearse) {
     Write-Host ("  {0}  {1:N0} MB" -f $zip.FullName, ($zip.Length / 1MB))
     Write-Host ("  {0}  {1:N0} MB  (signed with {2})" -f $signed.FullName, ($signed.Length / 1MB), $signer.Thumbprint)
     Write-Host ("  {0}  {1:N0} MB  (unsigned)" -f $msix.FullName, ($msix.Length / 1MB))
+    Write-Host ("  {0}  {1:N0} MB  (the viewer, for claude-kit)" -f $viewerZip.FullName, ($viewerZip.Length / 1MB))
     if ($channelProblem) { Write-Warning "A real release would have stopped at the start: $channelProblem" }
     elseif ($channelEmpty) { Write-Host "  The update channel $channel is empty; the first release puts a README there before it mirrors." }
     exit 0
@@ -753,6 +781,8 @@ $standard = @"
 **Requirements** - Windows 10 2004 or later, x64.
 
 The ``.msix`` beside it is unsigned and is meant for a Microsoft Store upload, not for installation.
+
+``Modellvisaren-viewer-$next.zip`` is the model viewer on its own, for claude-kit's IFC viewer; it is not an installer.
 "@
 if ($Notes) {
     $standard += "`n" + (Get-Content -Raw -Encoding UTF8 $Notes)
@@ -763,7 +793,7 @@ $channelNotesFile = $null
 $mirrored = $false
 try {
     Invoke-Step "Publishing $tag on GitHub" {
-        Invoke-Gh @("release", "create", $tag, $zip.FullName, $msix.FullName,
+        Invoke-Gh @("release", "create", $tag, $zip.FullName, $msix.FullName, $viewerZip.FullName,
             "--title", "Modellvisaren $next", "--notes-file", $notesFile, "--verify-tag")
     }
 
@@ -779,8 +809,13 @@ try {
     # Notes of its own, for the same reason: the org release's notes call the
     # .msix beside them unsigned, which on this page is untrue - and this page
     # is public, so it names no organisation.
+    #
+    # The viewer zip goes here too: claude-kit's IFC viewer takes the newest
+    # release on this channel that carries one. The app's updater takes the
+    # .msix and nothing else (app\Services\Updates.cs), so a third asset is
+    # invisible to it.
     $channelNotesFile = Join-Path ([IO.Path]::GetTempPath()) "modellvisaren-channel-$next.md"
-    $channelNotes = "The in-app update channel for Modellvisaren $next. The ``.msix`` here is the SIGNED package the app's own update button installs; the zip is the whole sideload delivery - unpack all of it and double-click ``Install.cmd``. Windows 10 2004 or later, x64."
+    $channelNotes = "The in-app update channel for Modellvisaren $next. The ``.msix`` here is the SIGNED package the app's own update button installs; the ``-sidladdning`` zip is the whole sideload delivery - unpack all of it and double-click ``Install.cmd``. Windows 10 2004 or later, x64. ``Modellvisaren-viewer-$next.zip`` is the model viewer on its own, which claude-kit's IFC viewer downloads; it is not an installer."
     if ($Notes) { $channelNotes += "`n`n" + (Get-Content -Raw -Encoding UTF8 $Notes) }
     [IO.File]::WriteAllText($channelNotesFile, $channelNotes, (New-Object System.Text.UTF8Encoding $false))
     try {
@@ -788,7 +823,7 @@ try {
             Invoke-Step "Putting a README in the empty update channel" { Initialize-Channel }
         }
         Invoke-Step "Mirroring $tag to the update channel" {
-            Invoke-Gh @("release", "create", $tag, $zip.FullName, $signed.FullName,
+            Invoke-Gh @("release", "create", $tag, $zip.FullName, $signed.FullName, $viewerZip.FullName,
                 "--repo", $channel,
                 "--title", "Modellvisaren $next", "--notes-file", $channelNotesFile, "--latest")
         }
@@ -796,8 +831,8 @@ try {
     }
     catch {
         Write-Host "   $($_.Exception.Message)" -ForegroundColor Yellow
-        Write-Host "   The update channel did not get $tag - the in-app button will not see this version." -ForegroundColor Yellow
-        Write-Host "   When fixed: gh release create $tag `"$($zip.FullName)`" `"$($signed.FullName)`" --repo $channel --title `"Modellvisaren $next`" --latest" -ForegroundColor Yellow
+        Write-Host "   The update channel did not get $tag - neither the in-app button nor claude-kit will see this version." -ForegroundColor Yellow
+        Write-Host "   When fixed: gh release create $tag `"$($zip.FullName)`" `"$($signed.FullName)`" `"$($viewerZip.FullName)`" --repo $channel --title `"Modellvisaren $next`" --latest" -ForegroundColor Yellow
     }
 }
 finally {
@@ -812,7 +847,8 @@ Write-Host "$tag is published." -ForegroundColor Green
 Write-Host "  $url"
 Write-Host ("  {0}  {1:N0} MB" -f $zip.Name, ($zip.Length / 1MB))
 Write-Host ("  {0}  {1:N0} MB  (unsigned)" -f $msix.Name, ($msix.Length / 1MB))
-if ($mirrored) { Write-Host "  https://github.com/$channel/releases/tag/$tag  (the update channel: the zip and the signed package)" }
+Write-Host ("  {0}  {1:N0} MB  (the viewer, for claude-kit)" -f $viewerZip.Name, ($viewerZip.Length / 1MB))
+if ($mirrored) { Write-Host "  https://github.com/$channel/releases/tag/$tag  (the update channel: the zip, the signed package and the viewer)" }
 
 if ($CreateCertificate) {
     # Said before the shared folder, which may throw: this is the one message

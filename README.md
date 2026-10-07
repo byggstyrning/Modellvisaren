@@ -122,14 +122,27 @@ Koordinatverktyget:
 It refuses a dirty tree, a branch other than `main`, a `main` behind origin, a machine without the signing key
 or the release gate, and a version that already exists — before a version number is spent. Then it runs the
 viewer's tests and the updater check, bumps `version.txt` (the one version source), commits, tags and pushes,
-builds the package unsigned and signed, packs the sideload zip, runs the release gate over everything, and
-publishes:
+builds the package unsigned and signed, packs the sideload zip and the viewer zip, runs the release gate over
+everything, and publishes:
 
 | Where | What |
 |---|---|
-| `byggstyrning/Modellvisaren` (private) | the zip and the **unsigned** package (for a Store upload later) |
-| `VilhelmH-git/Modellvisaren-releases` (public) | the zip and the **signed** package — the update channel the installed apps ask |
+| `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the viewer zip |
+| `VilhelmH-git/Modellvisaren-releases` (public) | the zip, the **signed** package and the viewer zip — the update channel the installed apps ask (they take the `.msix` only) |
 | the OneDrive folder `Modellvisaren` (`$env:OneDriveCommercial\Modellvisaren`) | `Modellvisaren-latest.zip`, plus the versioned zip (newest five kept) |
+
+### The viewer outside the app
+
+`Modellvisaren-viewer-<version>.zip` is `app\Assets\viewer\` as the release's packages carry it, with
+`VIEWER.json` (`{format, protocol}`) inside. claude-kit's IFC viewer (`tools/ifc-viewer` there) downloads the
+newest one from the update channel when it opens and puts its own file sidebar around it, so a release here
+reaches everyone with claude-kit without anything to rebuild there.
+
+Out of a WebView2 the view talks on the page: `window.viewer.receive(message)` in, a window `viewer`
+CustomEvent out, the same messages as with the app (the table at the top of `viewer/src/main.js`). Their
+version is `PROTOCOL` in `viewer/src/protocol.js`. Raise it when a message is renamed or removed or a field
+changes meaning; claude-kit then keeps the viewer it has until claude-kit itself is updated to the new
+protocol. Adding a message or an optional field needs no raise.
 
 The shared-folder copy is on by default; `-NoShare` skips it and `-ShareFolder` points it elsewhere.
 `.\packaging\share_release.ps1` fills the folder on its own, for a machine that did not cut the release.

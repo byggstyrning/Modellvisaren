@@ -10,7 +10,7 @@
  * host -> page   {type:"open", id, url, name, size, slice, cacheKey, frag?: {url, size}}
  *                {type:"close"}   {type:"clear"}   {type:"fit"}
  *                {type:"settings", spaces, theme}
- * page -> host   {type:"ready", format}   {type:"progress", id, share}   {type:"opened", id, name, from}
+ * page -> host   {type:"ready", format, protocol}   {type:"progress", id, share}   {type:"opened", id, name, from}
  *                {type:"cached", key, bytes}   {type:"cache-bad", key}
  *                {type:"failed", id?, message}   {type:"select", item}   (item null = nothing)
  *
@@ -21,6 +21,13 @@
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?spaces=0|1;
  * `settings` changes the last two while it runs. The section tool in the
  * corner is the one piece of UI the page draws itself.
+ *
+ * There is a second host besides the app: claude-kit's IFC viewer
+ * (tools/ifc-viewer), which downloads this build from the update channel with
+ * every release and puts its own page around it. Out of a WebView2 the
+ * messages travel on the page itself: `window.viewer.receive(message)` in,
+ * a window "viewer" CustomEvent with the message in `detail` out. The shape of
+ * the messages is versioned by PROTOCOL (src/protocol.js).
  */
 
 import * as THREE from "three";
@@ -32,6 +39,7 @@ import { AXES, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } fr
 import { createGizmo } from "./gizmo.js";
 import { capMaterial } from "./caps.js";
 import { fetchSlices } from "./slices.js";
+import { PROTOCOL } from "./protocol.js";
 
 const query = new URLSearchParams(location.search);
 const english = query.get("lang") === "en";
@@ -49,9 +57,10 @@ let showSpaces = query.get("spaces") === "1";
 // ------------------------------------------------------------------ the host
 
 /**
- * The app when the page runs in its WebView2; the bench (harness.mjs) when it
- * runs in a plain browser, where messages go to the console and to
- * `window.bench` for whoever drives the page.
+ * The app when the page runs in its WebView2. In a plain browser it is the
+ * page around the view (claude-kit's IFC viewer), listening for "viewer"
+ * events, or the bench (harness.mjs), where messages also go to the console
+ * and to `window.bench` for whoever drives the page.
  */
 const webview = window.chrome?.webview;
 const bench = { sent: [], receive: null };
@@ -63,6 +72,7 @@ function post(message) {
   } else {
     bench.sent.push(message);
     console.log("viewer ->", message);
+    window.dispatchEvent(new CustomEvent("viewer", { detail: message }));
   }
 }
 
@@ -906,6 +916,8 @@ if (webview) {
     }
   });
 } else {
+  // A page around the view drives it through window.viewer.
+  window.viewer = { receive, protocol: PROTOCOL };
   // The bench: `?model=<url>` opens a model the way the app's `open` would,
   // and `bench.add(url)` opens another beside it.
   bench.receive = receive;
@@ -924,4 +936,4 @@ if (webview) {
 window.addEventListener("error", (event) => report(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => report(event.reason));
 
-ready.then(() => post({ type: "ready", format: FORMAT })).catch(report);
+ready.then(() => post({ type: "ready", format: FORMAT, protocol: PROTOCOL })).catch(report);
