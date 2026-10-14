@@ -144,3 +144,25 @@ narrowed to `getItemsIdsWithGeometry`, because fragments lists type objects and 
 Properties are read through the same query and `describe` as the properties pane, only for the class chosen and
 only once per element, in batches of 500: reading every element of a 1.37 GB model up front would cost more than
 most uses need.
+
+## 16 · IfcAnnotation is read from web-ifc during the conversion and drawn by the page
+
+Fragments' importer keeps an element only for the triangles web-ifc makes of it, so an IfcAnnotation of text
+and lines - the standard kind - vanished without a trace (user, 2026-10-14: "I cant seem to find the
+ifcannotations"). The page now reads them itself (`src/annotations.js`) from the importer's OWN web-ifc model:
+the conversion worker wraps web-ifc's `Dispose` for the length of one conversion, and the IfcAPI that streamed
+the meshes is read just before it goes. So no second parse of a gigabyte, and the coordination matrix is the one
+the geometry was moved by: an IFC point lands at C · (x, z, -y) · unit, checked against web-ifc's own meshes and
+against fragments' boxes in the bench (leaders 0 m from their element's box). The wrap is the price of the
+importer having no hook; a fragments upgrade that stops disposing that way shows as a model with no annotations,
+which test/annotations.test.mjs does not catch - check the bench's `bench.annotations` after an upgrade.
+
+They are cached with the model: the cache entry is the `.frag` with the annotations' JSON after it and a trailer
+(`packCache`), and the format name carries `+annotations-1` so entries cached before are converted once more
+instead of opening without annotations. The texts are canvas labels in the literal's plane, the lines one
+LineSegments, both clipped by the section like the model and picked with three's raycaster ahead of fragments'
+when nearer.
+
+**Revisit when** fragments gains a curve or text path of its own, or a model with tens of thousands of texts
+makes the labels slow (they stop at 20 000 per model).
+

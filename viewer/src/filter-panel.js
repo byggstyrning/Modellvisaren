@@ -77,9 +77,10 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
   function classes() {
     const found = new Map();
     for (const { classes: of } of models.values()) {
-      for (const [k, { name, ids }] of of ?? []) {
+      for (const [k, { name, ids, count }] of of ?? []) {
         const known = found.get(k);
-        found.set(k, { name: known?.name ?? SCHEMA_NAMES.get(k) ?? name, count: (known?.count ?? 0) + ids.length });
+        // `count` where a class has more than fragments drew (IfcAnnotation, main.js).
+        found.set(k, { name: known?.name ?? SCHEMA_NAMES.get(k) ?? name, count: (known?.count ?? 0) + (count ?? ids.length) });
       }
     }
     return new Map([...found].sort((a, b) => a[1].name.localeCompare(b[1].name)));
@@ -350,6 +351,10 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
      * The ids to hide in one model entry, the spaces rule given as `hideClass`
      * (a class key that is hidden whatever the panel says). A Set.
      */
+    /** Whether a class is switched on (not whether a property filter narrows it). */
+    shows(k) {
+      return !off.has(k);
+    },
     hiddenIn(entry, hideClass = () => false) {
       const hidden = new Set();
       const of = rows.get(entry.model.modelId);

@@ -26,6 +26,7 @@ against GitHub (below).
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, top right of the view (below) |
+| See annotations (IfcAnnotation) | they are drawn as their text and lines; on and off as the class IfcAnnotation in the filter (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
 that is already open is not opened twice, and several files dropped at once open one after another. Fragments
@@ -41,7 +42,7 @@ hides the building and takes the clicks meant for its walls. Hidden spaces canno
 
 **The second open is fast.** Every conversion is kept in a cache (`LocalStaterag-cache`, at most 4 GB, the
 least recently used models go first), keyed by the file's path, size and last write time and the fragments
-version. The next open of the same, unchanged file loads the converted model instead of the IFC: the Operan A1
+version (and the format of the cache entry: the converted model with its annotations after it). The next open of the same, unchanged file loads the converted model instead of the IFC: the Operan A1
 model (1.37 GB) in 10 s instead of 100 s, a 41 MB model in 2 s instead of 14 s. A changed file is converted
 again. The cached models are about a sixth of their IFC (85 MB for the 1.37 GB file).
 
@@ -69,6 +70,20 @@ The gear top right of the view opens the filter. A dot on the gear says a filter
 A property is read when a class is chosen, not when the model opens: the 763 walls of a 39 MB model in 0.5 s,
 all 5 748 of its elements in 3.5 s. A hidden element cannot be clicked, and a selected one that is filtered
 away is let go.
+
+### Annotations
+
+An IfcAnnotation is drawn as the standard means it: the text of its `IfcTextLiteral`s, lying in the plane its
+placement gives (plan text flat, elevation text upright), and its curves as lines, in orange. The text height is
+the literal's extent, else its `IfcTextStyle` font size, else 0.25 m. Read: text literals with or without extent,
+polylines, indexed poly curves (straight through their points), composite curves, circles and trimmed lines and
+arcs, curve and geometric sets, and the outlines of fill areas; anything else is left out. A click on a text or a
+line selects the annotation: its attributes and property sets, and its text, show in the pane. In the filter it
+is the class IfcAnnotation, on or off as a whole (a property filter does not narrow the drawn texts).
+
+Fragments alone shows none of this: it keeps only what web-ifc turns into triangles, and text and lines have
+none. The page reads them itself while the model converts (docs/BESLUT.md 16). Measured on Taggverktyget's tag
+IFC (244 MB, 409 annotations at their elements): all 409 drawn, each leader starting on its element's box.
 
 ### The section tool
 

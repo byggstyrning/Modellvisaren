@@ -24,6 +24,12 @@
  * right (src/filter-panel.js), which hides IFC classes and narrows a class down
  * by a property's values. Neither crosses to the host.
  *
+ * IfcAnnotations are drawn too, as the standard means them: their text and
+ * their lines (src/annotations.js reads them while the model converts,
+ * src/annotation-view.js draws them). Fragments alone drops them. They are
+ * cached with the model, after the .frag, and are on and off in the filter as
+ * the class IfcAnnotation; a click on one selects it like an element.
+ *
  * There is a second host besides the app: claude-kit-byggstyrning's IFC viewer
  * (tools/ifc-viewer), which downloads this build from the update channel with
  * every release and puts its own page around it. Out of a WebView2 the
@@ -44,6 +50,8 @@ import { fetchSlices } from "./slices.js";
 import { PROTOCOL } from "./protocol.js";
 import { classKey, drawnClasses } from "./filter.js";
 import { createFilterPanel } from "./filter-panel.js";
+import { packCache, unpackCache } from "./annotations.js";
+import { drawAnnotations } from "./annotation-view.js";
 
 const query = new URLSearchParams(location.search);
 const english = query.get("lang") === "en";
@@ -209,7 +217,8 @@ async function close() {
   filter.clear();
   const gone = [...models.values()];
   models.clear();
-  for (const { model } of gone) {
+  for (const { model, annotations } of gone) {
+    annotations?.dispose();
     world.scene.three.remove(model.object);
     await fragments.core.disposeModel(model.modelId);
   }
@@ -220,8 +229,11 @@ async function close() {
  * is part of the app's cache key: a cached .frag from another fragments
  * version is never loaded, it is converted again.
  */
+// The suffix: a cache entry is the .frag with the model's annotations after it
+// (annotations.packCache). Entries cached before carry none, so they are
+// converted once more rather than shown without their annotations.
 // eslint-disable-next-line no-undef
-const FORMAT = typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev";
+const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-1`;
 
 /**
  * Opens a model. With a cached .frag (`frag`, from the app's cache of earlier
@@ -239,10 +251,11 @@ async function open({ id, url, name, size, slice, cacheKey, frag }, mine) {
   progress(0);
 
   let loaded = null;
+  let annotations = null;
   let from = "ifc";
   if (frag) {
     try {
-      loaded = await loadCached(frag, slice, modelId, progress);
+      ({ loaded, annotations } = await loadCached(frag, slice, modelId, progress));
       from = "cache";
     } catch (error) {
       // A cache entry that will not load is the cache's problem, not the
@@ -263,15 +276,16 @@ async function open({ id, url, name, size, slice, cacheKey, frag }, mine) {
     if (!result) {
       return;
     }
-    ({ loaded } = result);
+    ({ loaded, annotations } = result);
     converted = result.bytes;
   }
-  await show(loaded, id, name, from, mine);
+  await show(loaded, id, name, from, mine, annotations);
   if (converted && cacheKey && mine === generation) {
     // AFTER the model is on screen: caching never delays the first view.
-    // The bytes are the worker's output, exactly what was just loaded.
+    // The bytes are the worker's output, exactly what was just loaded, with
+    // the annotations after them.
     try {
-      await store(cacheKey, converted, slice);
+      await store(cacheKey, packCache(converted, annotations), slice);
     } catch (error) {
       console.warn("could not cache the model", error);
     }
@@ -290,10 +304,12 @@ async function loadCached(frag, slice, modelId, progress) {
     bytes.set(part, at);
     at += part.byteLength;
   }
+  const entry = unpackCache(bytes);
   fragments.core.settings.autoCoordinate = true;
-  const loaded = await fragments.core.load(bytes, { modelId });
+  // A copy: the loader transfers its buffer, which would take the annotations' with it.
+  const loaded = await fragments.core.load(entry.frag.slice(), { modelId });
   progress(1);
-  return loaded;
+  return { loaded, annotations: entry.annotations };
 }
 
 /** Hands a converted model to the app to cache, in slices, one after another. */
@@ -329,8 +345,9 @@ async function convert(url, modelId, size, slice, mine, progress) {
   }
   bench.stage = "converting";
   let bytes;
+  let annotations;
   try {
-    bytes = await convertInWorker(slices, slice, (share) => progress(1 / 3 + (share * 2) / 3));
+    ({ bytes, annotations } = await convertInWorker(slices, slice, (share) => progress(1 / 3 + (share * 2) / 3)));
   } catch (error) {
     throw tooBig(error, size);
   }
@@ -347,7 +364,7 @@ async function convert(url, modelId, size, slice, mine, progress) {
     await fragments.core.disposeModel(loaded.modelId);
     return null;
   }
-  return { loaded, bytes };
+  return { loaded, bytes, annotations };
 }
 
 /**
@@ -376,7 +393,7 @@ function convertInWorker(slices, slice, onProgress) {
         onProgress(data.share);
       } else if (data.type === "done") {
         finish();
-        resolve(data.bytes);
+        resolve({ bytes: data.bytes, annotations: data.annotations });
       } else if (data.type === "error") {
         finish();
         reject(new Error(data.message));
@@ -399,13 +416,26 @@ function convertInWorker(slices, slice, onProgress) {
  * Puts a loaded model on screen beside the ones already there, and frames
  * them all.
  */
-async function show(model, id, name, from, mine) {
+async function show(model, id, name, from, mine, annotations) {
   models.set(model.modelId, { model, name });
   bench.stage = "converted";
   // Fragments MOVES a second model into the first one's coordinates; its box
   // is read through matrixWorld, which no render has updated yet.
   model.object.updateMatrixWorld(true);
-  models.get(model.modelId).classes = await classesOf(model);
+  const entry = models.get(model.modelId);
+  entry.classes = await classesOf(model);
+  if (annotations?.annotations?.length > 0) {
+    entry.annotations = drawAnnotations(annotations, model);
+    world.scene.three.add(entry.annotations.group);
+    // A row in the filter even when fragments drew none of them.
+    const known = entry.classes.get(ANNOTATIONS);
+    entry.classes.set(ANNOTATIONS, {
+      name: known?.name ?? "IfcAnnotation",
+      ids: known?.ids ?? [],
+      count: Math.max(known?.ids.length ?? 0, entry.annotations.count),
+    });
+  }
+  bench.annotations = annotations ?? null;
   model.useCamera(world.camera.three);
   // The cut has to reach the worker too: it culls and RAYCASTS with the planes
   // it is given here, and without them a click lands on what is cut away.
@@ -468,6 +498,7 @@ async function fit(smooth = true) {
 // filter keys every class by its upper-case name (filter.classKey) for the
 // same reason.
 const SPACES = classKey("IfcSpace");
+const ANNOTATIONS = classKey("IfcAnnotation");
 
 /** A model's drawn IFC classes, for the filter. A model that will not answer has none. */
 async function classesOf(model) {
@@ -501,6 +532,9 @@ async function applyVisibility(only) {
     const { model } = entry;
     try {
       bench.spaces = entry.classes?.get(SPACES)?.ids.length ?? 0;
+      if (entry.annotations) {
+        entry.annotations.group.visible = filter.shows(ANNOTATIONS);
+      }
       const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
       await model.resetVisible();
       if (hidden.size > 0) {
@@ -797,6 +831,13 @@ async function select(target) {
   if (previous && previous !== target?.model && models.has(previous.modelId)) {
     await previous.resetHighlight();
   }
+  for (const entry of models.values()) {
+    entry.annotations?.mark(target?.annotation ?? null, HIGHLIGHT.color);
+  }
+  if (target?.annotation) {
+    await selectAnnotation(target);
+    return;
+  }
   if (target === null) {
     await fragments.core.update(true);
     post({ type: "select", item: null });
@@ -810,6 +851,39 @@ async function select(target) {
     return;
   }
   const item = describe(data ?? {}, target.localId);
+  item.file = models.get(target.model.modelId)?.name ?? "";
+  post({ type: "select", item });
+}
+
+/**
+ * An annotation picked: its properties as fragments has them when it kept the
+ * item (it keeps the attributes and sets of an annotation it drew no geometry
+ * for, when it keeps them at all), else what the IFC's annotation says itself.
+ */
+async function selectAnnotation(target) {
+  await target.model.resetHighlight();
+  await fragments.core.update(true);
+  const { annotation } = target;
+  let data = null;
+  try {
+    [data] = await target.model.getItemsData([annotation.id], ITEM_QUERY);
+  } catch (error) {
+    console.warn("annotation data", error);
+  }
+  if (picked !== target) {
+    return;
+  }
+  const item = data?._category
+    ? describe(data, annotation.id)
+    : {
+      localId: annotation.id, category: "IFCANNOTATION", guid: "", name: annotation.name, type: null,
+      attributes: [{ name: "Name", value: annotation.name }], groups: [],
+    };
+  const texts = annotation.texts.map((x) => x.text).filter(Boolean);
+  if (texts.length > 0) {
+    item.groups.unshift({ name: "IfcTextLiteral", origin: "instance",
+      properties: texts.map((value, i) => ({ name: texts.length > 1 ? `Literal ${i + 1}` : "Literal", value })) });
+  }
   item.file = models.get(target.model.modelId)?.name ?? "";
   post({ type: "select", item });
 }
@@ -840,6 +914,24 @@ async function pick(event) {
   }
   bench.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray() };
   if (section.takeClick(hit)) {
+    return;
+  }
+  // The annotations are the page's own drawing: asked with three's raycaster,
+  // and nearer than the model's hit they win.
+  const ray = new THREE.Raycaster();
+  const rect = at.dom.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
+    -((event.clientY - rect.top) / rect.height) * 2 + 1), at.camera);
+  ray.clippingPlanes = world.renderer.clippingPlanes;
+  let label = null;
+  for (const entry of models.values()) {
+    const found = entry.annotations?.hit(ray);
+    if (found && (!label || found.distance < label.distance)) {
+      label = { ...found, model: entry.model };
+    }
+  }
+  if (label && (!hit || label.distance <= hit.point.distanceTo(eye))) {
+    await select({ model: label.model, localId: label.annotation.id, annotation: label.annotation });
     return;
   }
   await select(hit && models.has(model.modelId) ? { model, localId: hit.localId } : null);
