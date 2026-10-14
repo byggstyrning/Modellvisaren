@@ -133,3 +133,14 @@ the app in 100 s with no "unresponsive" reports (two per open before).
 
 `fragments.core.load` TRANSFERS the buffer it is given to the fragments worker, emptying the page's array. The
 loader is given a copy; without it the cache stored 0 bytes.
+
+## 15 · The filter is the page's own, and reads properties on demand
+
+The filter (the gear, top right) is drawn by the page, like the section tool, not by the app: it works the same
+in claude-kit-byggstyrning's viewer, which hosts the page without the app, and adds no message to the protocol.
+Visibility is one function (`applyVisibility`), which hides the spaces unless the setting shows them plus
+whatever the filter hides, so the two never fight over an element. Classes come from `getItemsOfCategories`
+narrowed to `getItemsIdsWithGeometry`, because fragments lists type objects and property sets as categories too.
+Properties are read through the same query and `describe` as the properties pane, only for the class chosen and
+only once per element, in batches of 500: reading every element of a 1.37 GB model up front would cost more than
+most uses need.

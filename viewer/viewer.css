@@ -152,3 +152,199 @@ html, body {
 #stage.dragging-cut canvas {
   cursor: grabbing;
 }
+
+/* ---------------------------------------------------------------- the filter
+   The gear top right, and its panel below it: IFC classes on and off, and a
+   class narrowed down by a property's values (src/filter-panel.js). Same
+   colours as the section tool. */
+
+.corner-button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--tool-bg);
+  border: 1px solid var(--tool-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  color: var(--tool-text);
+  cursor: pointer;
+}
+
+.corner-button:hover {
+  background: var(--tool-hover);
+}
+
+.corner-button.on {
+  background: var(--tool-accent);
+  color: var(--tool-on-accent);
+}
+
+.corner-button[hidden],
+.panel[hidden] {
+  display: none;
+}
+
+.panel {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  width: 320px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 68px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--tool-bg);
+  border: 1px solid var(--tool-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  color: var(--tool-text);
+  font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+.panel button {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--tool-border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.panel button:hover {
+  background: var(--tool-hover);
+}
+
+.panel-head,
+.panel-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.panel-title {
+  font-weight: 600;
+}
+
+.panel-subhead {
+  color: var(--tool-muted);
+  margin-bottom: 4px;
+}
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--tool-border);
+}
+
+/* The class list takes at most a third of the panel; the values the rest. */
+.panel-section:first-of-type {
+  flex: 0 1 auto;
+  max-height: 33vh;
+}
+
+.panel-section:last-of-type {
+  flex: 1 1 auto;
+}
+
+.panel select {
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--tool-border);
+  border-radius: 4px;
+  background: var(--tool-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.panel select option,
+.panel select optgroup {
+  background: var(--tool-bg);
+  color: var(--tool-text);
+}
+
+.filter-list {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.filter-row:hover {
+  background: var(--tool-hover);
+}
+
+.filter-row input {
+  margin: 0;
+  accent-color: var(--tool-accent);
+}
+
+.filter-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-missing {
+  font-style: italic;
+  color: var(--tool-muted);
+}
+
+.filter-count {
+  color: var(--tool-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-status {
+  color: var(--tool-muted);
+  min-height: 1em;
+}
+
+.filter-status:empty {
+  display: none;
+}
+
+.filter-locked {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A filter is on: a dot on the gear, so a half-empty model is not a mystery
+   with the panel closed. */
+.corner-button.filtering::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tool-accent);
+}
+
+.corner-button.on.filtering::after {
+  background: var(--tool-on-accent);
+}

@@ -19,8 +19,10 @@
  * is about. A failed without an id is an error of the page's own.
  *
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?spaces=0|1;
- * `settings` changes the last two while it runs. The section tool in the
- * corner is the one piece of UI the page draws itself.
+ * `settings` changes the last two while it runs. The page draws two pieces of
+ * UI itself: the section tool bottom left, and the filter behind the gear top
+ * right (src/filter-panel.js), which hides IFC classes and narrows a class down
+ * by a property's values. Neither crosses to the host.
  *
  * There is a second host besides the app: claude-kit-byggstyrning's IFC viewer
  * (tools/ifc-viewer), which downloads this build from the update channel with
@@ -40,6 +42,8 @@ import { createGizmo } from "./gizmo.js";
 import { capMaterial } from "./caps.js";
 import { fetchSlices } from "./slices.js";
 import { PROTOCOL } from "./protocol.js";
+import { classKey, drawnClasses } from "./filter.js";
+import { createFilterPanel } from "./filter-panel.js";
 
 const query = new URLSearchParams(location.search);
 const english = query.get("lang") === "en";
@@ -153,7 +157,8 @@ const ready = loader.setup({
 // ----------------------------------------------------------------- the model
 
 /**
- * The models on screen, by fragments modelId, each with its file name. Every
+ * The models on screen, by fragments modelId, each with its file name and its
+ * drawn IFC classes (`classes`, filter.drawnClasses). Every
  * open ADDS one; only `close` empties the view. Fragments lays each model after
  * the first in the first one's coordinates (settings.autoCoordinate), so the
  * models of one project stand where they belong to each other.
@@ -201,6 +206,7 @@ const HIGHLIGHT = {
 async function close() {
   picked = null;
   section.off();
+  filter.clear();
   const gone = [...models.values()];
   models.clear();
   for (const { model } of gone) {
@@ -399,12 +405,14 @@ async function show(model, id, name, from, mine) {
   // Fragments MOVES a second model into the first one's coordinates; its box
   // is read through matrixWorld, which no render has updated yet.
   model.object.updateMatrixWorld(true);
+  models.get(model.modelId).classes = await classesOf(model);
   model.useCamera(world.camera.three);
   // The cut has to reach the worker too: it culls and RAYCASTS with the planes
   // it is given here, and without them a click lands on what is cut away.
   model.getClippingPlanesEvent = () => world.renderer.clippingPlanes.slice();
   world.scene.three.add(model.object);
-  await applySpaces(model);
+  filter.refresh();
+  await applyVisibility(model);
   bench.stage = "updating";
   await fragments.core.update(true);
   bench.stage = "fitting";
@@ -451,35 +459,59 @@ async function fit(smooth = true) {
   await fragments.core.update(true);
 }
 
-// ------------------------------------------------------------------- spaces
+// ------------------------------------------------------- spaces and filter
 
 // CASE-INSENSITIVE on purpose: fragments keeps the category as the schema
 // writes it (`IfcSpace`) in one place and upper-case (`IFCSPACE`) in another,
 // and a pattern that matches nothing hides nothing WITHOUT failing - the
-// setting just looks dead (Koordinatverktyget, viewer/src/world.js).
-const SPACES = /^ifcspace$/i;
+// setting just looks dead (Koordinatverktyget, viewer/src/world.js). The
+// filter keys every class by its upper-case name (filter.classKey) for the
+// same reason.
+const SPACES = classKey("IfcSpace");
+
+/** A model's drawn IFC classes, for the filter. A model that will not answer has none. */
+async function classesOf(model) {
+  try {
+    return drawnClasses(await model.getItemsOfCategories([/.*/]), await model.getItemsIdsWithGeometry());
+  } catch (error) {
+    console.warn("classes", error);
+    return new Map();
+  }
+}
+
+const filter = createFilterPanel({
+  models,
+  t,
+  changed: () => applyVisibility().catch(report),
+  locked: (k) => k === SPACES && !showSpaces,
+});
+bench.filter = filter;
 
 /**
- * Shows or hides every IfcSpace in one model, or in every model on screen.
- * Hidden spaces are not picked either; a space that is selected when they are
- * hidden is let go. Never fails a model: one that will not answer is drawn whole.
+ * Puts what is hidden on screen, in one model or in every model: the IfcSpaces
+ * unless the setting shows them, and whatever the filter hides. Hidden
+ * elements are not picked either; one that is selected when it is hidden is
+ * let go. Never fails a model: one that will not answer is drawn whole.
  */
-async function applySpaces(only) {
-  for (const model of only ? [only] : [...models.values()].map((entry) => entry.model)) {
+async function applyVisibility(only) {
+  for (const entry of only ? [models.get(only.modelId)] : [...models.values()]) {
+    if (!entry) {
+      continue;
+    }
+    const { model } = entry;
     try {
-      const found = await model.getItemsOfCategories([SPACES]);
-      const ids = Object.values(found ?? {}).flat();
-      bench.spaces = ids.length;
-      if (ids.length === 0) {
-        continue;
+      bench.spaces = entry.classes?.get(SPACES)?.ids.length ?? 0;
+      const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
+      await model.resetVisible();
+      if (hidden.size > 0) {
+        await model.setVisible([...hidden], false);
       }
-      await model.setVisible(ids, showSpaces);
-      if (!showSpaces && picked?.model === model && ids.includes(picked.localId)) {
+      if (picked?.model === model && hidden.has(picked.localId)) {
         await select(null);
       }
       await fragments.core.update(true);
     } catch (error) {
-      console.warn("spaces", error);
+      console.warn("visibility", error);
     }
   }
 }
@@ -840,12 +872,24 @@ window.addEventListener("pointerup", (event) => {
   pressed = null;
 }, { capture: true });
 window.addEventListener("keydown", (event) => {
+  // Typing in the filter panel's lists is not a shortcut.
+  if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) {
+    if (event.key === "Escape") {
+      event.target.blur();
+    }
+    return;
+  }
   if (event.key === "Escape") {
     // Esc first cancels a "pick face" that is waiting for its click, then
-    // clears the SELECTION; a cut that is on stays. The app sends `clear` for
-    // an Esc pressed anywhere else in the window (ModelPage).
+    // closes the filter panel, then clears the SELECTION; a cut that is on
+    // stays, as does the filter. The app sends `clear` for an Esc pressed
+    // anywhere else in the window (ModelPage).
     if (section.armed) {
       section.disarm();
+      return;
+    }
+    if (filter.open) {
+      filter.close();
       return;
     }
     select(null).catch(report);
@@ -899,7 +943,8 @@ function receive(message) {
       }
       if (typeof message.spaces === "boolean" && message.spaces !== showSpaces) {
         showSpaces = message.spaces;
-        applySpaces().catch(report);
+        filter.redraw();
+        applyVisibility().catch(report);
       }
       break;
     default:

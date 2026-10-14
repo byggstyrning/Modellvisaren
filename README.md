@@ -25,6 +25,7 @@ against GitHub (below).
 | Fit the model to the view | `F` |
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
+| Filter on IFC class or property | the gear, top right of the view (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
 that is already open is not opened twice, and several files dropped at once open one after another. Fragments
@@ -49,6 +50,25 @@ development machine the first time, and the progress line says *läser* (reading
 (processing) with a percentage. The conversion runs in a background worker, so the window stays responsive while
 it works. The ceiling is web-ifc's: it runs in 32-bit WebAssembly with 4 GB of memory. A model too big for that
 is reported as too large; the worker is thrown away and the app carries on.
+
+### The filter
+
+The gear top right of the view opens the filter. A dot on the gear says a filter is on while the panel is closed.
+
+- **IFC-klasser** lists every IFC class that has drawn elements, with how many, across all the models open.
+  Untick a class to hide it; *Alla* / *Inga* switch them all. IfcSpace follows *Inställningar → Visa rum*: while
+  that is off its row is greyed out.
+- **Egenskap** narrows one class, or *Alla synliga klasser*, by a property. Choose the class, then the property:
+  the element's attributes (Name, ObjectType, Tag …) and every property and quantity in its own sets and its
+  type's, grouped by set; where an instance and its type both carry a set of the same name the instance's value
+  counts. The values are listed with how many elements take each, the commonest first (at most 500), and
+  *(saknas)* for elements that do not have the property. Tick the values to show; the elements of the class
+  with any other value are hidden. Classes outside the chosen scope are not touched.
+- *Återställ* shows everything again; *Stäng modell* clears the filter. `Esc` closes the panel.
+
+A property is read when a class is chosen, not when the model opens: the 763 walls of a 39 MB model in 0.5 s,
+all 5 748 of its elements in 3.5 s. A hidden element cannot be clicked, and a selected one that is filtered
+away is let go.
 
 ### The section tool
 
