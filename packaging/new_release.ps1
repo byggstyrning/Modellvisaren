@@ -840,6 +840,30 @@ finally {
     if ($channelNotesFile) { Remove-Item $channelNotesFile -ErrorAction SilentlyContinue }
 }
 
+# ------------------------------------------------------- the ByggHubb catalog
+
+# ByggHubb (VilhelmH-git/ByggHubb) installs and updates the team's apps from
+# VilhelmH-git/catalog. Point this app's entry there at the release just
+# mirrored: claude-kit\tools\catalog\set_entry.py, beside the release gate,
+# does it through the GitHub API. Never sinks the release - it stands, and the
+# command to run again is printed.
+if ($mirrored) {
+    $setEntry = Join-Path (Split-Path (Split-Path (Find-ReleaseGate) -Parent) -Parent) "catalog\set_entry.py"
+    $catalogArgs = @($setEntry, "--id", "modellvisaren", "--repo", $channel, "--tag", $tag)
+    if ($signer) { $catalogArgs += @("--cert-thumbprint", $signer.Thumbprint) }
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    Write-Host ""
+    Write-Host "== The ByggHubb catalog ==" -ForegroundColor Cyan
+    & python @catalogArgs 2>&1 | ForEach-Object { Write-Host "   $_" }
+    $catalogOk = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = $previous
+    if (-not $catalogOk) {
+        Write-Host "   The catalog was not updated - ByggHubb keeps offering the previous version." -ForegroundColor Yellow
+        Write-Host "   When fixed: python $($catalogArgs -join ' ')" -ForegroundColor Yellow
+    }
+}
+
 $url = (Invoke-GhQuiet @("release", "view", $tag, "--json", "url", "--jq", ".url"))
 
 Write-Host ""
