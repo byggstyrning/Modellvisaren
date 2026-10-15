@@ -840,9 +840,9 @@ finally {
     if ($channelNotesFile) { Remove-Item $channelNotesFile -ErrorAction SilentlyContinue }
 }
 
-# ------------------------------------------------------- the ByggHubb catalog
+# ------------------------------------------------------- the BoomerHubb catalog
 
-# ByggHubb (VilhelmH-git/ByggHubb) installs and updates the team's apps from
+# BoomerHubb (VilhelmH-git/BoomerHubb) installs and updates the team's apps from
 # VilhelmH-git/catalog. Point this app's entry there at the release just
 # mirrored: claude-kit\tools\catalog\set_entry.py, beside the release gate,
 # does it through the GitHub API. Never sinks the release - it stands, and the
@@ -854,12 +854,12 @@ if ($mirrored) {
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     Write-Host ""
-    Write-Host "== The ByggHubb catalog ==" -ForegroundColor Cyan
+    Write-Host "== The BoomerHubb catalog ==" -ForegroundColor Cyan
     & python @catalogArgs 2>&1 | ForEach-Object { Write-Host "   $_" }
     $catalogOk = $LASTEXITCODE -eq 0
     $ErrorActionPreference = $previous
     if (-not $catalogOk) {
-        Write-Host "   The catalog was not updated - ByggHubb keeps offering the previous version." -ForegroundColor Yellow
+        Write-Host "   The catalog was not updated - BoomerHubb keeps offering the previous version." -ForegroundColor Yellow
         Write-Host "   When fixed: python $($catalogArgs -join ' ')" -ForegroundColor Yellow
     }
 }
