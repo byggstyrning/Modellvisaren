@@ -10,7 +10,8 @@ Every push to `main` that changes the app is followed, in the same turn and with
 
 It runs the viewer's tests and the updater check, bumps `version.txt`, tags, builds, signs, publishes on
 `byggstyrning/Modellvisaren` (private), mirrors the zip and the signed package to the update channel
-(`VilhelmH-git/Modellvisaren-releases`, public — what the installed apps ask for their next version) and
+(`VilhelmH-git/Modellvisaren-releases`, private since 2026-10-21 — what the installed apps ask for their next
+version, through the GitHub App) and
 copies the zip into the shared OneDrive folder `Modellvisaren` as `Modellvisaren-latest.zip` (README,
 *Releasing*; docs/BESLUT.md 7 and 8). Installed apps update from the channel and new machines install from the
 folder, so a change that is pushed but not released has not reached anyone.
@@ -33,10 +34,13 @@ folder, so a change that is pushed but not released has not reached anyone.
 - **Never pass `-NewCertificate` or `-CreateCertificate` on your own.** `-CreateCertificate` was for the first
   release only (`-Version 1.0.0 -CreateCertificate`). A new key makes every recipient import a new certificate
   with admin rights and breaks the in-app update.
-- **There is no update key, ever.** The channel is public and the app asks it without a token; the release
-  refuses a package that carries one. Never put a token in a package or in the repository.
+- **The only key in a package is the GitHub App's.** The channel is private; the app asks openly, then through
+  the GitHub App "Byggstyrning Releases" (`app/Services/GitHubApp.cs`), whose read-only credentials the csproj
+  embeds from `%USERPROFILE%\keys\boomerhubb-github-app.json`. The release refuses to run without that file and
+  refuses a package that lacks it, or that carries a personal token (`Assets\update-token.txt`). Never put the
+  credentials or any token in the repository.
 - **It needs the release gate:** `claude-kit\tools\release-scan\scan_package.py` beside this repository (or
-  `CLAUDE_KIT`), and python. The channel is public, so nothing is published unscanned; `-SkipReleaseGate` is
+  `CLAUDE_KIT`), and python. Packages go to every colleague's PC, so nothing is published unscanned; `-SkipReleaseGate` is
   for a broken gate, never for an inconvenient one.
 - **Report** the version released, that the update channel got it and that the shared folder was updated —
   or exactly why not.
