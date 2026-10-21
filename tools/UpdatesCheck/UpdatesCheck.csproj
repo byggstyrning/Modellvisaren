@@ -11,6 +11,8 @@
         dotnet run -c Release (in this folder; from the repository root,
         name the project with the project switch: tools\UpdatesCheck)
         the same with the argument "live" after the separator: the GitHub requests too
+        (the channel is private: set BOOMERHUBB_GITHUB_APP to the credentials file,
+        %USERPROFILE%\keys\boomerhubb-github-app.json, for them to get through)
 
     packaging/new_release.ps1 runs the first form before a version is tagged.
     Lang.cs is deliberately NOT linked: it reads the saved language through
@@ -34,6 +36,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\app\Services\Updates.cs" Link="Updates.cs" />
+    <Compile Include="..\..\app\Services\GitHubApp.cs" Link="GitHubApp.cs" />
   </ItemGroup>
 
 </Project>

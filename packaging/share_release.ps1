@@ -8,7 +8,8 @@
     Ported from Koordinatverktyget's packaging/share_release.ps1, and ON by
     default, the same as there: new_release.ps1 calls it as soon as the
     release is published on GitHub, unless it is given -NoShare. Installed
-    apps update themselves from the public update channel; this folder is how
+    apps update themselves from the private update channel (read through
+    the GitHub App); this folder is how
     a colleague without a GitHub login gets the zip for a first install. Run
     on its own, it fills the folder from what GitHub already holds.
 

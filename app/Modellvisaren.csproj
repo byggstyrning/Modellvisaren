@@ -75,6 +75,20 @@
     </AppxManifest>
   </ItemGroup>
 
+  <!-- The GitHub App "Byggstyrning Releases": read access to the private update
+       channel (Services\GitHubApp.cs). Made by BoomerHubb's
+       tools\github_app_credentials.ps1, kept OUT of the repository. Without it the
+       updater only asks openly, which the private channel refuses;
+       packaging\new_release.ps1 refuses to release without it. A Microsoft Store
+       upload must be built without it (-p:GitHubAppFile=none): the key is for
+       colleagues' sideloaded packages only. -->
+  <PropertyGroup>
+    <GitHubAppFile Condition="'$(GitHubAppFile)' == ''">$(USERPROFILE)\keys\boomerhubb-github-app.json</GitHubAppFile>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(GitHubAppFile)')">
+    <EmbeddedResource Include="$(GitHubAppFile)" LogicalName="github-app.json" Visible="false" />
+  </ItemGroup>
+
   <!--
     Stamp the version into the manifest. InitialTargets, not BeforeTargets: a
     BeforeTargets stamp ran after MSBuild had read the manifest, and the package

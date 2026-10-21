@@ -52,12 +52,19 @@ build output by `viewer/build.mjs`. Models never leave the machine.
 tag from it, and the manifest is stamped from it — never the other way round, so no release can be named after
 a version that exists in no file.
 
-## 7 · The update channel is a public repository, with no key
+## 7 · The update channel is a releases-only repository
 
-Installed apps ask `VilhelmH-git/Modellvisaren-releases` (public) for the latest release and install its
-signed package. No token is involved anywhere: none in the app, none in a package (the release refuses one).
-This is where Koordinatverktyget ended up after its token-based channel; Modellvisaren starts there. Private
-work stays in `byggstyrning/Modellvisaren`.
+Installed apps ask `VilhelmH-git/Modellvisaren-releases` for the latest release and install its signed
+package. No personal token is involved: none in a package (the release refuses `Assets\update-token.txt`).
+Private work stays in `byggstyrning/Modellvisaren`.
+
+**Amended 2026-10-21: the channel is private, read through a GitHub App.** The user made every releases
+repository private. The app now asks openly first and, when refused, through the GitHub App *Byggstyrning
+Releases* (Contents read-only, installed only on the catalog and the `*-releases` repositories), whose key the
+release build embeds (`app/Services/GitHubApp.cs`, the same code as BoomerHubb's `GitHubAccess`). The key ships in
+every sideloaded package, the same exposure BoomerHubb already has; it reads releases and nothing else.
+`packaging/new_release.ps1` refuses to release without the credentials and checks the signed package carries
+them. A Store upload must be built without it (`-p:GitHubAppFile=none`).
 
 ## 8 · The shared OneDrive folder is on by default
 

@@ -124,14 +124,14 @@ namespace UpdatesCheck
                 Console.WriteLine($"CheckAsync against the channel: {e.GetType().Name}: {e.Message}");
             }
 
-            // The private GetAsync (asked openly first, a key only if refused)
-            // against a channel that HAS releases: the sister app's, which is
-            // public and published by the same script.
+            // The private GetAsync (asked openly first, through the GitHub App
+            // when refused) against the channel itself, which is private.
+            Check("the GitHub App credentials are found (BOOMERHUBB_GITHUB_APP)", GitHubApp.Configured);
             var get = typeof(Updates).GetMethod("GetAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
-            const string sister = "https://api.github.com/repos/VilhelmH-git/Koordinatverktyget-releases/releases/latest";
+            const string channel = "https://api.github.com/repos/VilhelmH-git/Modellvisaren-releases/releases/latest";
             using var response = await (Task<HttpResponseMessage>)get.Invoke(null,
-                new object[] { sister, "application/vnd.github+json", HttpCompletionOption.ResponseContentRead })!;
-            Check("the open request to a public channel is answered 200",
+                new object[] { channel, "application/vnd.github+json", HttpCompletionOption.ResponseContentRead })!;
+            Check("the private channel is answered 200 through the app",
                 (int)response.StatusCode == 200, ((int)response.StatusCode).ToString());
             if ((int)response.StatusCode != 200)
             {
@@ -151,7 +151,7 @@ namespace UpdatesCheck
             {
                 await body.ReadExactlyAsync(head);
             }
-            Check("the asset url streams the package openly (zip magic PK, a length)",
+            Check("the asset url streams the package (zip magic PK, a length)",
                 (int)download.StatusCode == 200 && head[0] == (byte)'P' && head[1] == (byte)'K' && length > 1_000_000,
                 $"HTTP {(int)download.StatusCode}, {length:N0} bytes");
         }

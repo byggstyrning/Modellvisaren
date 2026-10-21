@@ -220,9 +220,9 @@ else {
     if (-not (Test-Path (Join-Path $viewerOut "index.html"))) { throw "The build produced no viewer in $viewerOut" }
 }
 
-# No update key ever goes into a package: the update channel is a public
-# repository and the app asks it without one (app\Services\Updates.cs,
-# claude-kit msix-inapp-self-update.md). Whatever lies in Assets is packed, so
+# No personal update key ever goes into a package: the app reads its private
+# channel through the GitHub App (app\Services\GitHubApp.cs, embedded by the
+# csproj; claude-kit library/tools/boomerhubb/boomerhubb.md). Whatever lies in Assets is packed, so
 # a stray copy is removed, and new_release.ps1 refuses a package that has one.
 $staleKey = Join-Path $root "app\Assets\update-token.txt"
 if (Test-Path $staleKey) {

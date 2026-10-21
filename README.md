@@ -154,16 +154,18 @@ Koordinatverktyget:
 .\packaging\new_release.ps1 -Rehearse                           # every check and build; nothing committed or published
 ```
 
-It refuses a dirty tree, a branch other than `main`, a `main` behind origin, a machine without the signing key
-or the release gate, and a version that already exists — before a version number is spent. Then it runs the
+It refuses a dirty tree, a branch other than `main`, a `main` behind origin, a machine without the signing key,
+the release gate or the GitHub App credentials (`%USERPROFILE%\keys\boomerhubb-github-app.json`), an update
+channel it cannot reach, and a version that already exists — before a version number is spent. Then it runs the
 viewer's tests and the updater check, bumps `version.txt` (the one version source), commits, tags and pushes,
-builds the package unsigned and signed, packs the sideload zip and the viewer zip, runs the release gate over
-everything, and publishes:
+builds the package unsigned and signed, packs the sideload zip and the viewer zip, checks that neither package
+carries a personal update key (`Assets\update-token.txt`) and that the signed one carries the GitHub App
+(`github-app.json` in `Modellvisaren.dll`), runs the release gate over everything, and publishes:
 
 | Where | What |
 |---|---|
 | `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the viewer zip |
-| `VilhelmH-git/Modellvisaren-releases` (public) | the zip, the **signed** package and the viewer zip — the update channel the installed apps ask (they take the `.msix` only) |
+| `VilhelmH-git/Modellvisaren-releases` (private, read through the GitHub App) | the zip, the **signed** package and the viewer zip — the update channel the installed apps ask (they take the `.msix` only) |
 | the OneDrive folder `Modellvisaren` (`$env:OneDriveCommercial\Modellvisaren`) | `Modellvisaren-latest.zip`, plus the versioned zip (newest five kept) |
 
 ### The viewer outside the app
@@ -190,8 +192,13 @@ folder) and double-click `Install.cmd`. Windows asks once for administrator righ
 a self-signed certificate, which has to be trusted on the machine before Windows installs it. That is once per
 machine. The app is then in the Start menu as *Modellvisaren*.
 
-After that the app updates itself: it asks the public update channel for a newer version and installs the
-signed package from there. No key or token is involved.
+After that the app updates itself: it asks the update channel for a newer version and installs the signed
+package from there. The channel is private (since 2026-10-21) and is read through the GitHub App *Byggstyrning
+Releases* (`app/Services/GitHubApp.cs`): the app asks openly first, and when GitHub refuses (401/403/404) again
+with an installation token minted from the app's read-only key. The csproj embeds that key as `github-app.json`
+from `%USERPROFILE%\keys\boomerhubb-github-app.json` (never in the repository); a build without it only asks
+openly and finds nothing. `tools\UpdatesCheck` with `live` checks the private channel when
+`BOOMERHUBB_GITHUB_APP` names the credentials file.
 
 ## The signing key
 

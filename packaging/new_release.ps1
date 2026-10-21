@@ -18,7 +18,7 @@
 
       byggstyrning/Modellvisaren (private)          the zip, the UNSIGNED package (for a Store upload later)
                                                     and the viewer
-      VilhelmH-git/Modellvisaren-releases (PUBLIC)  the zip, the SIGNED package and the viewer - the update
+      VilhelmH-git/Modellvisaren-releases (private) the zip, the SIGNED package and the viewer - the update
                                                     channel, what the installed apps ask for their next
                                                     version (they take the .msix and nothing else) and
                                                     where claude-kit-byggstyrning fetches the viewer from
@@ -28,8 +28,10 @@
       1. The tree is clean, on main, not behind origin; gh, dotnet, npm and
          a system python (python, or the py launcher) are there; the signing
          key is in CurrentUser\My, or -CreateCertificate is given and there
-         is none (see below); the release gate is found; the update channel
-         is reachable and public; no release with the next version exists
+         is none (see below); the release gate is found; the GitHub App's
+         credentials are there (%USERPROFILE%\keys\boomerhubb-github-app.json,
+         or GitHubAppFile); the update channel (private, read through the
+         GitHub App) is reachable; no release with the next version exists
          in either repository. (No line in this block may begin with a dot:
          PowerShell reads a dot-word at the start of a line as a help
          keyword and silently voids the whole block.)
@@ -56,9 +58,11 @@
          travelling with it is the one it was signed with. Then the viewer
          the packages were built with, app\Assets\viewer\, zipped on its own
          as dist\Modellvisaren-viewer-<version>.zip.
-      7. The last stop before anything is public: neither package may carry
-         an update key, and the zip, both packages and the viewer zip pass
-         the release gate, run on the system python.
+      7. The last stop before anything is published: neither package may
+         carry a personal update key (Assets\update-token.txt), the signed
+         one must carry the GitHub App (github-app.json in Modellvisaren.dll),
+         and the zip, both packages and the viewer zip pass the release gate,
+         run on the system python.
       8. gh release create on the code repository, with the zip, the
          unsigned package and the viewer zip.
       9. The same version on the update channel, with the zip, the SIGNED
@@ -122,7 +126,7 @@
 
 .PARAMETER Notes
     A Markdown file with what is new. Appended to the standard sideloading
-    notes on the release page. It is published on the PUBLIC channel too.
+    notes on the release page. It is published on the update channel too.
 
 .PARAMETER OnlyPublish
     Skip the bump, the commit and the tag: build and publish the version
@@ -147,9 +151,8 @@
     in -Notes.
 
 .PARAMETER SkipReleaseGate
-    Publish without running the release gate over the packages. The update
-    channel is a PUBLIC repository: what is mirrored there can be downloaded
-    by anyone at once. The gate
+    Publish without running the release gate over the packages. The packages
+    go to every colleague's PC, with the GitHub App's key in them. The gate
     (claude-kit\tools\release-scan\scan_package.py, run on the system python)
     searches the zip and both packages for the names on the kit's denylist,
     for tokens and webhooks, and for model or project files nobody has
@@ -199,8 +202,9 @@ $storeDir = Join-Path $distDir "store"
 $viewerDir = Join-Path $root "viewer"
 $publisher = "CN=Modellvisaren"
 # The update channel: what app\Services\Updates.cs asks. NOT the code
-# repository - that one is private and the org's; this one is public, holds
-# nothing but releases, and sits under the developer's own account.
+# repository - that one is private and the org's; this one is private too
+# (since 2026-10-21, read through the GitHub App), holds nothing but releases,
+# and sits under the developer's own account.
 $channel = "VilhelmH-git/Modellvisaren-releases"
 
 if ($Rehearse -and $OnlyPublish) { throw "-Rehearse and -OnlyPublish do not go together: a rehearsal publishes nothing." }
@@ -272,6 +276,23 @@ function Test-PackageCarriesUpdateKey([string]$package) {
     finally { $archive.Dispose() }
 }
 
+function Test-PackageCarriesGitHubApp([string]$package) {
+    # The credentials are an embedded resource of the app's own assembly: its
+    # name and the JSON's "appId" are both plain bytes in the .dll.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($package)
+    try {
+        $entry = $archive.Entries | Where-Object { $_.FullName -eq "Modellvisaren.dll" } | Select-Object -First 1
+        if (-not $entry) { return $false }
+        $memory = New-Object IO.MemoryStream
+        $stream = $entry.Open()
+        try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
+        $text = [Text.Encoding]::ASCII.GetString($memory.ToArray())
+        return $text.Contains("github-app.json") -and $text.Contains('"appId"')
+    }
+    finally { $archive.Dispose() }
+}
+
 function Invoke-Gh {
     # From the repository root whatever the current directory is: gh reads the
     # repository off the folder it runs in.
@@ -334,8 +355,8 @@ function Initialize-Channel {
       The first commit of the channel repository: its README, through the
       contents API. GitHub cannot create a release in a repository that has
       no commit (there is nothing for the tag to point at). The commit is
-      made with the account's noreply address - the repository is public, and
-      the address a commit carries is public with it.
+      made with the account's noreply address - the address a commit carries
+      should not leak, whoever reads the repository.
     #>
     $me = (Invoke-GhQuiet @("api", "user")) | ConvertFrom-Json
     if (-not $me.login) { throw "gh could not say who is logged in; the channel's first commit needs a name." }
@@ -447,14 +468,25 @@ if ($keyProblem -and -not $DryRun) { throw $keyProblem }
 $gate = Find-ReleaseGate
 $gateProblem = $null
 if (-not $SkipReleaseGate -and -not (Test-Path $gate)) {
-    $gateProblem = "The release gate is not at $gate. The update channel is public and nothing is published unchecked: clone claude-kit beside this repository, or set CLAUDE_KIT."
+    $gateProblem = "The release gate is not at $gate. Nothing is published unchecked: clone claude-kit beside this repository, or set CLAUDE_KIT."
 }
 if ($gateProblem -and -not $DryRun) { throw $gateProblem }
 
+# The GitHub App credentials (app\Services\GitHubApp.cs), embedded by the
+# csproj. The update channel is private, so a package built without them never
+# hears of another version. The key travels in the package on purpose (base64
+# DER, read-only, on the releases repositories only), as it does in BoomerHubb.
+$githubApp = if ($env:GitHubAppFile) { $env:GitHubAppFile } else { Join-Path $env:USERPROFILE "keys\boomerhubb-github-app.json" }
+$githubAppProblem = $null
+if (-not (Test-Path $githubApp)) {
+    $githubAppProblem = "No GitHub App credentials at $githubApp. Without them the app cannot read its private update channel. Copy them from the machine that has them, or make them with BoomerHubb's tools\github_app_credentials.ps1 (claude-kit library/tools/boomerhubb/boomerhubb.md)."
+}
+if ($githubAppProblem -and -not $DryRun) { throw $githubAppProblem }
+
 # The update channel, asked before a version number is spent: a release the
-# installed apps never hear of has reached no one. It has to be PUBLIC - the
-# app asks it without a key and carries none. An empty one is not a problem;
-# it gets its first commit at the mirror step.
+# installed apps never hear of has reached no one. It is PRIVATE (since
+# 2026-10-21) and read through the GitHub App, which must be installed on it.
+# An empty one is not a problem; it gets its first commit at the mirror step.
 $channelProblem = $null
 $channelEmpty = $false
 $channelState = Invoke-GhQuiet @("repo", "view", $channel, "--json", "isEmpty,visibility")
@@ -464,8 +496,8 @@ if (-not $channelState) {
 else {
     $channelState = $channelState | ConvertFrom-Json
     $channelEmpty = [bool]$channelState.isEmpty
-    if ($channelState.visibility -ne "PUBLIC") {
-        $channelProblem = "The update channel $channel is $($channelState.visibility), not PUBLIC. The installed apps ask it without a key and would find nothing."
+    if ($channelState.visibility -eq "PUBLIC") {
+        Write-Warning "The update channel $channel is PUBLIC. Every releases repository is meant to be private (claude-kit library/tools/boomerhubb/boomerhubb.md)."
     }
 }
 if ($channelProblem -and -not $DryRun -and -not $Rehearse) { throw $channelProblem }
@@ -566,6 +598,8 @@ if ($DryRun) {
     Write-Host "   packed dist\Modellvisaren-$next-sidladdning.zip with packaging\make_delivery.ps1 -SkipBuild"
     Write-Host "   packed app\Assets\viewer as dist\Modellvisaren-viewer-$next.zip"
     Write-Host "   read both packages for an update key: neither may carry one"
+    if ($githubAppProblem) { Write-Host "   FAILED before any of it: $githubAppProblem" -ForegroundColor Yellow }
+    else { Write-Host "   read the signed package's Modellvisaren.dll for the GitHub App credentials (github-app.json from $githubApp)" }
     if ($SkipReleaseGate) { Write-Host "   SKIPPED the release gate (-SkipReleaseGate)" -ForegroundColor Yellow }
     elseif ($pythonProblem) { Write-Host "   FAILED before publishing: $pythonProblem" -ForegroundColor Yellow }
     elseif ($gateProblem) { Write-Host "   FAILED before publishing: $gateProblem" -ForegroundColor Yellow }
@@ -579,7 +613,7 @@ if ($DryRun) {
         if ($channelProblem) { Write-Host "   FAILED before any of it: $channelProblem" -ForegroundColor Yellow }
         else {
             if ($channelEmpty) { Write-Host "   put a README in $channel, which is empty - a release needs a commit to tag" }
-            Write-Host "   mirrored $tag to $channel (PUBLIC) with the zip, the signed package and the viewer zip - the in-app update channel, and claude-kit-byggstyrning's"
+            Write-Host "   mirrored $tag to $channel with the zip, the signed package and the viewer zip - the in-app update channel, and claude-kit-byggstyrning's"
         }
         if ($NoShare) {
             Write-Host "   not copied into the shared folder (-NoShare)"
@@ -732,14 +766,19 @@ $viewerZip = Get-Item $viewerZipPath
 # anything is published.
 foreach ($package in @($msix, $signed)) {
     if (Test-PackageCarriesUpdateKey $package.FullName) {
-        throw "$($package.Name) carries an update key (Assets\update-token.txt). Nothing was published: the update channel is public and no token belongs in a package. Delete app\Assets\update-token.txt and app\bin, then -OnlyPublish."
+        throw "$($package.Name) carries an update key (Assets\update-token.txt). Nothing was published: the app reads its channel through the GitHub App, and no personal token belongs in a package. Delete app\Assets\update-token.txt and app\bin, then -OnlyPublish."
     }
+}
+# ...and the signed one, the package the channel hands out, carries the GitHub
+# App: without it the installed app never finds another version.
+if (-not (Test-PackageCarriesGitHubApp $signed.FullName)) {
+    throw "$($signed.Name) has no github-app.json resource in Modellvisaren.dll. Nothing was published: installed from it, the app could never read its private update channel. Check GitHubAppFile in app\Modellvisaren.csproj, delete app\bin and app\obj, then -OnlyPublish."
 }
 
 # The release gate: the last thing that can stop the release with nothing
 # published. See -SkipReleaseGate.
 if ($SkipReleaseGate) {
-    Write-Warning "The release gate was skipped (-SkipReleaseGate). What is published next is public and was not checked."
+    Write-Warning "The release gate was skipped (-SkipReleaseGate). What is published next was not checked."
 }
 else {
     Invoke-Step "Release gate" {
@@ -808,7 +847,7 @@ try {
     #
     # Notes of its own, for the same reason: the org release's notes call the
     # .msix beside them unsigned, which on this page is untrue - and this page
-    # is public, so it names no organisation.
+    # names no organisation.
     #
     # The viewer zip goes here too: claude-kit-byggstyrning's IFC viewer takes the newest
     # release on this channel that carries one. The app's updater takes the

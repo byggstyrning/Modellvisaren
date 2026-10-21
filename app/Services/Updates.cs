@@ -23,13 +23,12 @@ public sealed record UpdateCheck(Version Latest, bool Newer, string AssetUrl, st
 /// RegisterApplicationRestart brings it back. It is the ONE thing the app
 /// asks the network - the Om page says so.
 ///
-/// NO KEY IS NEEDED. The channel is a public repository that holds nothing
-/// but releases, and the app asks it without a token. A key is used only when
-/// the open request is refused AND the package happens to carry one
-/// (<c>Assets\update-token.txt</c>) - which is how the same code would go on
-/// working should the channel ever be made private. Packaging stamps none,
-/// and the release refuses a package that has one: a token has no place in a
-/// download anyone can open.
+/// The channel is a PRIVATE repository that holds nothing but releases
+/// (private since 2026-10-21). The app asks openly first, and when that is
+/// refused (401/403/404 - 404 is how GitHub answers for a private repository)
+/// asks again through the GitHub App "Byggstyrning Releases"
+/// (<see cref="GitHubApp"/>), whose read-only credentials the release build
+/// embeds. A developer's build has none and only asks openly.
 ///
 /// The install itself needs no elevation: the update is per-user, the
 /// certificate is already trusted from the first install, and the deployment
@@ -45,7 +44,7 @@ public static class Updates
     private const string Owner = "VilhelmH-git";
     private const string Repo = "Modellvisaren-releases";
 
-    private static readonly Lazy<string?> _token = new(ReadToken);
+    private static readonly ProductInfoHeaderValue _userAgent = new("Modellvisaren", SafeInstalled());
 
     private static readonly HttpClient _http = MakeClient();
 
@@ -101,7 +100,7 @@ public static class Updates
         }
         if (Refused(response.StatusCode))
         {
-            // Asked openly and, where the package carries a key, with the key.
+            // Asked openly and, where the package carries the GitHub App, through it.
             // 403 is what an address that has used up its hour gets.
             var code = (int)response.StatusCode;
             throw new InvalidOperationException(Lang.T(
@@ -128,12 +127,11 @@ public static class Updates
             var name = asset.GetProperty("name").GetString() ?? "";
             if (name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase))
             {
-                // The API url, not browser_download_url: should the channel
-                // ever be private, the browser link asks for a signed-in
-                // browser session, while the API endpoint takes the key and
-                // redirects to a pre-signed blob (HttpClient drops the
-                // Authorization header on the redirect, which the blob store
-                // requires). Asked openly it answers the same way.
+                // The API url (the asset by id), not browser_download_url: the
+                // channel is private, and the browser link asks for a signed-in
+                // browser session, while the API endpoint takes the app's token
+                // and redirects to a pre-signed blob, which GitHubApp fetches
+                // without the token. Asked openly it answers the same way.
                 var url = asset.GetProperty("url").GetString() ?? "";
                 return new UpdateCheck(latest, latest > installed, url, name);
             }
@@ -144,23 +142,22 @@ public static class Updates
     }
 
     /// <summary>
-    /// Asks openly, and only when that is refused - and the package carries a
-    /// key - asks again with the key (see the class summary).
+    /// Asks openly, and only when that is refused - and the package carries the
+    /// GitHub App's credentials - asks again through the app (see the class summary).
     /// </summary>
     private static async Task<HttpResponseMessage> GetAsync(
         string url,
         string accept = "application/vnd.github+json",
         HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
-        using var open = Ask(url, null, accept);
+        using var open = Ask(url, accept);
         var response = await _http.SendAsync(open, completion);
-        if (!Refused(response.StatusCode) || _token.Value is not { } token)
+        if (!Refused(response.StatusCode) || !GitHubApp.Configured)
         {
             return response;
         }
         response.Dispose();
-        using var keyed = Ask(url, token, accept);
-        return await _http.SendAsync(keyed, completion);
+        return await GitHubApp.GetAsync(url, accept, completion, _userAgent);
     }
 
     /// <summary>401 and 403 say no in so many words; 404 is how GitHub says it
@@ -170,13 +167,9 @@ public static class Updates
             or System.Net.HttpStatusCode.Forbidden
             or System.Net.HttpStatusCode.NotFound;
 
-    private static HttpRequestMessage Ask(string url, string? token, string accept)
+    private static HttpRequestMessage Ask(string url, string accept)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);
-        if (token is not null)
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
         return request;
     }
@@ -245,20 +238,6 @@ public static class Updates
             : version;
     }
 
-    private static string? ReadToken()
-    {
-        try
-        {
-            var file = Path.Combine(AppContext.BaseDirectory, "Assets", "update-token.txt");
-            var token = File.Exists(file) ? File.ReadAllText(file).Trim() : "";
-            return token.Length > 0 ? token : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
     private static string SafeInstalled()
     {
         try
@@ -275,8 +254,7 @@ public static class Updates
     {
         var client = new HttpClient();
         // GitHub refuses requests without a User-Agent outright.
-        client.DefaultRequestHeaders.UserAgent.Add(
-            new ProductInfoHeaderValue("Modellvisaren", SafeInstalled()));
+        client.DefaultRequestHeaders.UserAgent.Add(_userAgent);
         client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
         client.Timeout = TimeSpan.FromMinutes(5);
         return client;
