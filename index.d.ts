@@ -1,0 +1,120 @@
+/**
+ * @byggstyrning/viewer - the IFC viewer every app embeds (Modellvisaren's).
+ * Hand-written; test/types/consumer.ts checks it compiles against real use.
+ */
+
+import type * as ThreeModule from "three";
+
+export declare const THREE: typeof ThreeModule;
+
+/** The fragments format the viewer reads and writes. Put it in your cache keys. */
+export declare const FORMAT: string;
+
+/** The version of Modellvisaren's page messages (not used by the library API). */
+export declare const PROTOCOL: number;
+
+/** Where a model comes from: exactly one of `read` + `size`, `file`, `bytes` or `url`. */
+export type ModelData =
+  | { read(offset: number, length: number): Promise<Uint8Array>; size: number }
+  | { file: Blob }
+  | { bytes: ArrayBuffer | Uint8Array }
+  | { url: string };
+
+export type ModelSource = ModelData & {
+  /** Shown in the properties (`item.file`); the file's name when a File is given. */
+  name?: string;
+  /** Carried by this open's events. Made up when omitted. */
+  id?: string | number;
+  /** The cache's key for this file; include FORMAT and whatever says the file changed. */
+  cacheKey?: string;
+  /** Bytes per slice the model is read in (default 32 MiB). */
+  slice?: number;
+};
+
+/** A cache for converted models, keyed by the host. */
+export interface ModelCache {
+  /** The converted model cached under `key`, as any ModelData, or null. */
+  get(key: string): Promise<ModelData | null>;
+  /** Keeps a conversion. The bytes are the viewer's own format (.frag and annotations). */
+  put(key: string, bytes: Uint8Array): Promise<void>;
+  /** Forgets an entry that would not load. */
+  drop?(key: string): Promise<void> | void;
+}
+
+export interface ViewerOptions {
+  /** URL of the folder holding the package's assets/ files, on the page's own origin. Default "./". */
+  assets?: string;
+  /** "sv" (default) or "en". */
+  lang?: "sv" | "en";
+  /** "dark" (default) or "light": the default colours of the viewer's tools. */
+  theme?: "dark" | "light";
+  /** Draw IfcSpace. Default false. */
+  showSpaces?: boolean;
+  cache?: ModelCache;
+  /** Bytes per slice (default 32 MiB). */
+  slice?: number;
+}
+
+export interface Property {
+  name: string;
+  value: string;
+}
+
+export interface PropertyGroup {
+  name: string;
+  /** "instance" for the element's own sets, "type" for its type's. */
+  origin: string;
+  properties: Property[];
+}
+
+/** A picked element's properties, as the viewer reads them. */
+export interface Item {
+  localId: number;
+  /** The IFC class, upper case (IFCWALL). */
+  category: string;
+  guid: string;
+  name: string;
+  /** The name of its type object, if it has one. */
+  type: string | null;
+  attributes: Property[];
+  groups: PropertyGroup[];
+  /** The `name` of the model it is from. */
+  file: string;
+}
+
+export interface ViewerEvents {
+  ready: { format: string };
+  progress: { id: string | number; share: number };
+  opened: { id: string | number; name: string; from: "ifc" | "cache" };
+  failed: { id?: string | number; message: string };
+  select: { item: Item | null };
+  cached: { key: string; bytes: number };
+  "cache-bad": { key: string };
+}
+
+export interface Viewer {
+  /** Settles when models can be opened (opens before that are queued). */
+  readonly ready: Promise<void>;
+  readonly format: string;
+  /** Adds a model. Null when close() cancelled it; rejects when it fails. */
+  open(source: ModelSource): Promise<{ id: string | number; name: string; from: "ifc" | "cache" } | null>;
+  /** Empties the view, cancelling opens on their way. */
+  close(): Promise<void>;
+  fit(): void;
+  clearSelection(): Promise<void>;
+  setTheme(theme: "dark" | "light"): void;
+  setShowSpaces(on: boolean): void;
+  /** Listens; returns the function that stops listening. */
+  on<K extends keyof ViewerEvents>(type: K, listener: (detail: ViewerEvents[K]) => void): () => void;
+  /** For drawing things of your own in the view, with the exported THREE. */
+  readonly scene: ThreeModule.Scene;
+  readonly camera: ThreeModule.Camera;
+  readonly canvas: HTMLCanvasElement;
+  /** Frees the WebGL context and the workers and removes the viewer from its container. */
+  destroy(): Promise<void>;
+  /** Unstable internals for tests. Not part of the API. */
+  readonly debug: unknown;
+}
+
+/** Puts a viewer in `container`, which it fills. */
+export declare function createViewer(container: HTMLElement, options?: ViewerOptions): Viewer;

@@ -1,0 +1,12 @@
+Read off the installed packages at build time by viewer/build.mjs.
+
+three 0.184.0  ·  MIT  ·  https://github.com/mrdoob/three.js
+    three.LICENSE.txt
+camera-controls 3.1.2  ·  MIT  ·  yomotsu/camera-controls
+    camera-controls.LICENSE.txt
+@thatopen/components 3.4.9  ·  MIT  ·  git+https://github.com/ThatOpen/engine_components/tree/main/packages/components.git
+    no licence file in the package
+@thatopen/fragments 3.4.8  ·  MIT  ·  https://github.com/ThatOpen/engine_fragment.git
+    no licence file in the package
+web-ifc 0.0.77  ·  MPL-2.0  ·  git+https://github.com/ThatOpen/engine_web-ifc.git
+    web-ifc.LICENSE.txt
