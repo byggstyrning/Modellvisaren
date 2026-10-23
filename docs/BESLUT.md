@@ -115,6 +115,10 @@ or picking sees it. The gizmo uses shader materials without the clipping chunks:
 plane, which would otherwise clip the gizmo that lies in it. Only the arrow is grabbable; the plane lets clicks
 through to the model.
 
+**Revisited 2026-10-23 (decision 19): the plane is an outline.** Drawn through the edge pass, the translucent
+plane became an opaque red-brown sheet. The cut is now drawn in an overlay after the edges, as the plane's outline
+and the arrow, and the arrow lights in the accent lightened.
+
 ## 13 · Conversions are cached as .frag; the next open skips the IFC
 
 The same idea as the Nobel Hub viewer and the CDE's fragmenter (convert once, load the fragments model after
@@ -239,3 +243,50 @@ the git access they already have (`gh` as the HTTPS credential helper). Checked 
 2026-10-23 with both `github:` and `git+https:` specs: 1.0.12 installed, and its files were byte for byte the
 `.tgz`'s. It needs no registry, scope or `.npmrc`. A pinned tag is never moved. The npm scope stays
 `@byggstyrning`: it is the package's name, and the name apps import.
+
+## 19 · Edges, a light that follows the camera, no grid, and frames on demand
+
+Decided 2026-10-23, phase 3 of making this the viewer every app uses ("it needs to work and also look good").
+Measured on an 8.6 MB structural model (school_str.ifc) at 1024 x 768, in the bench.
+
+**Edges, by That Open's own pass.** `@thatopen/components-front`'s PostproductionRenderer, style COLOR_PEN:
+every element outlined, so slabs, beams and the faces of a wall read apart instead of running into one grey.
+That Open's, not a shader of ours, so it moves with their releases (the upgrade script takes the components-front
+that goes with components). Its pen is mid-grey (#888), which on grey models hardly showed: ours is #262626.
+0.1 ms a frame without, 0.2 ms with. Its ambient occlusion (COLOR_PEN_SHADOWS) took 31 ms a frame and showed
+nothing worth it: not used. A switch on the rail and `edges: false` turn the pen off.
+
+A trap that cost an hour: `postproduction.style` set BEFORE `postproduction.enabled = true` is dropped without a
+word, because the composer it acts on is made by `enabled`. The style must be set after. The canary check
+`edges-at-rest` fails if it is not.
+
+**On demand.** `RendererMode.MANUAL`: a frame is drawn when something asks for one - the camera, a resize,
+fragments finishing a view update (`model.onViewUpdated`: tiles, highlights, visibility), the viewer's own
+drawing - and never otherwise. Before, the scene was drawn sixty times a second while nothing moved. While the
+camera moves components-front draws without the pen, and with it 50 ms after the camera rests. The canary check
+`renders-on-demand` asserts no frame is drawn in 1.5 s idle.
+
+**The light.** components' scene had an ambient light and a fixed directional one, both at 1.5: every face lit
+alike, flat grey. Now a hemisphere light (sky white, ground #8c8c8c, 1.9) and a key light (1.1) from just above
+and to the left of the camera, re-aimed on every camera move, so faces turned to the viewer stand out from those
+turned away, from any side.
+
+**No grid.** components' grid drawn through the edge pass came out as thick white lines fading into a grey
+haze, and excluding its material from the pass did not mend it. Without edges it was noise under the model. The
+host's background is the ground.
+
+**What must not go through the pen.** Postproduction renders into targets cleared to opaque white, then
+composites, so translucency over empty background is lost, and lines take the pen's colour. Two answers:
+- The viewer's TOOLS (the cut's outline and arrow) are drawn in an overlay scene after the frame, on top
+  (`engine.overlay`). components-front draws the resting frame from a timer, outside the renderer's update, so
+  the overlay follows `postproduction.update` as well; the canary check `tools-in-overlay` covers it.
+- The ANNOTATIONS must stay hidden behind walls, so they stay in the scene and are excluded from the pen
+  (`engine.drawPlain`, components-front's excludedObjectsPass), which draws them in their own colours with the
+  model's depth. The pass is on only while some model has annotations (`annotations-without-pen`).
+
+**The controls.** The section tool's buttons carry icons beside their words, Plan / X / Y as one segmented
+choice. A rail top right holds the filter, fit (what F does, now findable without the keyboard) and the edges
+switch. The cut and the selection take their colours from the theme's tokens (`--mv-accent`, `--mv-selection`),
+re-read on a theme change. An open's progress shows top centre unless the host shows it itself
+(`progress: false`; Modellvisaren's app does).
+

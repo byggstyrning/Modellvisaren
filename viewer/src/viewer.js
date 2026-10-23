@@ -61,8 +61,6 @@ export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_
 /** The size of the slices a model is read and converted in. */
 const DEFAULT_SLICE = 32 * 1024 * 1024;
 
-/** The colour of the picked item. */
-const HIGHLIGHT = new THREE.Color("#2f80ff");
 
 // CASE-INSENSITIVE on purpose: fragments keeps the category as the schema
 // writes it (`IfcSpace`) in one place and upper-case (`IFCSPACE`) in another,
@@ -87,6 +85,9 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
  *               used for opens that carry a cacheKey; see README.
  *   slice       bytes per slice a model is read in (default 32 MiB).
+ *   edges       draw the elements' edges (default true); the rail's switch turns them off and on.
+ *   progress    show an open's progress in the view (default true); off when the
+ *               host shows it itself, as Modellvisaren's app does.
  */
 export function createViewer(container, options = {}) {
   const english = options.lang === "en";
@@ -155,7 +156,66 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
-  const engine = createEngine(stage, { assets });
+  const engine = createEngine(stage, { assets, edges: options.edges !== false });
+
+  /**
+   * A colour from the theme's tokens (viewer.css): the accent for the cut,
+   * the selection colour for what is picked. Read when needed, so a host's
+   * own tokens and a theme change take effect.
+   */
+  const token = (name, fallback) => {
+    const value = getComputedStyle(root).getPropertyValue(name).trim();
+    return new THREE.Color(value || fallback);
+  };
+  const selectionColour = () => token("--_mv-selection", "#2f80ff");
+
+  // ------------------------------------------------------------ the rail
+
+  /**
+   * Top right, shown once a model is in: the filter (src/filter-panel.js), fit
+   * (what F does), and the edges on and off.
+   */
+  const rail = $("rail");
+  const fitButton = $("fit");
+  const edgesButton = $("edges");
+  fitButton.title = t("Visa hela modellen (F)", "Fit the model (F)");
+  let edgesOn = options.edges !== false;
+  const markEdges = () => {
+    edgesButton.classList.toggle("on", edgesOn);
+    edgesButton.title = edgesOn ? t("Dölj kanter", "Hide edges") : t("Visa kanter", "Show edges");
+  };
+  markEdges();
+  fitButton.addEventListener("click", () => fit());
+  edgesButton.addEventListener("click", () => {
+    edgesOn = !edgesOn;
+    engine.setEdges(edgesOn);
+    markEdges();
+  });
+
+  // ------------------------------------------------------------ progress
+
+  /**
+   * An open on its way in, top centre: what is happening, how far, and the
+   * file. Only with `progress` (the default); a host that shows progress its
+   * own way turns it off and listens to "progress" itself.
+   */
+  const progressPill = $("progress");
+  const progressLabel = $("progress-label");
+  const progressBar = $("progress-bar");
+  function showProgress(name, share) {
+    if (options.progress === false) {
+      return;
+    }
+    const stageText = debug.stage === "reading cache"
+      ? t("Läser in", "Loading")
+      : debug.stage === "reading" ? t("Läser", "Reading") : t("Bearbetar", "Processing");
+    progressPill.hidden = false;
+    progressLabel.textContent = `${stageText} ${name} · ${Math.round(share * 100)} %`;
+    progressBar.style.width = `${Math.round(share * 100)}%`;
+  }
+  const hideProgress = () => {
+    progressPill.hidden = true;
+  };
 
   /**
    * For tests and a debugger: the viewer's state, read-only by convention and
@@ -214,7 +274,8 @@ export function createViewer(container, options = {}) {
     filter.clear();
     const gone = [...models.values()];
     models.clear();
-    for (const { model, annotations } of gone) {
+    for (const { model, annotations, unplain } of gone) {
+      unplain?.();
       annotations?.dispose();
       await engine.dispose(model);
     }
@@ -236,7 +297,10 @@ export function createViewer(container, options = {}) {
     const slice = source.slice ?? defaultSlice;
     const key = source.cacheKey ?? null;
     const modelId = `${++serial}:${name}`;
-    const progress = (share) => emit("progress", { id, share });
+    const progress = (share) => {
+      showProgress(name, share);
+      emit("progress", { id, share });
+    };
     progress(0);
 
     let loaded = null;
@@ -277,6 +341,7 @@ export function createViewer(container, options = {}) {
       return null;
     }
     debug.from = from;
+    hideProgress();
     emit("opened", { id, name, from });
     if (converted && key && cache && mine === generation) {
       // The bytes are the worker's output, exactly what was just loaded, with
@@ -398,6 +463,8 @@ export function createViewer(container, options = {}) {
     if (annotations?.annotations?.length > 0) {
       entry.annotations = drawAnnotations(annotations, model);
       engine.scene.add(entry.annotations.group);
+      // In their own colours: the edge pass would draw over them in its pen.
+      entry.unplain = engine.drawPlain(entry.annotations.group);
       // A row in the filter even when fragments drew none of them.
       const known = entry.classes.get(ANNOTATIONS);
       entry.classes.set(ANNOTATIONS, {
@@ -513,7 +580,13 @@ export function createViewer(container, options = {}) {
     /** True between pressing "face" and clicking a face in the model. */
     let armed = false;
     let span = { min: 0, max: 1 };
-    const gizmo = createGizmo(engine.scene);
+    const accent = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
+    const gizmo = createGizmo(engine.overlay, accent());
+    /** The arrow lit or not; the view draws on demand, so a frame is asked for. */
+    const hot = (on) => {
+      gizmo.hot(on);
+      engine.requestRender();
+    };
     /** The cut's current offset along `direction`, in scene metres. */
     let offset = 0;
     /** While the arrow is being dragged: where the press started. */
@@ -530,7 +603,7 @@ export function createViewer(container, options = {}) {
     };
     for (const button of buttons) {
       const [label, hint] = LABELS[button.dataset.axis];
-      button.textContent = label;
+      button.querySelector("span").textContent = label;
       button.title = hint;
     }
     flip.title = t("Visa andra sidan", "Show the other side");
@@ -680,7 +753,7 @@ export function createViewer(container, options = {}) {
       event.preventDefault();
       dragging = { y: event.clientY, from: offset };
       engine.setCameraEnabled(false);
-      gizmo.hot(true);
+      hot(true);
       stage.classList.add("dragging-cut");
     }, { capture: true, signal });
 
@@ -699,7 +772,7 @@ export function createViewer(container, options = {}) {
       }
       if (direction && stage.contains(event.target) && event.buttons === 0) {
         const over = gizmo.onArrow(ndcOf(event), engine.camera);
-        gizmo.hot(over);
+        hot(over);
         stage.classList.toggle("over-cut", over);
       }
     }, { capture: true, signal });
@@ -711,7 +784,7 @@ export function createViewer(container, options = {}) {
       event.stopImmediatePropagation();
       dragging = null;
       engine.setCameraEnabled(true);
-      gizmo.hot(false);
+      hot(false);
       stage.classList.remove("dragging-cut");
     };
     window.addEventListener("pointerup", endDrag, { capture: true, signal });
@@ -733,16 +806,23 @@ export function createViewer(container, options = {}) {
       takeClick,
       get armed() { return armed; },
       disarm: () => arm(false),
+      /** The theme changed: the cut in the new accent. */
+      retint() {
+        gizmo.setAccent(accent());
+        engine.requestRender();
+      },
       reset() {
         arm(false);
         off();
         tool.hidden = false;
+        rail.hidden = false;
       },
       /** No model: no cut and no tool. */
       hide() {
         arm(false);
         off();
         tool.hidden = true;
+        rail.hidden = true;
       },
     };
   })();
@@ -764,7 +844,7 @@ export function createViewer(container, options = {}) {
       await previous.resetHighlight();
     }
     for (const entry of models.values()) {
-      entry.annotations?.mark(target?.annotation ?? null, HIGHLIGHT);
+      entry.annotations?.mark(target?.annotation ?? null, selectionColour());
     }
     if (target?.annotation) {
       await selectAnnotation(target);
@@ -776,7 +856,7 @@ export function createViewer(container, options = {}) {
       return;
     }
     await target.model.resetHighlight();
-    await target.model.highlight([target.localId], HIGHLIGHT);
+    await target.model.highlight([target.localId], selectionColour());
     await engine.update();
     const [item] = await target.model.items([target.localId]);
     if (picked !== target) {
@@ -953,6 +1033,7 @@ export function createViewer(container, options = {}) {
         if (mine !== generation) {
           return null;
         }
+        hideProgress();
         emit("failed", { id, message: String(error?.message ?? error) });
         throw error;
       });
@@ -960,6 +1041,7 @@ export function createViewer(container, options = {}) {
 
     /** Empties the view: every model goes, also one that is still opening. */
     async close() {
+      hideProgress();
       generation++;
       stopConversion?.();
       section.hide();
@@ -978,6 +1060,7 @@ export function createViewer(container, options = {}) {
     /** "light" or "dark": the tools' default colours. */
     setTheme(theme) {
       root.dataset.theme = theme === "light" ? "light" : "dark";
+      section.retint();
     },
     /** Draws IfcSpace, or not. */
     setShowSpaces(on) {

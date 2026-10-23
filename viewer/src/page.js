@@ -84,6 +84,8 @@ const viewer = createViewer(document.getElementById("viewer"), {
   // OFF unless the app says otherwise (Inställningar).
   showSpaces: query.get("spaces") === "1",
   cache: appCache,
+  // The app shows an open's progress itself, under its toolbar; the bench lets the viewer show it.
+  progress: !webview,
 });
 
 for (const type of ["progress", "opened", "failed", "select", "cached", "cache-bad"]) {

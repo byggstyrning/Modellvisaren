@@ -22,10 +22,11 @@ against GitHub (below).
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
-| Fit the model to the view | `F` |
+| Fit the model to the view | `F`, or the frame button on the rail, top right |
+| Edges on and off | the box button on the rail, below the frame |
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
-| Filter on IFC class or property | the gear, top right of the view (below) |
+| Filter on IFC class or property | the gear, at the top of the rail (below) |
 | See annotations (IfcAnnotation) | they are drawn as their text and lines; on and off as the class IfcAnnotation in the filter (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
@@ -52,9 +53,19 @@ development machine the first time, and the progress line says *läser* (reading
 it works. The ceiling is web-ifc's: it runs in 32-bit WebAssembly with 4 GB of memory. A model too big for that
 is reported as too large; the worker is thrown away and the app carries on.
 
+### How it looks
+
+Every element is drawn with its edges, so slabs, beams, columns and the faces of a wall read apart instead of
+running into one grey. The light comes from the sky and from just beside the camera wherever it is, so faces
+turned to you are lighter than those turned away. There is no grid: the app's own background is the ground. The
+view is drawn ON DEMAND - only when something changes, never while it stands still - so an open model costs
+nothing while you read its properties; while you orbit, the edges are left out and come back as soon as the
+camera rests (docs/BESLUT.md 19).
+
 ### The filter
 
-The gear top right of the view opens the filter. A dot on the gear says a filter is on while the panel is closed.
+The gear at the top of the rail (top right) opens the filter beside it. A dot on the gear says a filter is on while
+the panel is closed.
 
 - **IFC-klasser** lists every IFC class that has drawn elements, with how many, across all the models open.
   Untick a class to hide it; *Alla* / *Inga* switch them all. IfcSpace follows *Inställningar → Visa rum*: while
@@ -90,7 +101,7 @@ IFC (244 MB, 409 annotations at their elements): all 409 drawn, each leader star
 One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does; *X* and *Y* cut
 across the IFC's own axes. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
 cut in that face, turned toward you, so what is in front of the face is cut away — click a façade and drag
-into the building. The cut is drawn in the model as a translucent plane with a double arrow through it: grab
+into the building. The cut is drawn in the model as the outline of a plane with a double arrow through it: grab
 the arrow and drag it back and forth to move the cut (the slider follows). The arrow keeps its size on screen
 as you zoom in, and never gets bigger than a tenth of the model as you zoom out. The slider moves the cut too, ⇅ keeps the other side, pressing the active button again turns
 the cut off, and `Esc` cancels a *Klicka yta* that is still waiting for its click. A click on the model while

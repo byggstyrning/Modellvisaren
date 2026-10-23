@@ -133,9 +133,20 @@ Everything the viewer draws is under `.mv-root`, and its colours are CSS custom 
 }
 ```
 
-The tokens are `--mv-surface`, `--mv-border`, `--mv-text`, `--mv-muted`, `--mv-hover`, `--mv-accent`,
-`--mv-on-accent`, `--mv-shadow`, `--mv-radius` and `--mv-font`. `theme: "light" | "dark"` (or `setTheme`) picks
-their defaults. The view itself has no background, so your page shows through.
+The tokens are `--mv-surface`, `--mv-border`, `--mv-text`, `--mv-muted`, `--mv-hover`, `--mv-accent` (also the
+section cut's colour), `--mv-on-accent`, `--mv-selection` (the picked element), `--mv-shadow`, `--mv-radius` and
+`--mv-font`. `theme: "light" | "dark"` (or `setTheme`) picks their defaults. The view itself has no background
+and no grid, so your page shows through: give the container the background you want behind the model.
+
+## What it draws, and what it costs
+
+- **Edges.** Every element is outlined (That Open's own edge pass), so slabs, beams and the faces of a wall
+  read apart. `edges: false` turns them off at start; the switch on the viewer's rail does it while it runs.
+- **On demand.** A frame is drawn when something changes - the camera, a selection, a cut, what is hidden -
+  and never otherwise: an idle viewer costs no GPU. While the camera moves the edges are left out, and they
+  are drawn 50 ms after it rests.
+- **Its own controls**: the section tool bottom left; the rail top right with the filter, fit (also `F`) and
+  the edges; and, while a model opens, its progress top centre (`progress: false` when you show it yourself).
 
 ## Drawing your own things in the view
 

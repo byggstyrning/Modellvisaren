@@ -25,6 +25,7 @@
   --_mv-hover: var(--mv-hover, rgba(255, 255, 255, 0.08));
   --_mv-accent: var(--mv-accent, #e8735a);
   --_mv-on-accent: var(--mv-on-accent, #000000);
+  --_mv-selection: var(--mv-selection, #2f80ff);
   --_mv-shadow: var(--mv-shadow, 0 4px 16px rgba(0, 0, 0, 0.22));
   --_mv-radius: var(--mv-radius, 8px);
   --_mv-font: var(--mv-font, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
@@ -86,15 +87,43 @@
 }
 
 .mv-tool button {
-  min-width: 34px;
-  height: 28px;
-  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 9px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mv-tool button svg {
+  flex: none;
+  opacity: 0.85;
+}
+
+.mv-tool button span:empty {
+  display: none;
+}
+
+/* Plan, X and Y are one choice: a segmented control, one of them lit. */
+.mv-segment {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--_mv-hover);
+}
+
+.mv-segment button {
+  height: 26px;
+  border-radius: 6px;
 }
 
 .mv-tool button:hover {
@@ -175,40 +204,64 @@
    The gear top right, and its panel below it: IFC classes on and off, and a
    class narrowed down by a property's values (src/filter-panel.js). */
 
-.mv-corner-button {
+/* The rail, top right: the filter, fit and edges, one above the other. */
+.mv-rail {
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 36px;
-  height: 36px;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
   border-radius: var(--_mv-radius);
   background: var(--_mv-surface);
   border: 1px solid var(--_mv-border);
   box-shadow: var(--_mv-shadow);
-  color: var(--_mv-text);
-  cursor: pointer;
 }
 
-.mv-corner-button:hover {
+.mv-rail-button {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--_mv-text);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mv-rail-button:hover {
   background: var(--_mv-hover);
 }
 
-.mv-corner-button.on {
+/* A switch that is on (edges) is marked quietly; the filter panel open loudly. */
+.mv-rail-button[data-mv="edges"].on {
+  color: var(--_mv-accent);
+}
+
+.mv-rail-button[data-mv="filter-toggle"].on {
   background: var(--_mv-accent);
   color: var(--_mv-on-accent);
 }
 
+.mv-rail-button:focus-visible,
+.mv-tool button:focus-visible {
+  outline: 2px solid var(--_mv-accent);
+  outline-offset: 1px;
+}
+
 .mv-panel {
   position: absolute;
-  top: 56px;
-  right: 12px;
+  top: 12px;
+  right: 60px;
   width: 320px;
-  max-width: calc(100% - 24px);
-  max-height: calc(100% - 68px);
+  max-width: calc(100% - 72px);
+  max-height: calc(100% - 24px);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -346,7 +399,7 @@
 
 /* A filter is on: a dot on the gear, so a half-empty model is not a mystery
    with the panel closed. */
-.mv-corner-button.mv-filtering::after {
+.mv-rail-button.mv-filtering::after {
   content: "";
   position: absolute;
   top: 5px;
@@ -357,6 +410,54 @@
   background: var(--_mv-accent);
 }
 
-.mv-corner-button.on.mv-filtering::after {
+.mv-rail-button.on.mv-filtering::after {
   background: var(--_mv-on-accent);
+}
+
+/* ---------------------------------------------------------------- progress
+   A model on its way in: what is happening and how far, top centre. Only when
+   the host leaves it to the viewer (createViewer's `progress`). */
+
+.mv-progress {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 140px);
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  box-shadow: var(--_mv-shadow);
+  color: var(--_mv-text);
+  font: 12px/1 var(--_mv-font);
+  pointer-events: none;
+}
+
+.mv-progress-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-progress-track {
+  flex: none;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--_mv-hover);
+  overflow: hidden;
+}
+
+.mv-progress-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--_mv-accent);
+  transition: width 200ms ease;
 }

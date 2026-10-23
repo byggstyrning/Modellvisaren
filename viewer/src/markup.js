@@ -7,20 +7,43 @@
 
 const GEAR = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.48.48 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.93 2h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.73 8.47a.47.47 0 0 0 .12.61l2.03 1.58a7.1 7.1 0 0 0 0 1.88l-2.03 1.58a.48.48 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54a7.03 7.03 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>`;
 
+/** Line icons on a 24 grid, drawn in the button's own colour. */
+const icon = (paths) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+/** A horizontal cut: a plane lying flat, the arrow down onto it. */
+const PLAN = icon(`<path d="M3 15.5l9-4 9 4-9 4z"/><path d="M12 3v7"/><path d="M9.5 7.5 12 10l2.5-2.5"/>`);
+/** "Pick face": the pointer. */
+const PICK = icon(`<path d="M5 4l5.5 15 2.2-6.3L19 10.5z"/>`);
+/** "Show the other side": two arrows, up and down. */
+const FLIP = icon(`<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5"/><path d="M16 4v16M12.5 16.5 16 20l3.5-3.5"/>`);
+/** Fit: the corners of a frame. */
+const FIT = icon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>`);
+/** Edges: a wireframe box. */
+const EDGES = icon(`<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12 4 7.5"/>`);
+
 export const MARKUP = `
 <div class="mv-stage" data-mv="stage"></div>
 <div class="mv-tool mv-section" data-mv="section" hidden>
   <span class="mv-tool-title" data-mv="section-title"></span>
-  <button type="button" data-axis="plan"></button>
-  <button type="button" data-axis="x"></button>
-  <button type="button" data-axis="y"></button>
-  <button type="button" data-axis="face" class="mv-tool-face"></button>
+  <div class="mv-segment">
+    <button type="button" data-axis="plan">${PLAN}<span></span></button>
+    <button type="button" data-axis="x"><span></span></button>
+    <button type="button" data-axis="y"><span></span></button>
+  </div>
+  <button type="button" data-axis="face" class="mv-tool-face">${PICK}<span></span></button>
   <div class="mv-tool-sweep">
     <input data-mv="section-slider" type="range" min="0" max="1000" value="500" />
-    <button type="button" data-mv="section-flip" class="mv-tool-icon">&#x21C5;</button>
+    <button type="button" data-mv="section-flip" class="mv-tool-icon">${FLIP}</button>
   </div>
 </div>
-<button type="button" class="mv-corner-button" data-mv="filter-toggle" hidden>${GEAR}</button>
+<div class="mv-rail" data-mv="rail" hidden>
+  <button type="button" class="mv-rail-button" data-mv="filter-toggle" hidden>${GEAR}</button>
+  <button type="button" class="mv-rail-button" data-mv="fit">${FIT}</button>
+  <button type="button" class="mv-rail-button on" data-mv="edges">${EDGES}</button>
+</div>
+<div class="mv-progress" data-mv="progress" hidden>
+  <span class="mv-progress-label" data-mv="progress-label"></span>
+  <span class="mv-progress-track"><span class="mv-progress-bar" data-mv="progress-bar"></span></span>
+</div>
 <div class="mv-panel" data-mv="filter" hidden>
   <div class="mv-panel-head">
     <span class="mv-panel-title" data-mv="filter-title"></span>

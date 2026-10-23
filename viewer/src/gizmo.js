@@ -1,8 +1,15 @@
 /**
- * The section gizmo: the cut drawn in the model - a translucent plane the size
- * of the model, outlined - with a double arrow through its middle that is
- * grabbed and dragged to move the cut. src/viewer.js owns the cut; this draws it and
+ * The section gizmo: the cut drawn in the model - the outline of a plane the
+ * size of the model - with a double arrow through its middle that is grabbed
+ * and dragged to move the cut. src/viewer.js owns the cut; this draws it and
  * says whether a pointer is on the arrow.
+ *
+ * It goes in the engine's OVERLAY (engine.overlay), drawn after the edges, on
+ * top of the model. Drawn through components-front's postproduction a
+ * translucent fill came out as an opaque red-brown sheet, the outline and the
+ * arrow in the pen's colour (2026-10-23). The fill is gone with it: the cut
+ * faces, filled where the cut goes through material (caps.js), show where the
+ * cut is; the outline shows how far it reaches.
  *
  * UNCLIPPED ON PURPOSE. The cut is a GLOBAL renderer clipping plane, and three
  * applies those to every material that carries the clipping shader chunks -
@@ -45,24 +52,21 @@ function flat(colour, opacity, { depthTest = true } = {}) {
   });
 }
 
-/** Builds the gizmo and adds it to `scene`, hidden. */
+/** Builds the gizmo and adds it to `scene` (the engine's overlay), hidden. */
 export function createGizmo(scene, accent = "#e8735a") {
+  let hovered = false;
   const root = new THREE.Object3D();
   root.visible = false;
   root.renderOrder = 10;
   scene.add(root);
 
-  // The plane: unit square in XY, scaled to the model and turned so its normal
-  // (local +Z) is the cut's direction.
-  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), flat(accent, 0.1));
-  sheet.renderOrder = 10;
-  const outline = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
-    flat(accent, 0.9),
-  );
+  // The plane's outline: unit square in XY, scaled to the model and turned so
+  // its normal (local +Z) is the cut's direction.
+  const rim = flat(accent, 0.9, { depthTest: false });
+  const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), rim);
   outline.renderOrder = 11;
   const plane = new THREE.Object3D();
-  plane.add(sheet, outline);
+  plane.add(outline);
   root.add(plane);
 
   // The arrow: a shaft and a head at each end along local +Z, drawn over the
@@ -183,10 +187,21 @@ export function createGizmo(scene, accent = "#e8735a") {
       return raycaster.intersectObject(arrow, true).length > 0;
     },
 
-    /** Highlights the arrow while it is hovered or dragged. */
+    /** Highlights the arrow while it is hovered or dragged: the accent, lightened. */
     hot(on) {
+      hovered = on;
       handle.uniforms.opacity.value = 1;
-      handle.uniforms.colour.value.set(on ? "#ffb39e" : accent);
+      handle.uniforms.colour.value.set(accent);
+      if (on) {
+        handle.uniforms.colour.value.lerp(new THREE.Color("#ffffff"), 0.45);
+      }
+    },
+
+    /** Draws the gizmo in `colour` (the theme's accent, which changes with it). */
+    setAccent(colour) {
+      accent = colour;
+      rim.uniforms.colour.value.set(colour);
+      this.hot(hovered);
     },
   };
 }

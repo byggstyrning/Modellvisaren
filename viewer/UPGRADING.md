@@ -24,7 +24,7 @@ used freely: it is the scene the viewer draws in.
 
 | File | What |
 |---|---|
-| `src/engine/index.js` | the scene, camera, renderer and fragments; loading and disposing models; fitting; the cut |
+| `src/engine/index.js` | the scene, camera, lights, renderer (components-front's, with the edges, on demand) and fragments; loading and disposing models; fitting; the cut; the overlay |
 | `src/engine/model.js` | one model: raycast, highlight, visibility, its items' properties, its IFC classes |
 | `src/engine/props.js` | fragments' item data turned into the properties pane's JSON |
 | `src/engine/caps.js` | the section caps: a chunk spliced into three's mesh shader |
@@ -53,6 +53,10 @@ after an upgrade, this table says where to look.
 | `offline` | the fragments worker and web-ifc's WASM are served beside the bundle: never `FragmentsManager.getWorker()` or `autoSetWasm`, which fetch from unpkg (BESLUT 5) | `engine/index.js`, `build.mjs` (`RUNTIME_FILES`) |
 | `no-page-errors` | nothing above logged an error | - |
 | `cache-roundtrip` | a cached `.frag` (with the annotations after it) loads instead of the IFC (BESLUT 13) | `engine/index.js` (`load`), `annotations.js` (`packCache`) |
+| `renders-on-demand` | `RendererMode.MANUAL`: components draws nothing unless `needsUpdate` is set; the engine sets it on camera, resize and `model.onViewUpdated` (BESLUT 19) | `engine/index.js` (`requestRender`) |
+| `edges-at-rest` | components-front draws the pen once the camera rests; `postproduction.style` set before `enabled` is dropped (BESLUT 19) | `engine/index.js` |
+| `tools-in-overlay` | components-front draws the resting frame from a timer through `postproduction.update`, which the engine wraps to draw its overlay after it (BESLUT 19) | `engine/index.js` (`drawOverlay`) |
+| `annotations-without-pen` | `postproduction.excludedObjectsPass.addExcludedMaterial` keeps a material out of the pen (BESLUT 19) | `engine/index.js` (`drawPlain`) |
 | `fit-in-zero-size-view` | a fit while the view has no size waits for one; the renderer hears of a resize before the camera does | `engine/index.js` (`fit`, `onResize`) |
 
 A behaviour that moved is fixed in the file named, and the check stays. A new workaround gets a check of
@@ -60,6 +64,9 @@ its own and a row here.
 
 ## After an upgrade
 
+- **components-front 3.6.0 asks for a new peer, `potree-core`.** npm installs peers by itself; check that the
+  bundle did not grow by a point-cloud library the viewer never uses (the build's listing and
+  `REMOTE-REFERENCES.txt`), and that the canary checks still pass.
 - **A new fragments version converts every cached model once more.** The cache key carries the fragments
   version (`build.mjs` stamps it in), so an old `.frag` is never handed to a new reader (BESLUT 13).
 - **Read `app/Assets/viewer/REMOTE-REFERENCES.txt` if the upgrade says it grew.** A new address there can mean

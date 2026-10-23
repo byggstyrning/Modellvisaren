@@ -18,6 +18,10 @@
  *   types (lib/index.d.ts), and the library depends on it. Its peer ranges are open-ended (">=0.182.0"), so
  *   "the newest that satisfies" would be a version nobody at That Open ran.
  * - camera-controls: the newest in components' development range.
+ * - @thatopen/components-front (the edges, BESLUT 19): the newest release in
+ *   components' minor line whose own dependency on components takes the
+ *   components chosen. It is released with components, though not every
+ *   time: 3.4.5 went with components 3.4.9.
  *
  * Then it installs them (exact versions), runs the unit tests, builds, runs the
  * canary checks (test/canary/run.mjs) and updates the versions in
@@ -69,7 +73,7 @@ function newestIn(name, range) {
   return list.filter(Boolean).at(-1);
 }
 
-const PACKAGES = ["@thatopen/components", "@thatopen/fragments", "three", "web-ifc", "camera-controls", "@types/three"];
+const PACKAGES = ["@thatopen/components", "@thatopen/components-front", "@thatopen/fragments", "three", "web-ifc", "camera-controls", "@types/three"];
 /** Development only: installed with --save-dev. */
 const DEV = new Set(["@types/three"]);
 const manifest = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
@@ -93,6 +97,26 @@ if (!components || !released[components]) {
 }
 const newer = stable.slice(stable.indexOf(components) + 1);
 
+/**
+ * The newest components-front in components' minor line (x.y) whose own
+ * dependency on @thatopen/components takes `version`.
+ */
+function frontFor(version) {
+  const [major, minor] = version.split(".");
+  const found = view(`@thatopen/components-front@~${major}.${minor}.0`, "version");
+  const candidates = (Array.isArray(found) ? found : [found]).filter(Boolean).reverse();
+  for (const candidate of candidates) {
+    // A dependency in older releases, a peer dependency since.
+    const declared = view(`@thatopen/components-front@${candidate}`, "dependencies", "peerDependencies") ?? {};
+    const range = declared.dependencies?.["@thatopen/components"] ?? declared.peerDependencies?.["@thatopen/components"];
+    const accepted = range ? view(`@thatopen/components@${range}`, "version") : null;
+    if ((Array.isArray(accepted) ? accepted : [accepted]).includes(version)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 const meta = view(`@thatopen/components@${components}`, "peerDependencies", "devDependencies");
 const peer = meta.peerDependencies ?? {};
 const dev = meta.devDependencies ?? {};
@@ -103,6 +127,7 @@ const target = {
   "web-ifc": dev["web-ifc"],
   "camera-controls": newestIn("camera-controls", dev["camera-controls"] ?? peer["camera-controls"]),
   "@types/three": dev["@types/three"],
+  "@thatopen/components-front": frontFor(components),
 };
 for (const [name, version] of Object.entries(target)) {
   if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {

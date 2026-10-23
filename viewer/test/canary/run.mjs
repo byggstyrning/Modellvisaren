@@ -226,6 +226,45 @@ try {
     return `${capped} materials capped, shaders compiled`;
   });
 
+  await check("renders-on-demand", "RendererMode.MANUAL: nothing is drawn while nothing changes, and a camera move draws (BESLUT 19)", async () => {
+    await settle(page, 800);
+    const idle = await page.evaluate(() => window.bench.engine.renderStats().frames);
+    await page.waitForTimeout(1500);
+    const still = await page.evaluate(() => window.bench.engine.renderStats().frames);
+    expect(still === idle, `${still - idle} frames drawn in 1.5 s with nothing changing`);
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(page, 300);
+    const moved = await page.evaluate(() => window.bench.engine.renderStats().frames);
+    expect(moved > still, "a camera move drew nothing");
+    return `0 frames idle, ${moved - still} for a camera move`;
+  });
+
+  await check("edges-at-rest", "components-front draws the pen once the camera rests; its style is set after enabled, or it is dropped (BESLUT 19)", async () => {
+    const before = await page.evaluate(() => window.bench.engine.renderStats().edgeFrames);
+    await page.evaluate(() => window.bench.lookAt([6, 2, 9], [5, 1.5, 0]));
+    await settle(page, 400);
+    const after = await page.evaluate(() => window.bench.engine.renderStats().edgeFrames);
+    expect(after > before, "no frame was drawn with the edges after the camera came to rest");
+    return `${after - before} frame(s) with edges after a move`;
+  });
+
+  await check("tools-in-overlay", "the cut's outline and arrow are drawn after the postproduction, also on its resting frame (BESLUT 19)", async () => {
+    await page.evaluate(() => window.bench.section.choose("plan"));
+    const before = await page.evaluate(() => window.bench.engine.renderStats().overlayFrames);
+    await page.evaluate(() => window.bench.lookAt([14, 8, 6], [4, 0, -3]));
+    await settle(page, 400);
+    const after = await page.evaluate(() => window.bench.engine.renderStats().overlayFrames);
+    await page.evaluate(() => window.bench.section.off());
+    expect(after > before, "the overlay was not drawn with the cut on");
+    return `${after - before} overlay frame(s)`;
+  });
+
+  await check("annotations-without-pen", "the annotations are kept out of the edge pass (excludedObjectsPass), or the pen draws over them (BESLUT 19)", async () => {
+    const plain = await page.evaluate(() => window.bench.engine.renderStats().plain);
+    expect(plain > 0, "no annotation material is excluded from the edge pass");
+    return `${plain} material(s) drawn in their own colours`;
+  });
+
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
     expect(record.offsite.length === 0, `asked outside the app: ${record.offsite.join(", ")}`);
     return "nothing fetched from outside";
