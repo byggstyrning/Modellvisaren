@@ -36,7 +36,9 @@
          PowerShell reads a dot-word at the start of a line as a help
          keyword and silently voids the whole block.)
       2. What CI would do, BEFORE a tag exists so that a failure costs
-         nothing: the viewer's npm ci and npm test, and tools\UpdatesCheck -
+         nothing: the viewer's npm ci and npm test, its build and the canary
+         checks (the built viewer in a headless Edge on a test IFC: the That
+         Open behaviours it leans on, viewer\UPGRADING.md), and tools\UpdatesCheck -
          the updater's version comparison and choice of asset, because a
          release with a broken updater strands every installation on it.
       3. The version is bumped in version.txt and stamped into
@@ -581,7 +583,7 @@ Write-Host ""
 
 if ($DryRun) {
     Write-Host "-DryRun: nothing changed. It would have:" -ForegroundColor DarkGray
-    Write-Host "   run the viewer's npm ci and npm test, and tools\UpdatesCheck"
+    Write-Host "   run the viewer's npm ci, npm test, npm run build and npm run canary, and tools\UpdatesCheck"
     if (-not $OnlyPublish -and -not $Rehearse) {
         Write-Host "   written $next to version.txt, stamped app\Package.appxmanifest, committed, tagged $tag, pushed main and the tag"
     }
@@ -639,13 +641,18 @@ if ($DryRun) {
 
 # Everything that can fail cheaply fails here, before a tag exists. A tag with no
 # release behind it is what a failed build after the push leaves.
-Invoke-Step "Checking the viewer (npm ci, npm test)" {
-    # Plain JavaScript: there is no typecheck to run, only the tests under
-    # viewer\test\ (node --test).
+Invoke-Step "Checking the viewer (npm ci, npm test, npm run canary)" {
+    # Plain JavaScript: there is no typecheck to run. The tests under
+    # viewer\test\ (node --test) check the viewer's own arithmetic; the canary
+    # checks (viewer\test\canary\run.mjs) check the built viewer in the
+    # installed Edge, on a test IFC, for every That Open behaviour it leans on.
+    # This build is thrown away: build_msix.ps1 builds the viewer again.
     Push-Location $viewerDir
     try {
         & npm ci --no-audit --no-fund
         if ($LASTEXITCODE -eq 0) { & npm test }
+        if ($LASTEXITCODE -eq 0) { & npm run build }
+        if ($LASTEXITCODE -eq 0) { & npm run canary }
     }
     finally { Pop-Location }
 }

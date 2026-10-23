@@ -14,8 +14,7 @@
  * up front.
  */
 
-import { IFC2X3, IFC4, IFC4X3 } from "web-ifc";
-import { ITEM_QUERY, describe } from "./props.js";
+import { IFC2X3, IFC4, IFC4X3 } from "./engine/schema.js";
 import { MISSING, flatten, keeps, properties, values } from "./filter.js";
 
 /**
@@ -267,8 +266,8 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
           `Läser egenskaper … ${number(done)} av ${number(total)}`,
           `Reading properties … ${number(done)} of ${number(total)}`);
         const batch = ids.slice(at, at + BATCH);
-        const data = await entry.model.getItemsData(batch, ITEM_QUERY);
-        batch.forEach((id, i) => of.set(id, flatten(describe(data[i] ?? {}, id))));
+        const items = await entry.model.items(batch);
+        batch.forEach((id, i) => of.set(id, flatten(items[i])));
         done += batch.length;
       }
     }

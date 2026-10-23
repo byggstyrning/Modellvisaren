@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MeshLambertMaterial, MeshBasicMaterial, DoubleSide, FrontSide, ShaderLib } from "three";
-import { capMaterial, cappable, withCap } from "../src/caps.js";
+import { capMaterial, cappable, withCap } from "../src/engine/caps.js";
 
 test("the cap goes into three's own Lambert shader, ahead of the output", () => {
   const shader = withCap(ShaderLib.lambert.fragmentShader);

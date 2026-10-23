@@ -1,0 +1,280 @@
+/**
+ * The canary checks: the BUILT viewer, in a real browser, on a real IFC.
+ *
+ * The unit tests (test/*.test.mjs) check our own arithmetic. These check the
+ * places where the viewer leans on That Open, three.js and web-ifc behaving a
+ * particular way - the workarounds written down in UPGRADING.md. Each check is
+ * named after the one it guards, so after an upgrade a failure says which
+ * assumption broke rather than "the viewer is broken".
+ *
+ *   npm run build && npm run canary            (or: npm run canary -- --headed)
+ *
+ * Runs the installed Microsoft Edge through playwright-core (no browser is
+ * downloaded) against the bench (harness.mjs) serving test/fixtures/canary.ifc,
+ * a hand-written IFC4 of two walls, a slab, a room, a wall type, property and
+ * quantity sets and an IfcAnnotation. Exits 1 when a check fails.
+ */
+
+import { chromium } from "playwright-core";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { startBench } from "../../harness.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const FIXTURE = join(here, "..", "fixtures", "canary.ifc");
+const NAME = "canary.ifc";
+const headed = process.argv.includes("--headed");
+
+// The fixture in the viewer's frame (metres, Y up, IFC Y -> -Z): wall A runs
+// along X at z 0..-0.2, 3 m high; the slab's top is y 0; the room is 2.8 m
+// high; the annotation lies at (5, 3.5, -3).
+const WALL_A_FRONT = { eye: [5, 1.5, 10], target: [5, 1.5, 0] };
+const ROOM_FROM_ABOVE = { eye: [8, 20, -4.99], target: [8, 0, -5] };
+const WALL_A_FROM_ABOVE = { eye: [5, 20, -0.09], target: [5, 0, -0.1] };
+
+const results = [];
+
+async function check(name, guards, body) {
+  const started = Date.now();
+  try {
+    const detail = await body();
+    results.push({ name, ok: true, detail: detail ?? "", ms: Date.now() - started });
+  } catch (error) {
+    results.push({ name, ok: false, detail: String(error?.message ?? error), guards, ms: Date.now() - started });
+  }
+}
+
+function expect(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+const bench = await startBench({ models: [FIXTURE], port: 0 });
+const origin = new URL(bench.url(null)).origin;
+const browser = await chromium.launch({
+  channel: "msedge",
+  headless: !headed,
+  // WebGL without a GPU: headless Edge falls back to SwiftShader only when allowed.
+  args: ["--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+});
+
+/** A fresh page on the bench, with what it says and fetches recorded. */
+async function newPage({ url = bench.url(NAME), before } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const record = { errors: [], offsite: [] };
+  page.on("pageerror", (error) => record.errors.push(String(error)));
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      record.errors.push(message.text());
+    }
+  });
+  await page.route("**/*", (route) => {
+    const asked = new URL(route.request().url());
+    if (asked.origin !== origin && asked.protocol !== "blob:" && asked.protocol !== "data:") {
+      record.offsite.push(asked.href);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  if (before) {
+    await page.addInitScript(before);
+  }
+  await page.goto(url);
+  return { page, record };
+}
+
+/** Waits for `stage` (or a failure), at most `ms`. */
+async function until(page, stage, ms = 60000) {
+  await page.waitForFunction((s) => window.bench?.stage === s
+    || window.bench?.sent.some((m) => m.type === "failed"), stage, { timeout: ms });
+  const failed = await page.evaluate(() => window.bench.sent.filter((m) => m.type === "failed"));
+  expect(failed.length === 0, `the page failed: ${failed.map((m) => m.message).join("; ")}`);
+}
+
+/** Lets the render loop and the camera settle. */
+const settle = (page, ms = 300) => page.evaluate((wait) => new Promise((done) => {
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, wait)));
+}), ms);
+
+/** Looks from `eye` at `target` and clicks the middle of the view; the `select` it causes. */
+async function clickCentre(page, { eye, target }) {
+  await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [eye, target]);
+  await settle(page);
+  const before = await page.evaluate(() => window.bench.sent.length);
+  const box = await page.locator("#stage canvas").boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), before, { timeout: 10000 });
+  return page.evaluate((n) => ({
+    item: window.bench.sent.slice(n).filter((m) => m.type === "select").pop().item,
+    hit: window.bench.lastHit,
+  }), before);
+}
+
+try {
+  // ----------------------------------------------------------- first open
+  const { page, record } = await newPage();
+
+  await check("converts-in-worker", "IfcImporter in our own worker with IfcLoader's web-ifc settings (BESLUT 14)", async () => {
+    await until(page, "opened");
+    const state = await page.evaluate(() => ({
+      from: window.bench.from,
+      classes: [...window.bench.models()[0].classes.keys()].sort(),
+    }));
+    expect(state.from === "ifc", `opened from ${state.from}, not converted`);
+    for (const k of ["IFCSLAB", "IFCSPACE", "IFCWALL"]) {
+      expect(state.classes.includes(k), `no ${k} among the drawn classes (${state.classes.join(", ")})`);
+    }
+    return state.classes.join(", ");
+  });
+
+  await check("load-keeps-bytes", "fragments.core.load transfers its buffer, so it is given a copy (BESLUT 14)", async () => {
+    await page.waitForFunction(() => window.bench.sent.some((m) => m.type === "cached"), null, { timeout: 30000 });
+    const bytes = await page.evaluate(() => window.bench.sent.find((m) => m.type === "cached").bytes);
+    expect(bytes > 1000, `the cache got ${bytes} bytes`);
+    return `${bytes} bytes cached`;
+  });
+
+  await check("annotations-from-dispose", "web-ifc's Dispose wrapped to read IfcAnnotation from the importer's model (BESLUT 16)", async () => {
+    const found = await page.evaluate(() => window.bench.annotations?.annotations ?? []);
+    expect(found.length === 1, `${found.length} annotations read, expected 1`);
+    expect(found[0].texts?.[0]?.text === "CANARY", `the text reads "${found[0].texts?.[0]?.text}"`);
+    expect(found[0].lines?.length === 6, `${found[0].lines?.length / 6} line segments, expected 1`);
+    return "1 annotation, text and line";
+  });
+
+  await check("camera-fits", "fitToSphere with the boundary and distance limits (Camera limits, thatopen.md)", async () => {
+    await settle(page, 600);
+    const seen = await page.evaluate(() => {
+      const { min, max } = window.bench.box();
+      const centre = [0, 1, 2].map((i) => (min.getComponent(i) + max.getComponent(i)) / 2);
+      return { position: window.bench.camera().position, ndc: window.bench.onScreen(centre) };
+    });
+    expect(seen.position.every(Number.isFinite), `camera at ${seen.position}`);
+    expect(Math.abs(seen.ndc[0]) < 1 && Math.abs(seen.ndc[1]) < 1, `the model's centre is off screen (${seen.ndc})`);
+    return `camera at ${seen.position.map((v) => v.toFixed(1)).join(", ")}`;
+  });
+
+  await check("zoom-out-bounded", "infinityDolly pushes the orbit point outward unless setBoundary fences it (thatopen.md)", async () => {
+    const box = await page.locator("#stage canvas").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 40; i++) {
+      await page.mouse.wheel(0, 600);
+    }
+    await settle(page, 800);
+    const camera = await page.evaluate(() => window.bench.camera());
+    expect(camera.position.every(Number.isFinite), `camera at ${camera.position}`);
+    expect(camera.distance <= camera.maxDistance * 1.01, `distance ${camera.distance} beyond ${camera.maxDistance}`);
+    await page.evaluate(() => window.bench.receive({ type: "fit" }));
+    return `stopped at ${camera.distance.toFixed(0)} m (limit ${camera.maxDistance.toFixed(0)} m)`;
+  });
+
+  await check("spaces-hidden-by-class", "categories matched case-insensitively; setVisible hides from picking too (BESLUT 11)", async () => {
+    const hidden = await clickCentre(page, ROOM_FROM_ABOVE);
+    expect(hidden.item?.category?.toUpperCase() === "IFCSLAB",
+      `with spaces off the click picked ${hidden.item?.category ?? "nothing"}, expected the slab under the room`);
+    await page.evaluate(() => window.bench.receive({ type: "settings", spaces: true }));
+    await settle(page);
+    const shown = await clickCentre(page, ROOM_FROM_ABOVE);
+    expect(shown.item?.category?.toUpperCase() === "IFCSPACE", `with spaces on the click picked ${shown.item?.category ?? "nothing"}`);
+    await page.evaluate(() => window.bench.receive({ type: "settings", spaces: false }));
+    return "slab with spaces off, room with spaces on";
+  });
+
+  await check("properties-walk", "IsDefinedBy holds both the property sets and the type (thatopen.md)", async () => {
+    const { item } = await clickCentre(page, WALL_A_FRONT);
+    expect(item?.name === "Wall A", `picked ${item?.name ?? "nothing"}, expected Wall A`);
+    expect(item.guid === "1Canary0000000000000WA", `GUID ${item.guid}`);
+    const sets = new Map(item.groups.map((g) => [g.name, g]));
+    const value = (set, prop) => sets.get(set)?.properties.find((p) => p.name === prop)?.value;
+    expect(String(value("Pset_WallCommon", "FireRating")) === "EI60", "Pset_WallCommon.FireRating is not EI60");
+    expect(Number(value("Qto_WallBaseQuantities", "Length")) === 10000, `Qto Length is ${value("Qto_WallBaseQuantities", "Length")}`);
+    expect(String(value("Canary_Type", "Manufacturer")) === "Canary AB", "the type's set Canary_Type is missing");
+    return [...sets.keys()].join(", ");
+  });
+
+  await check("section-clips-picking", "getClippingPlanesEvent hands the cut to the fragments worker's raycast (BESLUT 9)", async () => {
+    await page.evaluate(() => window.bench.section.choose("plan"));
+    await settle(page);
+    // The height of the plane: the point on it nearest the origin.
+    const cutAt = await page.evaluate(() => {
+      const { normal, constant } = window.bench.section.plane;
+      return -constant * normal.y;
+    });
+    const { hit } = await clickCentre(page, WALL_A_FROM_ABOVE);
+    expect(hit?.point, "the click hit nothing");
+    expect(hit.point[1] < cutAt, `the click hit y ${hit.point[1].toFixed(2)}, above the cut at ${cutAt.toFixed(2)}: the worker raycasts uncut`);
+    return `cut at y ${cutAt.toFixed(2)}, hit at y ${hit.point[1].toFixed(2)}`;
+  });
+
+  await check("section-caps", "the cap chunk goes in at three's #include <opaque_fragment> (BESLUT 9)", async () => {
+    await settle(page, 500);
+    const capped = await page.evaluate(() => window.bench.capped());
+    expect(capped > 0, "no fragments material was given a cap");
+    const shaderErrors = record.errors.filter((e) => /shader|WebGLProgram|opaque_fragment|section caps/i.test(e));
+    expect(shaderErrors.length === 0, shaderErrors.join("; "));
+    await page.evaluate(() => window.bench.section.off());
+    return `${capped} materials capped, shaders compiled`;
+  });
+
+  await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
+    expect(record.offsite.length === 0, `asked outside the app: ${record.offsite.join(", ")}`);
+    return "nothing fetched from outside";
+  });
+
+  await check("no-page-errors", "everything above ran without an error on the page", async () => {
+    expect(record.errors.length === 0, record.errors.slice(0, 5).join("; "));
+  });
+  await page.close();
+
+  // ------------------------------------------------------- second open: the cache
+  const again = await newPage();
+  await check("cache-roundtrip", "a cached .frag (with the annotations after it) loads instead of the IFC (BESLUT 13)", async () => {
+    await until(again.page, "opened");
+    const state = await again.page.evaluate(() => ({
+      from: window.bench.from,
+      classes: [...window.bench.models()[0].classes.keys()].sort(),
+      annotations: window.bench.annotations?.annotations?.length ?? 0,
+    }));
+    expect(state.from === "cache", `opened from ${state.from}`);
+    expect(state.classes.includes("IFCWALL"), "the cached model has no walls");
+    expect(state.annotations === 1, `${state.annotations} annotations from the cache`);
+    expect(again.record.errors.length === 0, again.record.errors.join("; "));
+    return "from cache, with its annotation";
+  });
+  await again.page.close();
+
+  // ------------------------------------------------- an open into a hidden view
+  // The view has no size while the model opens (a minimised window, a pane
+  // not yet laid out) and gets one afterwards.
+  const hidden = await newPage({
+    url: `${bench.url(NAME)}&nocache=1`,
+    before: () => {
+      const style = document.createElement("style");
+      style.id = "canary-zero";
+      style.textContent = "#stage { inset: auto !important; width: 0 !important; height: 0 !important; }";
+      document.addEventListener("DOMContentLoaded", () => document.head.append(style));
+    },
+  });
+  await check("fit-in-zero-size-view", "a fit while the view is 0 x 0 must not leave the camera at NaN", async () => {
+    await until(hidden.page, "opened");
+    await hidden.page.evaluate(() => document.getElementById("canary-zero")?.remove());
+    await settle(hidden.page, 800);
+    const camera = await hidden.page.evaluate(() => window.bench.camera());
+    expect(camera.position.every(Number.isFinite), `camera at ${camera.position} after the view got its size`);
+    expect(hidden.record.errors.length === 0, hidden.record.errors.join("; "));
+    return `camera at ${camera.position.map((v) => v.toFixed(1)).join(", ")}`;
+  });
+  await hidden.page.close();
+} finally {
+  await browser.close();
+  await bench.close();
+}
+
+const width = Math.max(...results.map((r) => r.name.length));
+for (const r of results) {
+  console.log(`${r.ok ? "ok  " : "FAIL"}  ${r.name.padEnd(width)}  ${r.detail}${r.ok ? "" : `\n      guards: ${r.guards}`}`);
+}
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed} of ${results.length} canary checks passed`);
+process.exit(failed > 0 ? 1 : 0);

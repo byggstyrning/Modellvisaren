@@ -118,7 +118,12 @@ dotnet build app\Modellvisaren.csproj -c Debug -p:Platform=x64
 ```
 
 `npm ci` (not `npm install`) so the versions are the ones in `viewer/package-lock.json`. `npm test` in
-`viewer\` runs the viewer's tests.
+`viewer\` runs the viewer's tests; `npm run canary`, after a build, runs the built viewer in the installed Edge
+on a test IFC and checks every That Open behaviour it leans on, each by name (the release runs both).
+
+Everything the viewer asks of That Open is in `viewer\src\engine\`. Upgrading That Open is
+`npm run upgrade-thatopen` in `viewer\`: it picks the versions, installs them, tests, builds and runs the
+canary checks. [`viewer/UPGRADING.md`](viewer/UPGRADING.md) has how it chooses and what each check guards.
 
 The app only runs packaged: the loose exe has no package identity. On a machine with developer mode
 (Settings → System → For developers), register the Debug layout and start it from the Start menu:
@@ -135,7 +140,7 @@ The built viewer can be run without the app, served the same way the app serves 
 node viewer\harness.mjs path\to\model.ifc
 ```
 
-It prints a URL (`http://localhost:5180/index.html?model=/model/<file>`); open it in a browser and the page
+It prints a URL (`http://127.0.0.1:5180/index.html?model=/model/<file>`); open it in a browser and the page
 loads that model as if the app had told it to. What the page would send to the app is logged to the console
 and kept in `window.bench.sent`; `window.bench.receive` plays the app's side. Build the viewer first — the bench
 serves `app\Assets\viewer\`. It never ships.

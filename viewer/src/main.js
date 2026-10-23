@@ -39,16 +39,12 @@
  */
 
 import * as THREE from "three";
-import * as OBC from "@thatopen/components";
-import { RenderedFaces } from "@thatopen/fragments";
-import CameraControls from "camera-controls";
-import { ITEM_QUERY, describe } from "./props.js";
+import { createEngine } from "./engine/index.js";
 import { AXES, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createGizmo } from "./gizmo.js";
-import { capMaterial } from "./caps.js";
 import { fetchSlices } from "./slices.js";
 import { PROTOCOL } from "./protocol.js";
-import { classKey, drawnClasses } from "./filter.js";
+import { classKey } from "./filter.js";
 import { createFilterPanel } from "./filter-panel.js";
 import { packCache, unpackCache } from "./annotations.js";
 import { drawAnnotations } from "./annotation-view.js";
@@ -112,55 +108,15 @@ function tooBig(error, size) {
 
 // ----------------------------------------------------------------- the world
 
+/**
+ * The scene, the camera and fragments: everything That Open does for the page
+ * is behind src/engine/, so an upgrade of it touches that folder only.
+ */
 const container = document.getElementById("stage");
-const components = new OBC.Components();
-const world = components.get(OBC.Worlds).create();
-world.scene = new OBC.SimpleScene(components);
-world.renderer = new OBC.SimpleRenderer(components, container);
-world.camera = new OBC.SimpleCamera(components);
-world.scene.setup();
-// No background of its own: the renderer is transparent and the app's theme
-// shows through, so the view follows light and dark without a colour here.
-world.scene.three.background = null;
-components.init();
-
-// Left orbits, right pans, wheel zooms (camera-controls' defaults), and the
-// MIDDLE button pans too, the way Revit, Navisworks and Solibri do. The
-// default for the middle button is a dolly, which nobody reaches for.
-world.camera.controls.mouseButtons.middle = CameraControls.ACTION.TRUCK;
-// Without this the page scrolls itself on a middle press in some hosts, and
-// a middle click on a link-less page still gets the autoscroll cursor.
-container.addEventListener("mousedown", (event) => {
-  if (event.button === 1) {
-    event.preventDefault();
-  }
+const engine = createEngine(container, {
+  fragmentsWorker: new URL("./fragments-worker.mjs", document.baseURI).href,
 });
-
-const grids = components.get(OBC.Grids);
-const grid = grids.create(world);
-
-const fragments = components.get(OBC.FragmentsManager);
-// NOT FragmentsManager.getWorker(): that fetches the worker from unpkg.com, and
-// the app is offline by design. build.mjs copies it in beside the bundle.
-fragments.init(new URL("./fragments-worker.mjs", document.baseURI).href);
-// Fragments streams geometry as the camera moves; without these the model
-// loads and never appears.
-world.camera.controls.addEventListener("rest", () => fragments.core.update(true));
-world.onCameraChanged.add(() => fragments.core.update(true));
-// A cut fills the solids it goes through (src/caps.js). Every material
-// fragments makes passes through this list, highlights included, so hooking
-// it before the first model loads catches them all.
-fragments.core.models.materials.list.onItemSet.add(({ value }) => capMaterial(value, THREE.DoubleSide));
-
-// IfcLoader is not what converts any more (src/convert-worker.js does, off the
-// main thread), but its settings are the reference: the worker is handed its
-// web-ifc settings so a model converts exactly as IfcLoader would convert it.
-const loader = components.get(OBC.IfcLoader);
-const ready = loader.setup({
-  // The WASM sits next to the bundle. autoSetWasm points at a CDN.
-  autoSetWasm: false,
-  wasm: { path: "./", absolute: false },
-});
+const ready = engine.ready;
 
 // ----------------------------------------------------------------- the model
 
@@ -193,22 +149,22 @@ function boxOfAll() {
 }
 
 // For the bench and for a debugger: the page's own state, read-only by convention.
-bench.world = world;
-bench.fragments = fragments;
+bench.engine = engine;
 bench.model = () => models.values().next().value?.model ?? null;
 bench.models = () => [...models.values()];
 bench.box = boxOfAll;
+/** For the canary checks: the camera put somewhere, where it is, and where a point lands on screen. */
+bench.lookAt = engine.lookAt;
+bench.camera = engine.cameraState;
+bench.capped = engine.capped;
+bench.onScreen = (point) => new THREE.Vector3(...point).project(engine.camera).toArray();
 bench.select = (localId, index = 0) => {
   const entry = [...models.values()][index];
   return select(entry && localId !== null ? { model: entry.model, localId } : null);
 };
 
-const HIGHLIGHT = {
-  color: new THREE.Color("#2f80ff"),
-  renderedFaces: RenderedFaces.TWO,
-  opacity: 1,
-  transparent: false,
-};
+/** The colour of the picked item. */
+const HIGHLIGHT = new THREE.Color("#2f80ff");
 
 /** Takes every model off the screen and out of the fragments worker. */
 async function close() {
@@ -219,8 +175,7 @@ async function close() {
   models.clear();
   for (const { model, annotations } of gone) {
     annotations?.dispose();
-    world.scene.three.remove(model.object);
-    await fragments.core.disposeModel(model.modelId);
+    await engine.dispose(model);
   }
 }
 
@@ -266,7 +221,7 @@ async function open({ id, url, name, size, slice, cacheKey, frag }, mine) {
   }
   if (mine !== generation) {
     if (loaded) {
-      await fragments.core.disposeModel(loaded.modelId);
+      await engine.dispose(loaded);
     }
     return;
   }
@@ -305,9 +260,7 @@ async function loadCached(frag, slice, modelId, progress) {
     at += part.byteLength;
   }
   const entry = unpackCache(bytes);
-  fragments.core.settings.autoCoordinate = true;
-  // A copy: the loader transfers its buffer, which would take the annotations' with it.
-  const loaded = await fragments.core.load(entry.frag.slice(), { modelId });
+  const loaded = await engine.load(entry.frag, modelId);
   progress(1);
   return { loaded, annotations: entry.annotations };
 }
@@ -354,14 +307,10 @@ async function convert(url, modelId, size, slice, mine, progress) {
   if (mine !== generation) {
     return null;
   }
-  fragments.core.settings.autoCoordinate = true;
-  // A COPY goes to the loader: fragments.core.load transfers its buffer to the
-  // fragments worker, which leaves the page's array empty - and the original
-  // is wanted for the cache. Without the copy the cache stored 0 bytes and
-  // every open converted again (seen in the app, 1.37 GB model).
-  const loaded = await fragments.core.load(bytes.slice(), { modelId });
+  // engine.load copies the bytes: they are wanted for the cache afterwards.
+  const loaded = await engine.load(bytes, modelId);
   if (mine !== generation) {
-    await fragments.core.disposeModel(loaded.modelId);
+    await engine.dispose(loaded);
     return null;
   }
   return { loaded, bytes, annotations };
@@ -407,7 +356,7 @@ function convertInWorker(slices, slice, onProgress) {
       slices,
       slice,
       wasmPath: new URL("./", document.baseURI).href,
-      webIfc: { ...loader.settings.webIfc },
+      webIfc: engine.webIfcSettings(),
     }, slices.map((part) => part.buffer));
   });
 }
@@ -419,14 +368,11 @@ function convertInWorker(slices, slice, onProgress) {
 async function show(model, id, name, from, mine, annotations) {
   models.set(model.modelId, { model, name });
   bench.stage = "converted";
-  // Fragments MOVES a second model into the first one's coordinates; its box
-  // is read through matrixWorld, which no render has updated yet.
-  model.object.updateMatrixWorld(true);
   const entry = models.get(model.modelId);
   entry.classes = await classesOf(model);
   if (annotations?.annotations?.length > 0) {
     entry.annotations = drawAnnotations(annotations, model);
-    world.scene.three.add(entry.annotations.group);
+    engine.scene.add(entry.annotations.group);
     // A row in the filter even when fragments drew none of them.
     const known = entry.classes.get(ANNOTATIONS);
     entry.classes.set(ANNOTATIONS, {
@@ -436,15 +382,10 @@ async function show(model, id, name, from, mine, annotations) {
     });
   }
   bench.annotations = annotations ?? null;
-  model.useCamera(world.camera.three);
-  // The cut has to reach the worker too: it culls and RAYCASTS with the planes
-  // it is given here, and without them a click lands on what is cut away.
-  model.getClippingPlanesEvent = () => world.renderer.clippingPlanes.slice();
-  world.scene.three.add(model.object);
   filter.refresh();
   await applyVisibility(model);
   bench.stage = "updating";
-  await fragments.core.update(true);
+  await engine.update();
   bench.stage = "fitting";
   await fit(false);
   if (mine !== generation) {
@@ -460,33 +401,11 @@ async function show(model, id, name, from, mine, annotations) {
 
 /**
  * Frames every model, on the models' own boxes: they are known before every
- * tile has streamed in.
- *
- * The camera move is NOT awaited. camera-controls settles its promise on an
- * animation frame, and a page that is not on screen (a minimised window, a
- * hidden pane) gets none: awaited, the open hung at this line and never said
- * `opened` (seen on the bench, 2026-10-01).
+ * tile has streamed in. The zoom limits, and waiting for a view that has no
+ * size yet, are the engine's (engine.fit).
  */
 async function fit(smooth = true) {
-  const box = boxOfAll();
-  if (box.isEmpty()) {
-    return;
-  }
-  const sphere = box.getBoundingSphere(new THREE.Sphere());
-  // Zooming out stops at ten model sizes. Without a limit the wheel kept
-  // going - 40 notches put the camera 10^14 m away and the model was lost
-  // (seen on the bench, 2026-10-01). A distance limit ALONE does nothing:
-  // components turns on camera-controls' infinityDolly, which at the limit
-  // pushes the orbit point outward instead of stopping. So the orbit point is
-  // fenced in too, to the model's box with room to spare; zooming IN through
-  // the model still works. F brings it back either way.
-  const reach = Math.max(sphere.radius * 20, 50);
-  world.camera.controls.maxDistance = reach;
-  world.camera.controls.setBoundary(box.clone().expandByScalar(sphere.radius * 2));
-  // The grid stands under the model, not at the origin it may be far from.
-  grid.three.position.set(sphere.center.x, box.min.y, sphere.center.z);
-  world.camera.controls.fitToSphere(sphere, smooth).catch(report);
-  await fragments.core.update(true);
+  engine.fit(boxOfAll(), smooth);
 }
 
 // ------------------------------------------------------- spaces and filter
@@ -503,7 +422,7 @@ const ANNOTATIONS = classKey("IfcAnnotation");
 /** A model's drawn IFC classes, for the filter. A model that will not answer has none. */
 async function classesOf(model) {
   try {
-    return drawnClasses(await model.getItemsOfCategories([/.*/]), await model.getItemsIdsWithGeometry());
+    return await model.classes();
   } catch (error) {
     console.warn("classes", error);
     return new Map();
@@ -536,14 +455,11 @@ async function applyVisibility(only) {
         entry.annotations.group.visible = filter.shows(ANNOTATIONS);
       }
       const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
-      await model.resetVisible();
-      if (hidden.size > 0) {
-        await model.setVisible([...hidden], false);
-      }
+      await model.setHidden(hidden);
       if (picked?.model === model && hidden.has(picked.localId)) {
         await select(null);
       }
-      await fragments.core.update(true);
+      await engine.update();
     } catch (error) {
       console.warn("visibility", error);
     }
@@ -581,7 +497,7 @@ const section = (() => {
   /** True between pressing "face" and clicking a face in the model. */
   let armed = false;
   let span = { min: 0, max: 1 };
-  const gizmo = createGizmo(world.scene.three);
+  const gizmo = createGizmo(engine.scene);
   /** The cut's current offset along `direction`, in scene metres. */
   let offset = 0;
   /** While the arrow is being dragged: where the press started. */
@@ -631,8 +547,8 @@ const section = (() => {
     cut.constant = constant;
     slider.value = String(Math.round(((offset - span.min) / (span.max - span.min)) * 1000));
     gizmo.place(direction, offset, boxOfAll());
-    gizmo.fitToView(world.camera.three, canvas.clientHeight);
-    fragments.core.update(true);
+    gizmo.fitToView(engine.camera, canvas.clientHeight);
+    engine.update();
   }
 
   /** Puts a cut along `along` at `offset` (the middle of the model when omitted). */
@@ -641,7 +557,7 @@ const section = (() => {
     direction = along;
     mode = name;
     flipped = false;
-    world.renderer.setPlane(true, cut);
+    engine.setCut(cut, true);
     tool.classList.add("active");
     mark(name);
     // Exactly where asked (a face cut starts IN the face), not rounded to
@@ -690,7 +606,7 @@ const section = (() => {
     if (!hit || !hit.point) {
       return true;
     }
-    const view = hit.point.clone().sub(world.camera.three.position).normalize();
+    const view = hit.point.clone().sub(engine.camera.position).normalize();
     // A hit with no normal still gets a cut: square to the line of sight.
     const normal = hit.normal ? hit.normal.toArray() : view.clone().negate().toArray();
     const face = fromFace(normal, hit.point.toArray(), view.toArray());
@@ -702,10 +618,10 @@ const section = (() => {
     mode = null;
     direction = null;
     gizmo.hide();
-    world.renderer.setPlane(false, cut);
+    engine.setCut(cut, false);
     tool.classList.remove("active");
     mark(armed ? "face" : null);
-    fragments.core.update(true);
+    engine.update();
   }
 
   for (const button of buttons) {
@@ -723,9 +639,9 @@ const section = (() => {
   // ---- dragging the arrow. Window, capture phase, registered BEFORE the
   // picking listeners below: a press on the arrow stops right here, so
   // camera-controls never starts an orbit and no click selects anything.
-  const canvas = world.renderer.three.domElement;
+  const { canvas } = engine;
   // The arrow keeps its size on screen as the camera moves (gizmo.fitToView).
-  world.camera.controls.addEventListener("update", () => gizmo.fitToView(world.camera.three, canvas.clientHeight));
+  engine.onCameraMove(() => gizmo.fitToView(engine.camera, canvas.clientHeight));
   const ndcOf = (event) => {
     const box = canvas.getBoundingClientRect();
     return new THREE.Vector2(
@@ -735,19 +651,19 @@ const section = (() => {
   };
   const rayOf = (event) => {
     const caster = new THREE.Raycaster();
-    caster.setFromCamera(ndcOf(event), world.camera.three);
+    caster.setFromCamera(ndcOf(event), engine.camera);
     return caster.ray;
   };
 
   window.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || !direction || !container.contains(event.target)
-        || !gizmo.onArrow(ndcOf(event), world.camera.three)) {
+        || !gizmo.onArrow(ndcOf(event), engine.camera)) {
       return;
     }
     event.stopImmediatePropagation();
     event.preventDefault();
     dragging = { y: event.clientY, from: offset };
-    world.camera.controls.enabled = false;
+    engine.setCameraEnabled(false);
     gizmo.hot(true);
     container.classList.add("dragging-cut");
   }, { capture: true });
@@ -766,7 +682,7 @@ const section = (() => {
       return;
     }
     if (direction && container.contains(event.target) && event.buttons === 0) {
-      const over = gizmo.onArrow(ndcOf(event), world.camera.three);
+      const over = gizmo.onArrow(ndcOf(event), engine.camera);
       gizmo.hot(over);
       container.classList.toggle("over-cut", over);
     }
@@ -778,7 +694,7 @@ const section = (() => {
     }
     event.stopImmediatePropagation();
     dragging = null;
-    world.camera.controls.enabled = true;
+    engine.setCameraEnabled(true);
     gizmo.hot(false);
     container.classList.remove("dragging-cut");
   };
@@ -832,25 +748,24 @@ async function select(target) {
     await previous.resetHighlight();
   }
   for (const entry of models.values()) {
-    entry.annotations?.mark(target?.annotation ?? null, HIGHLIGHT.color);
+    entry.annotations?.mark(target?.annotation ?? null, HIGHLIGHT);
   }
   if (target?.annotation) {
     await selectAnnotation(target);
     return;
   }
   if (target === null) {
-    await fragments.core.update(true);
+    await engine.update();
     post({ type: "select", item: null });
     return;
   }
   await target.model.resetHighlight();
   await target.model.highlight([target.localId], HIGHLIGHT);
-  await fragments.core.update(true);
-  const [data] = await target.model.getItemsData([target.localId], ITEM_QUERY);
+  await engine.update();
+  const [item] = await target.model.items([target.localId]);
   if (picked !== target) {
     return;
   }
-  const item = describe(data ?? {}, target.localId);
   item.file = models.get(target.model.modelId)?.name ?? "";
   post({ type: "select", item });
 }
@@ -862,19 +777,19 @@ async function select(target) {
  */
 async function selectAnnotation(target) {
   await target.model.resetHighlight();
-  await fragments.core.update(true);
+  await engine.update();
   const { annotation } = target;
-  let data = null;
+  let known = null;
   try {
-    [data] = await target.model.getItemsData([annotation.id], ITEM_QUERY);
+    [known] = await target.model.items([annotation.id]);
   } catch (error) {
     console.warn("annotation data", error);
   }
   if (picked !== target) {
     return;
   }
-  const item = data?._category
-    ? describe(data, annotation.id)
+  const item = known?.category
+    ? known
     : {
       localId: annotation.id, category: "IFCANNOTATION", guid: "", name: annotation.name, type: null,
       attributes: [{ name: "Name", value: annotation.name }], groups: [],
@@ -896,18 +811,12 @@ async function pick(event) {
   if (models.size === 0) {
     return;
   }
-  const at = {
-    camera: world.camera.three,
-    // Client pixels: fragments maps them onto the canvas itself.
-    mouse: new THREE.Vector2(event.clientX, event.clientY),
-    dom: world.renderer.three.domElement,
-  };
-  const eye = world.camera.three.position;
+  const eye = engine.camera.position;
   let hit = null;
   let model = null;
   for (const entry of [...models.values()]) {
-    const found = await entry.model.raycast(at);
-    if (found?.point && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
+    const found = await entry.model.raycast(event.clientX, event.clientY);
+    if (found && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
       hit = found;
       model = entry.model;
     }
@@ -919,10 +828,10 @@ async function pick(event) {
   // The annotations are the page's own drawing: asked with three's raycaster,
   // and nearer than the model's hit they win.
   const ray = new THREE.Raycaster();
-  const rect = at.dom.getBoundingClientRect();
+  const rect = engine.canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
-    -((event.clientY - rect.top) / rect.height) * 2 + 1), at.camera);
-  ray.clippingPlanes = world.renderer.clippingPlanes;
+    -((event.clientY - rect.top) / rect.height) * 2 + 1), engine.camera);
+  ray.clippingPlanes = engine.clippingPlanes();
   let label = null;
   for (const entry of models.values()) {
     const found = entry.annotations?.hit(ray);
@@ -950,10 +859,10 @@ async function pick(event) {
 let pressed = null;
 const onStage = (event) => container.contains(event.target);
 // The canvas takes keyboard focus on a press, so Esc reaches the page after a click.
-world.renderer.three.domElement.tabIndex = -1;
+engine.canvas.tabIndex = -1;
 window.addEventListener("pointerdown", (event) => {
   if (onStage(event)) {
-    world.renderer.three.domElement.focus({ preventScroll: true });
+    engine.canvas.focus({ preventScroll: true });
   }
   pressed = event.button === 0 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
 }, { capture: true });
@@ -1018,7 +927,7 @@ function receive(message) {
       stopConversion?.();
       section.hide();
       close()
-        .then(() => fragments.core.update(true))
+        .then(() => engine.update())
         .then(() => { bench.stage = "closed"; })
         .catch(report);
       break;

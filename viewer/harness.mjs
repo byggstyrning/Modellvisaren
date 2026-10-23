@@ -18,16 +18,6 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bundle = resolve(here, "..", "app", "Assets", "viewer");
-const args = process.argv.slice(2);
-const portArg = args.find((arg) => /^\d+$/.test(arg));
-/** The models served, by file name. */
-const served = new Map(args.filter((arg) => arg !== portArg).map((arg) => [basename(resolve(arg)), resolve(arg)]));
-const model = served.values().next().value ?? null;
-const port = Number(portArg ?? 5180);
-
-/** The bench's stand-in for the app's .frag cache: in memory, keyed by file name. */
-const cached = new Map();
-const pending = new Map();
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -38,80 +28,110 @@ const TYPES = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-createServer(async (request, response) => {
-  const address = new URL(request.url, "http://x");
-  const path = decodeURIComponent(address.pathname);
-  try {
-    if (path.startsWith("/cache/") && request.method === "POST") {
-      // A slice of a converted model, as the page hands it to the app.
-      const chunks = [];
-      for await (const chunk of request) {
-        chunks.push(chunk);
-      }
-      const key = path.slice("/cache/".length);
-      const total = Number(address.searchParams.get("total"));
-      const offset = Number(address.searchParams.get("offset"));
-      const target = pending.get(key) ?? Buffer.alloc(total);
-      Buffer.concat(chunks).copy(target, offset);
-      pending.set(key, target);
-      if (offset + Buffer.concat(chunks).length >= total) {
-        cached.set(key, target);
-        pending.delete(key);
-        console.log(`cached ${key}: ${total} bytes`);
-      }
-      response.writeHead(200);
-      response.end();
-      return;
-    }
-    if (path.startsWith("/cache/") && path.endsWith(".frag") && cached.has(path.slice(7, -5))) {
-      const offset = Number(address.searchParams.get("offset"));
-      const length = Number(address.searchParams.get("length"));
-      response.writeHead(200, { "Content-Type": "application/octet-stream" });
-      response.end(cached.get(path.slice(7, -5)).subarray(offset, offset + length));
-      return;
-    }
-    let file;
-    const asked = path.startsWith("/model/") ? served.get(basename(path)) : undefined;
-    if (asked) {
-      // As the app serves it: ?size, or a slice by ?offset=&length=, never whole.
-      if (address.searchParams.has("size")) {
-        const key = basename(asked);
-        response.writeHead(200, { "Content-Type": "application/json" });
-        response.end(JSON.stringify({
-          size: (await stat(asked)).size,
-          cacheKey: key,
-          frag: cached.has(key) ? { url: `/cache/${encodeURIComponent(key)}.frag`, size: cached.get(key).byteLength } : null,
-        }));
+/**
+ * Serves the built viewer and `models` (paths) on `port`. Resolves to
+ * `{ port, url(name), close() }` once it listens.
+ */
+export function startBench({ models = [], port = 5180 } = {}) {
+  /** The models served, by file name. */
+  const served = new Map(models.map((arg) => [basename(resolve(arg)), resolve(arg)]));
+
+  /** The bench's stand-in for the app's .frag cache: in memory, keyed by file name. */
+  const cached = new Map();
+  const pending = new Map();
+
+  const server = createServer(async (request, response) => {
+    const address = new URL(request.url, "http://x");
+    const path = decodeURIComponent(address.pathname);
+    try {
+      if (path.startsWith("/cache/") && request.method === "POST") {
+        // A slice of a converted model, as the page hands it to the app.
+        const chunks = [];
+        for await (const chunk of request) {
+          chunks.push(chunk);
+        }
+        const key = path.slice("/cache/".length);
+        const total = Number(address.searchParams.get("total"));
+        const offset = Number(address.searchParams.get("offset"));
+        const target = pending.get(key) ?? Buffer.alloc(total);
+        Buffer.concat(chunks).copy(target, offset);
+        pending.set(key, target);
+        if (offset + Buffer.concat(chunks).length >= total) {
+          cached.set(key, target);
+          pending.delete(key);
+          console.log(`cached ${key}: ${total} bytes`);
+        }
+        response.writeHead(200);
+        response.end();
         return;
       }
-      const offset = Number(address.searchParams.get("offset"));
-      const length = Number(address.searchParams.get("length"));
-      if (!(length > 0 && length <= 32 * 1024 * 1024 && offset >= 0)) {
-        throw new Error("slices only");
-      }
-      const handle = await openFile(asked, "r");
-      try {
-        const buffer = Buffer.alloc(length);
-        const { bytesRead } = await handle.read(buffer, 0, length, offset);
+      if (path.startsWith("/cache/") && path.endsWith(".frag") && cached.has(path.slice(7, -5))) {
+        const offset = Number(address.searchParams.get("offset"));
+        const length = Number(address.searchParams.get("length"));
         response.writeHead(200, { "Content-Type": "application/octet-stream" });
-        response.end(buffer.subarray(0, bytesRead));
-      } finally {
-        await handle.close();
+        response.end(cached.get(path.slice(7, -5)).subarray(offset, offset + length));
+        return;
       }
-      return;
-    } else {
-      file = normalize(join(bundle, path === "/" ? "index.html" : path));
-      if (!file.startsWith(bundle)) {
-        throw new Error("outside");
+      let file;
+      const asked = path.startsWith("/model/") ? served.get(basename(path)) : undefined;
+      if (asked) {
+        // As the app serves it: ?size, or a slice by ?offset=&length=, never whole.
+        if (address.searchParams.has("size")) {
+          const key = basename(asked);
+          response.writeHead(200, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({
+            size: (await stat(asked)).size,
+            cacheKey: key,
+            frag: cached.has(key) ? { url: `/cache/${encodeURIComponent(key)}.frag`, size: cached.get(key).byteLength } : null,
+          }));
+          return;
+        }
+        const offset = Number(address.searchParams.get("offset"));
+        const length = Number(address.searchParams.get("length"));
+        if (!(length > 0 && length <= 32 * 1024 * 1024 && offset >= 0)) {
+          throw new Error("slices only");
+        }
+        const handle = await openFile(asked, "r");
+        try {
+          const buffer = Buffer.alloc(length);
+          const { bytesRead } = await handle.read(buffer, 0, length, offset);
+          response.writeHead(200, { "Content-Type": "application/octet-stream" });
+          response.end(buffer.subarray(0, bytesRead));
+        } finally {
+          await handle.close();
+        }
+        return;
+      } else {
+        file = normalize(join(bundle, path === "/" ? "index.html" : path));
+        if (!file.startsWith(bundle)) {
+          throw new Error("outside");
+        }
       }
+      const body = await readFile(file);
+      response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+      response.end(body);
+    } catch {
+      response.writeHead(404);
+      response.end();
     }
-    const body = await readFile(file);
-    response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
-    response.end(body);
-  } catch {
-    response.writeHead(404);
-    response.end();
-  }
-}).listen(port, () => {
-  console.log(`http://localhost:${port}/index.html${model ? `?model=/model/${encodeURIComponent(basename(model))}` : ""}`);
-});
+  });
+  return new Promise((done, fail) => {
+    server.once("error", fail);
+    server.listen(port, "127.0.0.1", () => {
+      const { port: actual } = server.address();
+      done({
+        port: actual,
+        url: (name) => `http://127.0.0.1:${actual}/index.html${name ? `?model=/model/${encodeURIComponent(name)}` : ""}`,
+        close: () => new Promise((closed) => server.close(closed)),
+      });
+    });
+  });
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const portArg = args.find((arg) => /^\d+$/.test(arg));
+  const models = args.filter((arg) => arg !== portArg);
+  const bench = await startBench({ models, port: Number(portArg ?? 5180) });
+  console.log(bench.url(models[0] ? basename(resolve(models[0])) : null));
+}

@@ -173,3 +173,23 @@ when nearer.
 **Revisit when** fragments gains a curve or text path of its own, or a model with tens of thousands of texts
 makes the labels slow (they stop at 20 000 per model).
 
+## 17 · That Open is behind one folder, and an upgrade is checked in a real browser
+
+That Open releases often (components 3.5.0, 3.5.1 and 3.6.0 came out on one day, 2026-10-22), and the
+viewer leans on about ten of its behaviours that are not obvious: a buffer that `core.load` empties, a
+`Dispose` wrapped to read annotations, an orbit point that has to be fenced in, a worker that has to be
+told about the cut. They were spread through `main.js`. Now every call to `@thatopen/*`, camera-controls
+and web-ifc is in `viewer/src/engine/` (decided 2026-10-23, with Modellvisaren's viewer to become the one
+every app uses), and each behaviour has a named check in `test/canary/run.mjs`: the built viewer in the
+installed Edge, headless through playwright-core, on a hand-written IFC4 fixture. The release runs them.
+`viewer/UPGRADING.md` maps each check to the code it guards.
+
+`npm run upgrade-thatopen` takes the newest components at least 7 days old, the fragments that goes with
+it, and exactly the three and web-ifc that components is built with (its devDependencies), since its peer
+ranges (`>=0.182.0`) name no version anyone tested. That took three from 0.185.1, the newest when the repo
+began, to That Open's 0.184.0.
+
+The first check written found a bug: a fit while the view had no size (the page opening in a pane not yet
+laid out, or a minimised window) left the camera at NaN, an empty view until F. The fit now waits for a
+size, and runs only after the camera has its new aspect.
+

@@ -1,0 +1,211 @@
+/**
+ * The engine: everything the viewer asks of That Open (`@thatopen/components`,
+ * `@thatopen/fragments`) and camera-controls, behind one small face.
+ *
+ * WHY a face of our own: That Open releases often, and the viewer leans on
+ * several of its behaviours that are not obvious (UPGRADING.md lists them).
+ * With every call in src/engine/, an upgrade touches these files only, and the
+ * canary checks (test/canary/run.mjs) say which behaviour moved. The rest of
+ * the viewer - the section tool, the filter, the annotations, the messages -
+ * talks to `createEngine` and `wrapModel` (./model.js) and imports nothing from
+ * That Open. three.js itself is used freely: it is the scene everything is
+ * drawn in, and its version is the one components asks for.
+ *
+ * The conversion side, which runs in a worker of its own, is ./convert.js.
+ */
+
+import * as THREE from "three";
+import * as OBC from "@thatopen/components";
+import CameraControls from "camera-controls";
+import { capMaterial } from "./caps.js";
+import { wrapModel } from "./model.js";
+
+/**
+ * Sets up the scene, camera, renderer and fragments in `container`.
+ *
+ * `fragmentsWorker` is the URL of fragments' worker, served beside the bundle:
+ * NOT FragmentsManager.getWorker(), which fetches it from unpkg.com, and the
+ * app is offline by design (BESLUT 5). `wasmPath` is where web-ifc's WASM is,
+ * likewise beside the bundle.
+ */
+export function createEngine(container, { fragmentsWorker, wasmPath = "./" }) {
+  const components = new OBC.Components();
+  const world = components.get(OBC.Worlds).create();
+  world.scene = new OBC.SimpleScene(components);
+  world.renderer = new OBC.SimpleRenderer(components, container);
+  world.camera = new OBC.SimpleCamera(components);
+  world.scene.setup();
+  // No background of its own: the renderer is transparent and the host's theme
+  // shows through, so the view follows light and dark without a colour here.
+  world.scene.three.background = null;
+  components.init();
+
+  const { controls } = world.camera;
+  const canvas = world.renderer.three.domElement;
+
+  // Left orbits, right pans, wheel zooms (camera-controls' defaults), and the
+  // MIDDLE button pans too, the way Revit, Navisworks and Solibri do. The
+  // default for the middle button is a dolly, which nobody reaches for.
+  controls.mouseButtons.middle = CameraControls.ACTION.TRUCK;
+  // Without this the page scrolls itself on a middle press in some hosts, and
+  // a middle click on a link-less page still gets the autoscroll cursor.
+  container.addEventListener("mousedown", (event) => {
+    if (event.button === 1) {
+      event.preventDefault();
+    }
+  });
+
+  const grid = components.get(OBC.Grids).create(world);
+
+  const fragments = components.get(OBC.FragmentsManager);
+  fragments.init(fragmentsWorker);
+  const update = () => fragments.core.update(true);
+  // Fragments streams geometry as the camera moves; without these the model
+  // loads and never appears.
+  controls.addEventListener("rest", update);
+  world.onCameraChanged.add(update);
+
+  // A cut fills the solids it goes through (./caps.js). Every material
+  // fragments makes passes through this list, highlights included, so hooking
+  // it before the first model loads catches them all.
+  let capped = 0;
+  fragments.core.models.materials.list.onItemSet.add(({ value }) => {
+    capped += capMaterial(value, THREE.DoubleSide) ? 1 : 0;
+  });
+
+  // IfcLoader does not convert any more (./convert.js does, in a worker), but
+  // its settings are the reference: the worker is handed its web-ifc settings
+  // so a model converts exactly as IfcLoader would convert it.
+  const loader = components.get(OBC.IfcLoader);
+  const ready = loader.setup({
+    // The WASM sits next to the bundle. autoSetWasm points at a CDN.
+    autoSetWasm: false,
+    wasm: { path: wasmPath, absolute: false },
+  });
+
+  /** A fit asked for while the view had no size, done when it gets one. */
+  let pendingFit = null;
+
+  /**
+   * Frames `box`. Zooming out stops at twenty model radii, and the orbit point
+   * is fenced in to the box with room to spare: a distance limit ALONE does
+   * nothing, because components turns on camera-controls' infinityDolly,
+   * which at the limit pushes the orbit point outward instead of stopping (40
+   * wheel notches put the camera 10^14 m away, 2026-10-01). Zooming IN through
+   * the model still works.
+   *
+   * The camera move is NOT awaited. camera-controls settles its promise on an
+   * animation frame, and a page that is not on screen (a minimised window, a
+   * hidden pane) gets none: awaited, an open hung here (2026-10-01).
+   *
+   * A view with NO SIZE (the same minimised window, or a pane not laid out yet)
+   * has no aspect ratio: the camera's is 0/0, and a fit then left the camera at
+   * NaN for good - an empty view until F was pressed (2026-10-23). So the fit
+   * waits for the view to get a size (canary check fit-in-zero-size-view).
+   */
+  function fit(box, smooth = true) {
+    if (box.isEmpty()) {
+      return;
+    }
+    if (canvas.clientWidth === 0 || canvas.clientHeight === 0 || !Number.isFinite(world.camera.three.aspect)) {
+      pendingFit = box.clone();
+      return;
+    }
+    pendingFit = null;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    controls.maxDistance = Math.max(sphere.radius * 20, 50);
+    controls.setBoundary(box.clone().expandByScalar(sphere.radius * 2));
+    // The grid stands under the model, not at the origin it may be far from.
+    grid.three.position.set(sphere.center.x, box.min.y, sphere.center.z);
+    controls.fitToSphere(sphere, smooth).catch((error) => console.warn("fit", error));
+    update();
+  }
+
+  // The renderer hears of a new size before the camera does (each has a
+  // ResizeObserver of its own), so the camera's aspect is brought up to date
+  // here first; fitting on the old one is what left NaN.
+  world.renderer.onResize.add((size) => {
+    if (pendingFit && size.x > 0 && size.y > 0) {
+      world.camera.updateAspect();
+      fit(pendingFit, false);
+    }
+  });
+
+  const engine = {
+    /** Settles once web-ifc's settings are known (the WASM path is set). */
+    ready,
+    /** The three.js scene: what the viewer draws of its own (the cut, the annotations) goes here. */
+    scene: world.scene.three,
+    /** The three.js camera; it changes as the user orbits. */
+    get camera() {
+      return world.camera.three;
+    },
+    /** The canvas the view is drawn on. */
+    canvas,
+
+    /** IfcLoader's web-ifc settings (COORDINATE_TO_ORIGIN and the rest), for the conversion worker. */
+    webIfcSettings: () => ({ ...loader.settings.webIfc }),
+
+    /**
+     * Loads a converted model's bytes and puts it on screen, in the first
+     * model's coordinates (autoCoordinate). The bytes are COPIED: fragments
+     * transfers the buffer it is given to its worker, leaving the caller's
+     * array empty, and the caller keeps it for the cache (without the copy the
+     * cache stored 0 bytes and every open converted again, 1.37 GB model).
+     */
+    async load(bytes, modelId) {
+      fragments.core.settings.autoCoordinate = true;
+      const model = await fragments.core.load(bytes.slice(), { modelId });
+      // Fragments MOVES a second model into the first one's coordinates; its
+      // box is read through matrixWorld, which no render has updated yet.
+      model.object.updateMatrixWorld(true);
+      model.useCamera(world.camera.three);
+      // The cut has to reach the worker too: it culls and RAYCASTS with the
+      // planes it is given here, and without them a click lands on what is
+      // cut away.
+      model.getClippingPlanesEvent = () => world.renderer.clippingPlanes.slice();
+      world.scene.three.add(model.object);
+      return wrapModel(model, engine);
+    },
+
+    /** Takes a model off the screen and out of the fragments worker. */
+    async dispose(model) {
+      world.scene.three.remove(model.object);
+      await fragments.core.disposeModel(model.modelId);
+    },
+
+    /** Redraws what fragments shows: after a highlight, a visibility change, a cut. */
+    update,
+    fit,
+    /** Puts the camera at `eye` looking at `target`, at once. */
+    lookAt(eye, target) {
+      controls.setLookAt(...eye, ...target, false);
+    },
+
+    /** Cuts the view with `plane` (a THREE.Plane, kept and followed as it moves), or stops cutting (null). */
+    setCut(plane, on) {
+      world.renderer.setPlane(on, plane);
+    },
+    /** The planes the view is cut by now. */
+    clippingPlanes: () => world.renderer.clippingPlanes,
+
+    /** Calls `listener` on every camera move, as it happens. */
+    onCameraMove(listener) {
+      controls.addEventListener("update", listener);
+    },
+    /** Lets the mouse orbit, pan and zoom, or not (while the cut's arrow is dragged). */
+    setCameraEnabled(on) {
+      controls.enabled = on;
+    },
+    /** Where the camera is, for the bench. */
+    cameraState: () => ({
+      position: world.camera.three.position.toArray(),
+      distance: controls.distance,
+      maxDistance: controls.maxDistance,
+    }),
+
+    /** How many fragments materials have a section cap, for the bench. */
+    capped: () => capped,
+  };
+  return engine;
+}

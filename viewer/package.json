@@ -5,7 +5,9 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test \"test/**/*.test.mjs\"",
-    "harness": "node harness.mjs"
+    "harness": "node harness.mjs",
+    "canary": "node test/canary/run.mjs",
+    "upgrade-thatopen": "node tools/upgrade-thatopen.mjs"
   },
   "license": "MIT",
   "type": "module",
@@ -18,6 +20,7 @@
     "web-ifc": "0.0.77"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "playwright-core": "1.64.0"
   }
 }
