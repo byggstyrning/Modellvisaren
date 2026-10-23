@@ -169,8 +169,11 @@ for (const { name, ok } of steps) {
 }
 const remoteAfter = existsSync(remoteList) ? readFileSync(remoteList, "utf8") : null;
 if (remoteBefore !== null && remoteAfter !== null && remoteBefore !== remoteAfter) {
-  const before = new Set(remoteBefore.split("\n"));
-  const added = remoteAfter.split("\n").filter((line) => /^https?:/.test(line) && !before.has(line));
+  // Minified template variables (${Qk}) are renamed by every build: the same
+  // address with another variable in it is not a new one.
+  const same = (line) => line.replace(/\$\{[^}]*\}/g, "${}");
+  const before = new Set(remoteBefore.split("\n").map(same));
+  const added = remoteAfter.split("\n").filter((line) => /^https?:/.test(line) && !before.has(same(line)));
   if (added.length > 0) {
     console.log("\nNEW remote addresses in the bundle - read them: a dependency may have grown a network call (build.mjs):");
     for (const line of added) {
