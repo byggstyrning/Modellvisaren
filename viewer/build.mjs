@@ -170,7 +170,8 @@ for (const name of listing) {
 // module with three.js and That Open bundled in (the versions are this repo's
 // to choose and test, BESLUT 18), the stylesheet, the files the viewer loads at
 // runtime under assets/, the types, and the same licences the app carries.
-// `npm publish dist/lib` publishes it (packaging/new_release.ps1 does).
+// packaging/new_release.ps1 packs it and publishes it as the git tag
+// viewer-v<version> (packaging/publish_library.ps1), which apps npm install.
 
 if (process.argv.includes("--lib")) {
   const lib = join(here, "dist", "lib");
@@ -224,7 +225,6 @@ if (process.argv.includes("--lib")) {
     sideEffects: ["*.css"],
     dependencies: { "@types/three": threeTypes },
     repository: { type: "git", url: "git+https://github.com/byggstyrning/Modellvisaren.git", directory: "viewer" },
-    publishConfig: { registry: "https://npm.pkg.github.com" },
   }, null, 2)}\n`, "utf8");
 
   console.log(`library ${version} -> ${lib}`);

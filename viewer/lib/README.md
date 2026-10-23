@@ -11,18 +11,21 @@ upgrade by updating this one package.
 
 ## Installing
 
-The package is on GitHub Packages. Add an `.npmrc` beside the app's `package.json`:
+Every release is a git tag in the Modellvisaren repository, `viewer-v<version>`, whose root is this package.
+Install a version from git:
 
 ```
-@byggstyrning:registry=https://npm.pkg.github.com
+npm install "github:byggstyrning/Modellvisaren#viewer-v1.0.12"
 ```
 
-You also need a GitHub token that can read packages, either in your user `.npmrc`
-(`//npm.pkg.github.com/:_authToken=...`) or from `gh auth token` with the `read:packages` scope. Then:
+That puts `"@byggstyrning/viewer": "github:byggstyrning/Modellvisaren#viewer-v1.0.12"` in the app's
+`package.json`. To upgrade, change the tag and run `npm install`. The available versions are the repository's
+`viewer-v*` tags (`git ls-remote --tags https://github.com/byggstyrning/Modellvisaren.git "viewer-v*"`).
 
-```
-npm install @byggstyrning/viewer
-```
+The repository is private, so npm reads it with your git access. With `gh` as git's credential helper over
+HTTPS (`gh auth setup-git`) that works as it is; an SSH key without access to the organisation does not. A
+tag is never moved or replaced, so a pinned version stays exactly what it was. There is no registry and no
+`.npmrc` to set up.
 
 ## Serving the assets
 

@@ -227,3 +227,15 @@ which the release gate denies in anything public. It goes to private places only
 
 The viewer zip on the update channel (`Modellvisaren-viewer-<version>.zip`, `VIEWER.json` inside) is gone. It was
 for claude-kit-byggstyrning's IFC viewer, which was removed there on 2026-10-15; the library replaces it.
+
+**Revisited 2026-10-23: the library is a git tag, not a GitHub Packages package.** The first release with the
+library (1.0.12) had its `npm publish` refused: `403 ... Account has reached its billing limit` - private packages
+count against the organisation's spending limit, the same one that stopped Actions in September. So, on the
+user's word, every release publishes the library as the tag `viewer-v<version>` in this repository
+(`packaging/publish_library.ps1`): a commit with no parent whose root is the scanned `.tgz`, unpacked (with a
+`.gitattributes` of `* -text`, so no checkout converts line endings). Apps install it with
+`npm install "github:byggstyrning/Modellvisaren#viewer-v<version>"`, which reads the private repository with
+the git access they already have (`gh` as the HTTPS credential helper). Checked from an empty project on
+2026-10-23 with both `github:` and `git+https:` specs: 1.0.12 installed, and its files were byte for byte the
+`.tgz`'s. It needs no registry, scope or `.npmrc`. A pinned tag is never moved. The npm scope stays
+`@byggstyrning`: it is the package's name, and the name apps import.

@@ -161,8 +161,7 @@ Koordinatverktyget:
 
 It refuses a dirty tree, a branch other than `main`, a `main` behind origin, a machine without the signing key,
 the release gate or the GitHub App credentials (`%USERPROFILE%\keys\boomerhubb-github-app.json`), an update
-channel it cannot reach, a gh token that may not publish packages (unless `-NoPackage`), and a version that
-already exists — before a version number is spent. Then it runs the viewer's tests, type check and canary checks
+channel it cannot reach, and a version that already exists — before a version number is spent. Then it runs the viewer's tests, type check and canary checks
 and the updater check, bumps `version.txt` (the one version source), commits, tags and pushes, builds the package
 unsigned and signed, packs the sideload zip and the library (`npm pack`), checks that neither package
 carries a personal update key (`Assets\update-token.txt`) and that the signed one carries the GitHub App
@@ -170,9 +169,8 @@ carries a personal update key (`Assets\update-token.txt`) and that the signed on
 
 | Where | What |
 |---|---|
-| `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the library's `byggstyrning-viewer-<version>.tgz` |
+| `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the library's `byggstyrning-viewer-<version>.tgz`; and the tag `viewer-v<version>`, the library that apps install (below) |
 | `VilhelmH-git/Modellvisaren-releases` (private, read through the GitHub App) | the zip and the **signed** package — the update channel the installed apps ask (they take the `.msix` only) |
-| GitHub Packages, `byggstyrning` (private) | `@byggstyrning/viewer` at the same version: the viewer as a library (below) |
 | the OneDrive folder `Modellvisaren` (`$env:OneDriveCommercial\Modellvisaren`) | `Modellvisaren-latest.zip`, plus the versioned zip (newest five kept) |
 
 ### The viewer in other apps
@@ -189,9 +187,10 @@ into library calls. Outside a WebView2 (the bench), the page talks through the p
 `window.viewer.receive(message)` goes in and a window `viewer` CustomEvent comes out. The messages are in the table
 at the top of `page.js`, versioned by `PROTOCOL` (`viewer/src/protocol.js`).
 
-To publish the library, the release needs gh's token to carry `write:packages`. Grant it once per machine with
-`gh auth refresh --hostname github.com --scopes write:packages,read:packages`; `-NoPackage` releases without
-publishing the library.
+Each release publishes the library as the tag `viewer-v<version>` in this repository: a commit with no parent
+that holds the scanned `.tgz`'s files at its root (`packaging/publish_library.ps1`, which can also be run by hand).
+Apps install it with `npm install "github:byggstyrning/Modellvisaren#viewer-v<version>"`. It is not on GitHub
+Packages, which refuses the organisation for billing (docs/BESLUT.md 18).
 
 The shared-folder copy is on by default; `-NoShare` skips it and `-ShareFolder` points it elsewhere.
 `.\packaging\share_release.ps1` fills the folder on its own, for a machine that did not cut the release.

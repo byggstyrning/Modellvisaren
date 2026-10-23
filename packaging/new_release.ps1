@@ -9,7 +9,7 @@
     by way of Taggverktyget's. Everything a release is, on this machine.
     Nothing runs on GitHub: Actions is not paid for on the organisation
     (refused for billing since 2026-09-11), so the runner is the developer's
-    own PC. A release is three assets and a package, in three places:
+    own PC. A release is three assets and a library tag, in two places:
 
       Modellvisaren-<version>-sidladdning.zip   signed app + framework + certificate + Install.cmd
       Modellvisaren_<version>.0_x64.msix        the package on its own
@@ -17,11 +17,11 @@
                                                 @byggstyrning/viewer (viewer\lib\README.md)
 
       byggstyrning/Modellvisaren (private)          the zip, the UNSIGNED package (for a Store upload later)
-                                                    and the library's .tgz
+                                                    and the library's .tgz; and the tag viewer-v<version>,
+                                                    the library apps npm install from git
       VilhelmH-git/Modellvisaren-releases (private) the zip and the SIGNED package - the update channel,
                                                     what the installed apps ask for their next version
                                                     (they take the .msix and nothing else)
-      GitHub Packages, byggstyrning (private)       @byggstyrning/viewer at the same version
 
     The steps, in order, each refusing to go on when the one before failed:
 
@@ -31,8 +31,7 @@
          is none (see below); the release gate is found; the GitHub App's
          credentials are there (%USERPROFILE%\keys\boomerhubb-github-app.json,
          or GitHubAppFile); the update channel (private, read through the
-         GitHub App) is reachable; gh's token may publish packages (unless
-         -NoPackage); no release with the next version exists
+         GitHub App) is reachable; no release with the next version exists
          in either repository. (No line in this block may begin with a dot:
          PowerShell reads a dot-word at the start of a line as a help
          keyword and silently voids the whole block.)
@@ -75,9 +74,10 @@
       9. The same version on the update channel, with the zip and the SIGNED
          package. An empty channel repository gets its README first: GitHub
          cannot create a release in a repository without a commit.
-     10. npm publish of the .tgz to GitHub Packages: @byggstyrning/viewer at
-         this version. A failure does not sink the release; the command to
-         run is printed. -NoPackage skips it.
+     10. publish_library.ps1 commits the .tgz's contents, unpacked, as the
+         tag viewer-v<version> in this repository, from which apps npm
+         install @byggstyrning/viewer. A failure does not sink the release;
+         the command to run is printed.
      11. share_release.ps1 copies the zip into the shared OneDrive folder,
          under its own name and as Modellvisaren-latest.zip, the newest five
          kept - on by default, the same as Koordinatverktyget. -NoShare skips
@@ -169,12 +169,6 @@
     switch is for a gate that is broken, and the reason belongs in the
     commit that follows.
 
-.PARAMETER NoPackage
-    Do not publish @byggstyrning/viewer to GitHub Packages (the .tgz is still
-    built, scanned and attached to the release). For a release that has to go
-    out before gh's token may publish packages; publish it afterwards with the
-    command the release prints.
-
 .PARAMETER DryRun
     Says what it would do and changes nothing.
 
@@ -203,7 +197,6 @@ param(
     [switch]$CreateCertificate,
     [switch]$NewCertificate,
     [switch]$SkipReleaseGate,
-    [switch]$NoPackage,
     [switch]$DryRun,
     [switch]$Rehearse
 )
@@ -518,19 +511,6 @@ else {
 }
 if ($channelProblem -and -not $DryRun -and -not $Rehearse) { throw $channelProblem }
 
-# The library, @byggstyrning/viewer, goes to the organisation's GitHub Packages
-# registry with gh's own token, which needs the write:packages scope. Asked
-# now, before a version number is spent: an app release without its library
-# leaves every app that embeds the viewer a version behind.
-$packageProblem = $null
-if (-not $NoPackage) {
-    $authStatus = (& gh auth status --hostname github.com 2>&1) -join "`n"
-    if ($authStatus -notmatch "write:packages") {
-        $packageProblem = "gh's token may not publish packages (no write:packages scope), so @byggstyrning/viewer could not be published. Run: gh auth refresh --hostname github.com --scopes write:packages,read:packages  - or release with -NoPackage and publish later."
-    }
-}
-if ($packageProblem -and -not $DryRun -and -not $Rehearse) { throw $packageProblem }
-
 # ----------------------------------------------------------------- the version
 
 # version.txt holds the number and nothing else: x.y.z and a newline. Anything
@@ -644,9 +624,7 @@ if ($DryRun) {
             if ($channelEmpty) { Write-Host "   put a README in $channel, which is empty - a release needs a commit to tag" }
             Write-Host "   mirrored $tag to $channel with the zip and the signed package - the in-app update channel"
         }
-        if ($NoPackage) { Write-Host "   not published @byggstyrning/viewer $next (-NoPackage)" }
-        elseif ($packageProblem) { Write-Host "   FAILED before any of it: $packageProblem" -ForegroundColor Yellow }
-        else { Write-Host "   published @byggstyrning/viewer $next to GitHub Packages (npm publish of the .tgz)" }
+        Write-Host "   published @byggstyrning/viewer $next as the tag viewer-v$next (packaging\publish_library.ps1, from the .tgz)"
         if ($NoShare) {
             Write-Host "   not copied into the shared folder (-NoShare)"
         }
@@ -850,7 +828,6 @@ if ($Rehearse) {
     Write-Host ("  {0}  {1:N0} MB  (unsigned)" -f $msix.FullName, ($msix.Length / 1MB))
     Write-Host ("  {0}  {1:N0} MB  (the library, @byggstyrning/viewer)" -f $library.FullName, ($library.Length / 1MB))
     if ($channelProblem) { Write-Warning "A real release would have stopped at the start: $channelProblem" }
-    if ($packageProblem) { Write-Warning "A real release would have stopped at the start: $packageProblem" }
     elseif ($channelEmpty) { Write-Host "  The update channel $channel is empty; the first release puts a README there before it mirrors." }
     exit 0
 }
@@ -864,7 +841,7 @@ $standard = @"
 
 The ``.msix`` beside it is unsigned and is meant for a Microsoft Store upload, not for installation.
 
-``byggstyrning-viewer-$next.tgz`` is the model viewer as the library other apps embed, ``@byggstyrning/viewer`` $next on GitHub Packages; it is not an installer.
+``byggstyrning-viewer-$next.tgz`` is the model viewer as the library other apps embed, ``@byggstyrning/viewer`` $next, installed from the tag ``viewer-v$next``; it is not an installer.
 "@
 if ($Notes) {
     $standard += "`n" + (Get-Content -Raw -Encoding UTF8 $Notes)
@@ -920,35 +897,23 @@ finally {
 
 # ---------------------------------------------------------------- the library
 
-# @byggstyrning/viewer on the organisation's GitHub Packages registry, the very
-# .tgz attached above. npm is given gh's token through a userconfig of its own
-# for this one command, so no token is written anywhere that outlives it. Never
-# sinks the release - it stands, and the command to run again is printed.
+# @byggstyrning/viewer as the tag viewer-v<version> in this repository: a
+# commit of the very .tgz attached above, which apps npm install from git
+# (publish_library.ps1). Not GitHub Packages, which refuses the organisation for
+# billing (docs\BESLUT.md 18). Never sinks the release - it stands, and the
+# command to run again is printed.
 $published = $false
-$publishHint = "npm publish `"$($library.FullName)`" --registry https://npm.pkg.github.com  (with //npm.pkg.github.com/:_authToken in your .npmrc)"
-if ($NoPackage) {
-    Write-Host ""
-    Write-Host "@byggstyrning/viewer $next was not published (-NoPackage). Later: $publishHint" -ForegroundColor Yellow
+$publishHint = ".\packaging\publish_library.ps1 -Tgz `"$($library.FullName)`""
+try {
+    Invoke-Step "Publishing @byggstyrning/viewer $next (tag viewer-v$next)" {
+        & (Join-Path $PSScriptRoot "publish_library.ps1") -Tgz $library.FullName
+    }
+    $published = $true
 }
-else {
-    $npmrc = Join-Path ([IO.Path]::GetTempPath()) "modellvisaren-publish-$next.npmrc"
-    try {
-        [IO.File]::WriteAllText($npmrc, "//npm.pkg.github.com/:_authToken=`${NODE_AUTH_TOKEN}`n", (New-Object System.Text.UTF8Encoding $false))
-        $env:NODE_AUTH_TOKEN = (& gh auth token --hostname github.com).Trim()
-        Invoke-Step "Publishing @byggstyrning/viewer $next" {
-            & npm publish $library.FullName --registry https://npm.pkg.github.com --userconfig $npmrc
-        }
-        $published = $true
-    }
-    catch {
-        Write-Host "   $($_.Exception.Message)" -ForegroundColor Yellow
-        Write-Host "   @byggstyrning/viewer $next was not published - apps that embed the viewer stay on the previous version." -ForegroundColor Yellow
-        Write-Host "   When fixed: $publishHint" -ForegroundColor Yellow
-    }
-    finally {
-        Remove-Item Env:\NODE_AUTH_TOKEN -ErrorAction SilentlyContinue
-        Remove-Item $npmrc -ErrorAction SilentlyContinue
-    }
+catch {
+    Write-Host "   $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-Host "   @byggstyrning/viewer $next was not published - apps that embed the viewer stay on the previous version." -ForegroundColor Yellow
+    Write-Host "   When fixed: $publishHint" -ForegroundColor Yellow
 }
 
 # ------------------------------------------------------- the BoomerHubb catalog
@@ -984,7 +949,7 @@ Write-Host ("  {0}  {1:N0} MB" -f $zip.Name, ($zip.Length / 1MB))
 Write-Host ("  {0}  {1:N0} MB  (unsigned)" -f $msix.Name, ($msix.Length / 1MB))
 Write-Host ("  {0}  {1:N0} MB  (the library)" -f $library.Name, ($library.Length / 1MB))
 if ($mirrored) { Write-Host "  https://github.com/$channel/releases/tag/$tag  (the update channel: the zip and the signed package)" }
-if ($published) { Write-Host "  @byggstyrning/viewer $next on GitHub Packages" }
+if ($published) { Write-Host "  @byggstyrning/viewer ${next}: npm install `"git+https://github.com/byggstyrning/Modellvisaren.git#viewer-v$next`"" }
 
 if ($CreateCertificate) {
     # Said before the shared folder, which may throw: this is the one message
