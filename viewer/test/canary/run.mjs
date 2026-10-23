@@ -13,9 +13,13 @@
  * downloaded) against the bench (harness.mjs) serving test/fixtures/canary.ifc,
  * a hand-written IFC4 of two walls, a slab, a room, a wall type, property and
  * quantity sets and an IfcAnnotation. Exits 1 when a check fails.
+ *
+ * The lib-* checks do the same for the LIBRARY (dist/lib, what other apps
+ * install): test/canary/library.html is a host page with two viewers on it.
  */
 
 import { chromium } from "playwright-core";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startBench } from "../../harness.mjs";
@@ -50,7 +54,12 @@ function expect(condition, message) {
   }
 }
 
-const bench = await startBench({ models: [FIXTURE], port: 0 });
+const LIB = join(here, "..", "..", "dist", "lib");
+const bench = await startBench({
+  models: [FIXTURE],
+  port: 0,
+  mounts: { "/lib/": LIB, "/fixtures/": join(here, "..", "fixtures"), "/lib-test/": here },
+});
 const origin = new URL(bench.url(null)).origin;
 const browser = await chromium.launch({
   channel: "msedge",
@@ -102,7 +111,7 @@ async function clickCentre(page, { eye, target }) {
   await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [eye, target]);
   await settle(page);
   const before = await page.evaluate(() => window.bench.sent.length);
-  const box = await page.locator("#stage canvas").boundingBox();
+  const box = await page.locator(".mv-stage canvas").boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), before, { timeout: 10000 });
   return page.evaluate((n) => ({
@@ -156,7 +165,7 @@ try {
   });
 
   await check("zoom-out-bounded", "infinityDolly pushes the orbit point outward unless setBoundary fences it (thatopen.md)", async () => {
-    const box = await page.locator("#stage canvas").boundingBox();
+    const box = await page.locator(".mv-stage canvas").boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     for (let i = 0; i < 40; i++) {
       await page.mouse.wheel(0, 600);
@@ -252,7 +261,7 @@ try {
     before: () => {
       const style = document.createElement("style");
       style.id = "canary-zero";
-      style.textContent = "#stage { inset: auto !important; width: 0 !important; height: 0 !important; }";
+      style.textContent = ".mv-stage { inset: auto !important; width: 0 !important; height: 0 !important; }";
       document.addEventListener("DOMContentLoaded", () => document.head.append(style));
     },
   });
@@ -266,6 +275,99 @@ try {
     return `camera at ${camera.position.map((v) => v.toFixed(1)).join(", ")}`;
   });
   await hidden.page.close();
+
+  // ------------------------------------------------------------ the library
+  // What another app gets from npm: two viewers on one host page.
+  const lib = await newPage({ url: `${origin}/lib-test/library.html` });
+  const libPage = lib.page;
+  const ready = () => libPage.waitForFunction(() => window.lib
+    && window.lib.log.filter((e) => e.type === "ready").length === 2, null, { timeout: 30000 });
+
+  /** Looks at the fixture in viewer `which` and clicks the middle of its canvas; that viewer's select events after it. */
+  async function clickViewer(which, { eye, target }) {
+    await libPage.evaluate(([w, e, t]) => window.lib.viewers[w].debug.lookAt(e, t), [which, eye, target]);
+    await settle(libPage);
+    const before = await libPage.evaluate(() => window.lib.log.length);
+    const box = await libPage.locator(`#${which} .mv-stage canvas`).boundingBox();
+    await libPage.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await libPage.waitForFunction((n) => window.lib.log.slice(n).some((e) => e.type === "select"), before, { timeout: 10000 });
+    await settle(libPage, 200);
+    return libPage.evaluate((n) => window.lib.log.slice(n).filter((e) => e.type === "select"), before);
+  }
+
+  await check("lib-built", "dist/lib is there: npm run build makes it", async () => {
+    expect(existsSync(join(LIB, "index.js")), "no dist/lib/index.js - run npm run build first");
+    await ready();
+    const exported = await libPage.evaluate(() => ({
+      format: window.lib.FORMAT,
+      revision: window.lib.THREE.REVISION,
+      create: typeof window.lib.createViewer,
+    }));
+    expect(/^fragments-\d/.test(exported.format), `FORMAT is ${exported.format}`);
+    expect(exported.create === "function" && exported.revision, "createViewer or THREE missing");
+    return `${exported.format}, three r${exported.revision}`;
+  });
+
+  await check("lib-open-url-and-cache", "open({url}) converts and hands the cache the result", async () => {
+    const result = await libPage.evaluate(() => window.lib.viewers.a.open({ url: "/fixtures/canary.ifc", name: "canary.ifc", cacheKey: "k" }));
+    expect(result?.from === "ifc", `opened from ${result?.from}`);
+    await libPage.waitForFunction(() => window.lib.log.some((e) => e.viewer === "a" && e.type === "cached"), null, { timeout: 10000 });
+    const stored = await libPage.evaluate(() => window.lib.store.get("k")?.byteLength ?? 0);
+    expect(stored > 1000, `the cache holds ${stored} bytes`);
+    return `${stored} bytes cached`;
+  });
+
+  await check("lib-open-file-and-from-cache", "open({file}) reads a Blob in slices; a cacheKey the cache knows skips the IFC", async () => {
+    const result = await libPage.evaluate(async () => {
+      const blob = await (await fetch("/fixtures/canary.ifc")).blob();
+      const file = new File([blob], "canary.ifc");
+      const cached = await window.lib.viewers.b.open({ file, cacheKey: "k" });
+      const converted = await window.lib.viewers.b.open({ file, name: "again.ifc" });
+      return { cached: cached?.from, converted: converted?.from, models: window.lib.viewers.b.debug.models().length };
+    });
+    expect(result.cached === "cache", `the cached open came from ${result.cached}`);
+    expect(result.converted === "ifc", `the file open came from ${result.converted}`);
+    expect(result.models === 2, `${result.models} models in viewer b, expected 2`);
+    return "b: one from the cache, one converted from a File";
+  });
+
+  await check("lib-select-stays-in-its-viewer", "two viewers on a page: a click in one selects there only", async () => {
+    const selected = await clickViewer("a", WALL_A_FRONT);
+    expect(selected.length === 1 && selected[0].viewer === "a", `select events: ${JSON.stringify(selected.map((e) => e.viewer))}`);
+    expect(selected[0].item?.name === "Wall A", `viewer a picked ${selected[0].item?.name}`);
+    return "Wall A, in viewer a only";
+  });
+
+  await check("lib-styles-scoped-and-themable", "host styles do not leak in; --mv-* tokens re-theme one viewer", async () => {
+    const styles = await libPage.evaluate(() => {
+      const bg = (id) => getComputedStyle(document.querySelector(`#${id} .mv-tool`)).backgroundColor;
+      const button = getComputedStyle(document.querySelector("#a .mv-tool button[data-axis='x']")).backgroundColor;
+      return { a: bg("a"), b: bg("b"), button };
+    });
+    expect(styles.b === "rgb(1, 2, 3)", `viewer b's tool is ${styles.b}, not its token`);
+    expect(styles.a !== styles.b, "viewer a took b's token");
+    expect(styles.button !== "rgb(255, 0, 0)", "the host's button style leaked into the viewer");
+    return `a ${styles.a}, b ${styles.b}`;
+  });
+
+  await check("lib-destroy", "destroy() takes one viewer away and leaves the other working", async () => {
+    await libPage.evaluate(() => window.lib.viewers.a.destroy());
+    const left = await libPage.evaluate(() => document.getElementById("a").childElementCount);
+    expect(left === 0, `${left} elements left in a's container`);
+    const selected = await clickViewer("b", WALL_A_FRONT);
+    expect(selected.at(-1)?.viewer === "b" && selected.at(-1)?.item, "viewer b no longer selects");
+    const late = await libPage.evaluate(() => window.lib.viewers.a.open({ url: "/fixtures/canary.ifc" }).then(() => "opened", (e) => e.message));
+    expect(/destroyed/.test(late), `an open on a destroyed viewer: ${late}`);
+    return "a gone, b still picks";
+  });
+
+  await check("lib-offline-and-clean", "the library fetches nothing off the page's origin and logs no error", async () => {
+    expect(lib.record.offsite.length === 0, `asked outside: ${lib.record.offsite.join(", ")}`);
+    const failed = await libPage.evaluate(() => window.lib.log.filter((e) => e.type === "failed"));
+    expect(failed.length === 0, failed.map((e) => e.message).join("; "));
+    expect(lib.record.errors.length === 0, lib.record.errors.slice(0, 5).join("; "));
+  });
+  await libPage.close();
 } finally {
   await browser.close();
   await bench.close();

@@ -108,7 +108,7 @@ be the viewer's own frame rather than the project's levels.
 Requires the .NET SDK (8 or 10) and Node on PATH.
 
 ```powershell
-# the model view, built into app\Assets\viewer\
+# the model view, built into app\Assets\viewer\ (and the library into viewer\dist\lib\)
 cd viewer
 npm ci && npm run build
 cd ..
@@ -161,30 +161,37 @@ Koordinatverktyget:
 
 It refuses a dirty tree, a branch other than `main`, a `main` behind origin, a machine without the signing key,
 the release gate or the GitHub App credentials (`%USERPROFILE%\keys\boomerhubb-github-app.json`), an update
-channel it cannot reach, and a version that already exists — before a version number is spent. Then it runs the
-viewer's tests and the updater check, bumps `version.txt` (the one version source), commits, tags and pushes,
-builds the package unsigned and signed, packs the sideload zip and the viewer zip, checks that neither package
+channel it cannot reach, a gh token that may not publish packages (unless `-NoPackage`), and a version that
+already exists — before a version number is spent. Then it runs the viewer's tests, type check and canary checks
+and the updater check, bumps `version.txt` (the one version source), commits, tags and pushes, builds the package
+unsigned and signed, packs the sideload zip and the library (`npm pack`), checks that neither package
 carries a personal update key (`Assets\update-token.txt`) and that the signed one carries the GitHub App
 (`github-app.json` in `Modellvisaren.dll`), runs the release gate over everything, and publishes:
 
 | Where | What |
 |---|---|
-| `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the viewer zip |
-| `VilhelmH-git/Modellvisaren-releases` (private, read through the GitHub App) | the zip, the **signed** package and the viewer zip — the update channel the installed apps ask (they take the `.msix` only) |
+| `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the library's `byggstyrning-viewer-<version>.tgz` |
+| `VilhelmH-git/Modellvisaren-releases` (private, read through the GitHub App) | the zip and the **signed** package — the update channel the installed apps ask (they take the `.msix` only) |
+| GitHub Packages, `byggstyrning` (private) | `@byggstyrning/viewer` at the same version: the viewer as a library (below) |
 | the OneDrive folder `Modellvisaren` (`$env:OneDriveCommercial\Modellvisaren`) | `Modellvisaren-latest.zip`, plus the versioned zip (newest five kept) |
 
-### The viewer outside the app
+### The viewer in other apps
 
-`Modellvisaren-viewer-<version>.zip` is `app\Assets\viewer\` as the release's packages carry it, with
-`VIEWER.json` (`{format, protocol}`) inside. claude-kit-byggstyrning's IFC viewer (`tools/ifc-viewer` there) downloads the
-newest one from the update channel when it opens and puts its own file sidebar around it, so a release here
-reaches everyone with claude-kit-byggstyrning without anything to rebuild there.
+The viewer is also a library, **`@byggstyrning/viewer`**, published with every release at the release's version.
+Every app that shows an IFC model embeds it instead of keeping a viewer of its own.
+`createViewer(container, options)` puts the same view, section tool, filter and annotations in any page, and gives
+the clicked element's properties as an event. Models can come from a `File`, bytes, a URL or a read callback, and
+the cache is pluggable. [`viewer/lib/README.md`](viewer/lib/README.md) documents it (installing, the assets, the
+cache, the events, theming), and `viewer/lib/index.d.ts` holds its types.
 
-Out of a WebView2 the view talks on the page: `window.viewer.receive(message)` in, a window `viewer`
-CustomEvent out, the same messages as with the app (the table at the top of `viewer/src/main.js`). Their
-version is `PROTOCOL` in `viewer/src/protocol.js`. Raise it when a message is renamed or removed or a field
-changes meaning; claude-kit-byggstyrning then keeps the viewer it has until it is updated to the new
-protocol. Adding a message or an optional field needs no raise.
+Modellvisaren's own page (`viewer/src/page.js`) is one host of the library: it turns the app's WebView2 messages
+into library calls. Outside a WebView2 (the bench), the page talks through the page itself:
+`window.viewer.receive(message)` goes in and a window `viewer` CustomEvent comes out. The messages are in the table
+at the top of `page.js`, versioned by `PROTOCOL` (`viewer/src/protocol.js`).
+
+To publish the library, the release needs gh's token to carry `write:packages`. Grant it once per machine with
+`gh auth refresh --hostname github.com --scopes write:packages,read:packages`; `-NoPackage` releases without
+publishing the library.
 
 The shared-folder copy is on by default; `-NoShare` skips it and `-ShareFolder` points it elsewhere.
 `.\packaging\share_release.ps1` fills the folder on its own, for a machine that did not cut the release.

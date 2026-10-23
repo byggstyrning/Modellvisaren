@@ -1,0 +1,8 @@
+# The release gate's exceptions for the LIBRARY package only (packaging/new_release.ps1 passes
+# this file with --allow when it scans byggstyrning-viewer-<version>.tgz, and for nothing else).
+#
+# The library is published to the organisation's PRIVATE GitHub Packages registry, whose npm
+# scope has to be the organisation's name, and attached to the release in the private code
+# repository. It never goes to the update channel or anywhere public: the app packages, which
+# do, are scanned without this file.
+byggstyrning

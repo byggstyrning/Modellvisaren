@@ -13,8 +13,9 @@
  *   2026-10-22).
  * - @thatopen/fragments: the newest release in components' peer range (it is
  *   tight: ~x.y.z). Fragments and components are released together.
- * - three, web-ifc: EXACTLY what components itself is built and tested with
- *   (its devDependencies). Its peer ranges are open-ended (">=0.182.0"), so
+ * - three, web-ifc, @types/three: EXACTLY what components itself is built and
+ *   tested with (its devDependencies). @types/three is ours for the library's
+ *   types (lib/index.d.ts), and the library depends on it. Its peer ranges are open-ended (">=0.182.0"), so
  *   "the newest that satisfies" would be a version nobody at That Open ran.
  * - camera-controls: the newest in components' development range.
  *
@@ -68,9 +69,11 @@ function newestIn(name, range) {
   return list.filter(Boolean).at(-1);
 }
 
-const PACKAGES = ["@thatopen/components", "@thatopen/fragments", "three", "web-ifc", "camera-controls"];
+const PACKAGES = ["@thatopen/components", "@thatopen/fragments", "three", "web-ifc", "camera-controls", "@types/three"];
+/** Development only: installed with --save-dev. */
+const DEV = new Set(["@types/three"]);
 const manifest = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
-const current = Object.fromEntries(PACKAGES.map((name) => [name, manifest.dependencies[name]]));
+const current = Object.fromEntries(PACKAGES.map((name) => [name, manifest.dependencies[name] ?? manifest.devDependencies[name]]));
 
 // ------------------------------------------------------------ the target set
 
@@ -99,6 +102,7 @@ const target = {
   three: dev.three,
   "web-ifc": dev["web-ifc"],
   "camera-controls": newestIn("camera-controls", dev["camera-controls"] ?? peer["camera-controls"]),
+  "@types/three": dev["@types/three"],
 };
 for (const [name, version] of Object.entries(target)) {
   if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
@@ -142,10 +146,15 @@ const step = (name, ok) => {
   return ok;
 };
 
-const installed = step("install", npm("install", "--save-exact", "--no-audit", "--no-fund",
-  ...changes.map((name) => `${name}@${target[name]}`)));
+const spec = (names) => names.map((name) => `${name}@${target[name]}`);
+const runtime = changes.filter((name) => !DEV.has(name));
+const development = changes.filter((name) => DEV.has(name));
+const installed = step("install",
+  (runtime.length === 0 || npm("install", "--save-exact", "--no-audit", "--no-fund", ...spec(runtime)))
+  && (development.length === 0 || npm("install", "--save-dev", "--save-exact", "--no-audit", "--no-fund", ...spec(development))));
 if (installed) {
   step("unit tests (npm test)", npm("test"));
+  step("library types (npm run typecheck)", npm("run", "typecheck"));
   if (step("build (npm run build)", npm("run", "build"))) {
     step("canary checks (npm run canary)", npm("run", "canary"));
   }

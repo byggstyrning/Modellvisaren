@@ -1,7 +1,7 @@
 /**
  * The section tool's arithmetic: which plane cuts where.
  *
- * Pure: plain numbers in, plain numbers out, no three.js. main.js turns the
+ * Pure: plain numbers in, plain numbers out, no three.js. src/viewer.js turns the
  * answer into a THREE.Plane. Asserted on in test/section.test.mjs.
  *
  * A cut is a DIRECTION d (a unit vector in scene space) and an OFFSET s: it

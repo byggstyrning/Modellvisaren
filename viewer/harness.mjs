@@ -26,13 +26,15 @@ const TYPES = {
   ".mjs": "text/javascript; charset=utf-8",
   ".wasm": "application/wasm",
   ".txt": "text/plain; charset=utf-8",
+  ".ifc": "application/octet-stream",
 };
 
 /**
- * Serves the built viewer and `models` (paths) on `port`. Resolves to
- * `{ port, url(name), close() }` once it listens.
+ * Serves the built viewer and `models` (paths) on `port`. `mounts` serves more
+ * folders as they are: `{ "/lib/": "dist/lib" }` (the library canary). Resolves
+ * to `{ port, url(name), close() }` once it listens.
  */
-export function startBench({ models = [], port = 5180 } = {}) {
+export function startBench({ models = [], port = 5180, mounts = {} } = {}) {
   /** The models served, by file name. */
   const served = new Map(models.map((arg) => [basename(resolve(arg)), resolve(arg)]));
 
@@ -102,8 +104,11 @@ export function startBench({ models = [], port = 5180 } = {}) {
         }
         return;
       } else {
-        file = normalize(join(bundle, path === "/" ? "index.html" : path));
-        if (!file.startsWith(bundle)) {
+        const mount = Object.keys(mounts).find((prefix) => path.startsWith(prefix));
+        const base = mount ? resolve(mounts[mount]) : bundle;
+        const rest = mount ? path.slice(mount.length) : path === "/" ? "index.html" : path;
+        file = normalize(join(base, rest));
+        if (!file.startsWith(base)) {
           throw new Error("outside");
         }
       }

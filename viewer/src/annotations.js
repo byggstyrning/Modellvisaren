@@ -7,7 +7,7 @@
  * annotation of text and lines is dropped without a trace (claude-kit,
  * thatopen.md). This module reads them from web-ifc instead, while the
  * conversion worker has the model open anyway (src/convert-worker.js), and
- * gives back plain data in the viewer's frame; main.js draws it.
+ * gives back plain data in the viewer's frame; src/viewer.js draws it.
  *
  * The viewer's frame is the one fragments draws in: metres, Y up, and moved by
  * web-ifc's coordination matrix (COORDINATE_TO_ORIGIN). An IFC point p (file

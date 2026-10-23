@@ -144,7 +144,8 @@ loader is given a copy; without it the cache stored 0 bytes.
 ## 15 · The filter is the page's own, and reads properties on demand
 
 The filter (the gear, top right) is drawn by the page, like the section tool, not by the app: it works the same
-in claude-kit-byggstyrning's viewer, which hosts the page without the app, and adds no message to the protocol.
+wherever the viewer is hosted (since decision 18, in every app that embeds the library), and adds no message to
+the protocol.
 Visibility is one function (`applyVisibility`), which hides the spaces unless the setting shows them plus
 whatever the filter hides, so the two never fight over an element. Classes come from `getItemsOfCategories`
 narrowed to `getItemsIdsWithGeometry`, because fragments lists type objects and property sets as categories too.
@@ -193,3 +194,36 @@ The first check written found a bug: a fit while the view had no size (the page 
 laid out, or a minimised window) left the camera at NaN, an empty view until F. The fit now waits for a
 size, and runs only after the camera has its new aspect.
 
+
+## 18 · The viewer is a library every app embeds: @byggstyrning/viewer
+
+Decided 2026-10-23 (user): Modellvisaren's viewer becomes the one viewer of every app, and Modellvisaren the
+template. Before this the apps had grown their own: operan-pulse-portal had ported the section tool, the filter
+and the properties by hand from Modellvisaren 1.0.10's MINIFIED bundle, nobel-project-hub and the portal shared
+seventeen copied files, and the section caps had been written three times. Copies drift from the first release.
+
+So `viewer/src/viewer.js` is a library: `createViewer(container, options)` builds its own elements inside the
+container (no ids, every style under `.mv-root`, two viewers on one page work), takes models as a `File`, bytes, a
+URL or a `read(offset, length)` callback (`src/sources.js`), caches through whatever `get`/`put` the host gives
+it, and reports through events; `destroy()` gives everything back. Modellvisaren's page (`src/page.js`) is one
+host: the app's sliced URLs are a `read`, its frag cache a `get`/`put`, its messages the events. `npm run build`
+builds the library into `viewer/dist/lib/`, and the release packs it, scans it, attaches it to the release and
+publishes it to the organisation's GitHub Packages registry as `@byggstyrning/viewer`, at the release's version
+(decision 6: one version source).
+
+three.js and That Open are BUNDLED, not peer dependencies: the versions are this repository's to choose and
+check (decision 17), and an app gets a That Open upgrade by updating one package. A host that draws in the view
+uses the `THREE` the package exports, never a second copy. The types are hand-written (`lib/index.d.ts`) and
+compiled against a consumer (`test/types/consumer.ts`, `npm run typecheck`); the library's own canary checks
+(`lib-*`) run the built package on a host page with two viewers.
+
+The theme is CSS custom properties (`--mv-*`) a host sets on or around `.mv-root`. The rules read private
+copies (`--_mv-*`) that fall back to the defaults: defaults declared on `.mv-root` itself beat a token set on an
+element around it, which the first library canary caught.
+
+The library carries the organisation's name (its npm scope, which GitHub Packages requires to be the owner's),
+which the release gate denies in anything public. It goes to private places only, and is scanned with
+`viewer/lib/gate-allow.txt` allowing that one name; the app packages are scanned without it.
+
+The viewer zip on the update channel (`Modellvisaren-viewer-<version>.zip`, `VIEWER.json` inside) is gone. It was
+for claude-kit-byggstyrning's IFC viewer, which was removed there on 2026-10-15; the library replaces it.

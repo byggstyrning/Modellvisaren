@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Library canary</title>
+<!--
+  A host page as another app would write it: the BUILT library (dist/lib, served
+  at /lib/), two viewers side by side, a host stylesheet that would spoil the
+  viewer's buttons if its styles leaked, one viewer re-themed through its tokens,
+  and an in-memory cache the two share. test/canary/run.mjs drives it.
+-->
+<link rel="stylesheet" href="/lib/viewer.css" />
+<style>
+  body { margin: 0; display: flex; height: 100vh; }
+  .pane { flex: 1; position: relative; }
+  #b { --mv-surface: rgb(1, 2, 3); }
+  button { background: red; }
+</style>
+</head>
+<body>
+  <div class="pane" id="a"></div>
+  <div class="pane" id="b"></div>
+  <script type="module">
+    import { createViewer, FORMAT, THREE } from "/lib/index.js";
+
+    const store = new Map();
+    const cache = {
+      get: async (key) => (store.has(key) ? { bytes: store.get(key) } : null),
+      put: async (key, bytes) => { store.set(key, bytes.slice()); },
+      drop: async (key) => { store.delete(key); },
+    };
+    const log = [];
+    function make(id) {
+      const viewer = createViewer(document.getElementById(id), { assets: "/lib/assets/", lang: "en", cache });
+      for (const type of ["ready", "progress", "opened", "failed", "select", "cached", "cache-bad"]) {
+        viewer.on(type, (detail) => log.push({ viewer: id, type, ...detail }));
+      }
+      return viewer;
+    }
+    window.lib = { createViewer, FORMAT, THREE, log, store, viewers: { a: make("a"), b: make("b") } };
+  </script>
+</body>
+</html>

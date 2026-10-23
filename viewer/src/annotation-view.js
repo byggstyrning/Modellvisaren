@@ -7,7 +7,7 @@
  *
  * The section cut clips them like the model: the renderer's clipping planes
  * are global. A click on a label is answered by `hit` with the annotation's
- * express id, which main.js selects like an element.
+ * express id, which src/viewer.js selects like an element.
  */
 
 import * as THREE from "three";

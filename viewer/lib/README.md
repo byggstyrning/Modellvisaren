@@ -1,0 +1,146 @@
+# @byggstyrning/viewer
+
+The IFC viewer every Byggstyrning app embeds. It is Modellvisaren's view: open one or several IFC models,
+orbit, pan and zoom, cut sections, filter on class or property, see IfcAnnotations, and click an element for
+its properties. It is built from [`byggstyrning/Modellvisaren`](https://github.com/byggstyrning/Modellvisaren)
+(`viewer/`) and released with every Modellvisaren release, at the same version.
+
+three.js, That Open (`@thatopen/components`, `@thatopen/fragments`) and web-ifc are **inside** the package.
+Their versions are chosen and checked in Modellvisaren (`viewer/UPGRADING.md`), so an app picks up a That Open
+upgrade by updating this one package.
+
+## Installing
+
+The package is on GitHub Packages. Add an `.npmrc` beside the app's `package.json`:
+
+```
+@byggstyrning:registry=https://npm.pkg.github.com
+```
+
+You also need a GitHub token that can read packages, either in your user `.npmrc`
+(`//npm.pkg.github.com/:_authToken=...`) or from `gh auth token` with the `read:packages` scope. Then:
+
+```
+npm install @byggstyrning/viewer
+```
+
+## Serving the assets
+
+The viewer starts two workers and loads web-ifc's WebAssembly at runtime, from the package's `assets/` folder:
+`convert-worker.js`, `fragments-worker.mjs` and `web-ifc.wasm`. Serve them **on the page's own origin**
+(browsers start workers from the same origin only) and pass their folder as `assets`. Nothing is fetched from
+a CDN: the viewer works offline.
+
+With Vite, copy them into `public/` when you install, for example in `package.json`:
+
+```json
+"scripts": { "postinstall": "node -e \"require('fs').cpSync('node_modules/@byggstyrning/viewer/assets', 'public/viewer-assets', {recursive: true})\"" }
+```
+
+Then pass `assets: "/viewer-assets/"`.
+
+## Using it
+
+```js
+import { createViewer } from "@byggstyrning/viewer";
+import "@byggstyrning/viewer/viewer.css";
+
+const viewer = createViewer(document.getElementById("model"), {
+  assets: "/viewer-assets/",
+  lang: "sv",          // or "en"
+  theme: "dark",       // or "light"
+});
+
+viewer.on("select", ({ item }) => showProperties(item));   // item null: nothing selected
+viewer.on("progress", ({ id, share }) => setProgress(share));
+viewer.on("failed", ({ id, message }) => showError(message));
+
+await viewer.open({ file });                         // a File from <input type=file> or a drop
+await viewer.open({ url: "/models/A-40.ifc" });      // fetched whole
+await viewer.open({ name: "K.ifc", bytes });         // ArrayBuffer / Uint8Array
+await viewer.open({ name: "big.ifc", size, read: (offset, length) => readRange(offset, length) });
+
+viewer.close();       // empties the view
+viewer.destroy();     // when the component unmounts
+```
+
+The viewer fills its container, so give the container a size. Every `open` **adds** a model; models of one
+project stand where they belong to each other. A gigabyte IFC is best given as `file` or `read`, which are
+read in slices. `url` and `bytes` hold the whole file at once.
+
+In React, create it in an effect and destroy it on cleanup:
+
+```jsx
+useEffect(() => {
+  const viewer = createViewer(ref.current, { assets: "/viewer-assets/" });
+  viewer.on("select", ({ item }) => setItem(item));
+  viewer.open({ url });
+  return () => { viewer.destroy(); };
+}, [url]);
+```
+
+## Caching conversions
+
+Converting a big IFC takes time: 100 s for a 1.37 GB model. Converting it once and caching the result makes the
+next open take about 10 s. Give the viewer a cache, and give each open a `cacheKey` that changes when the file
+changes and includes `FORMAT`:
+
+```js
+import { FORMAT } from "@byggstyrning/viewer";
+
+const viewer = createViewer(el, {
+  assets: "/viewer-assets/",
+  cache: {
+    get: async (key) => { const bytes = await idbGet(key); return bytes ? { bytes } : null; },
+    put: (key, bytes) => idbSet(key, bytes),
+    drop: (key) => idbDelete(key),
+  },
+});
+viewer.open({ file, cacheKey: `${FORMAT}|${file.name}|${file.size}|${file.lastModified}` });
+```
+
+`get` returns the cached entry as any of the model sources above. An entry that will not load raises
+`cache-bad`, is dropped, and the IFC is read instead.
+
+## Events
+
+| Event | Detail |
+|---|---|
+| `ready` | `{ format }` - the viewer can open models (opens before this are queued) |
+| `progress` | `{ id, share }` - 0..1 of one open |
+| `opened` | `{ id, name, from }` - on screen; `from` is `"ifc"` or `"cache"` |
+| `failed` | `{ id?, message }` - an open that failed; without `id`, an error of the viewer's own |
+| `select` | `{ item }` - the picked element's attributes, property sets, quantities and type sets, or `null` |
+| `cached` | `{ key, bytes }` - a conversion handed to the cache |
+| `cache-bad` | `{ key }` - a cached entry that would not load |
+
+`on(type, listener)` returns the function that stops listening. `index.d.ts` has the shapes.
+
+## Matching your app's look
+
+Everything the viewer draws is under `.mv-root`, and its colours are CSS custom properties. Set them on
+`.mv-root` or on any element around it:
+
+```css
+.my-app .mv-root {
+  --mv-accent: hsl(var(--primary));
+  --mv-surface: hsl(var(--popover) / 0.92);
+  --mv-text: hsl(var(--popover-foreground));
+  --mv-font: inherit;
+}
+```
+
+The tokens are `--mv-surface`, `--mv-border`, `--mv-text`, `--mv-muted`, `--mv-hover`, `--mv-accent`,
+`--mv-on-accent`, `--mv-shadow`, `--mv-radius` and `--mv-font`. `theme: "light" | "dark"` (or `setTheme`) picks
+their defaults. The view itself has no background, so your page shows through.
+
+## Drawing your own things in the view
+
+`viewer.scene`, `viewer.camera` and `viewer.canvas` are the three.js scene, camera and canvas. Use the `THREE`
+the package exports (`import { THREE } from "@byggstyrning/viewer"`), never a second copy of three.js. Two
+copies do not share classes, and objects from one do not render in the other's scene.
+
+## Licences
+
+MIT for the viewer. The bundled components carry their own licences, listed in `THIRD-PARTY.txt` with their
+texts beside it. web-ifc is MPL-2.0.

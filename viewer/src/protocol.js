@@ -1,14 +1,14 @@
 /**
- * The version of the messages between the view and its host (src/main.js,
- * the table at the top): their types and their fields.
+ * The version of the messages between Modellvisaren's page and the app
+ * (src/page.js, the table at the top): their types and their fields. The page
+ * says it in its `ready`.
  *
- * The app is built together with the view, so it never sees another version.
- * claude-kit-byggstyrning's IFC viewer is not: it downloads the view from the update channel
- * (Modellvisaren-viewer-<version>.zip, VIEWER.json inside) and keeps the copy
- * it has when a release carries a protocol it does not know.
- *
+ * The app is built together with the page, so it never sees another version.
  * Raise it when a message is renamed or removed, or a field changes meaning.
  * A new message or a new optional field is not a change: a host ignores what
- * it does not know. Read by build.mjs into VIEWER.json as well.
+ * it does not know.
+ *
+ * Apps that embed the viewer do not use these messages: they call the library
+ * (src/index.js), whose version is the package's (@byggstyrning/viewer).
  */
 export const PROTOCOL = 1;

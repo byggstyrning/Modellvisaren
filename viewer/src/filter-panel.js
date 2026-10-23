@@ -4,7 +4,7 @@
  * whose property - an attribute, or a property in a property or quantity set,
  * the element's own or its type's - takes the values ticked.
  *
- * It decides what is HIDDEN and nothing else; main.js puts that on screen,
+ * It decides what is HIDDEN and nothing else; src/viewer.js puts that on screen,
  * together with the spaces setting (`hiddenIn`). The arithmetic is
  * src/filter.js.
  *
@@ -32,20 +32,22 @@ const MAX_VALUES = 500;
 const ALL = "*";
 
 /**
- * `models` is main.js's Map of the models on screen, each entry
+ * `$(name)` finds one of the panel's elements in the viewer's markup
+ * (src/markup.js, `data-mv="name"`). `models` is the viewer's Map of the models
+ * on screen, each entry
  * `{ model, name, classes }` with `classes` from filter.drawnClasses.
  * `changed()` is called whenever what is hidden changes. `locked(classKey)`
  * says a class is hidden by the app's own settings (IfcSpace), whatever the
  * panel says: its row is shown off and cannot be ticked.
  */
-export function createFilterPanel({ models, t, changed: hiddenChanged, locked = () => false }) {
-  const toggle = document.getElementById("filter-toggle");
-  const panel = document.getElementById("filter");
-  const classList = document.getElementById("filter-classes");
-  const scopeSelect = document.getElementById("filter-scope");
-  const keySelect = document.getElementById("filter-key");
-  const status = document.getElementById("filter-status");
-  const valueList = document.getElementById("filter-values");
+export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked = () => false }) {
+  const toggle = $("filter-toggle");
+  const panel = $("filter");
+  const classList = $("filter-classes");
+  const scopeSelect = $("filter-scope");
+  const keySelect = $("filter-key");
+  const status = $("filter-status");
+  const valueList = $("filter-values");
 
   /** Class keys switched off. */
   const off = new Set();
@@ -59,14 +61,14 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
   let reading = 0;
 
   toggle.title = t("Filter: IFC-klasser och egenskaper", "Filter: IFC classes and properties");
-  document.getElementById("filter-title").textContent = t("Filter", "Filter");
-  document.getElementById("filter-classes-title").textContent = t("IFC-klasser", "IFC classes");
-  document.getElementById("filter-property-title").textContent = t("Egenskap", "Property");
-  const reset = document.getElementById("filter-reset");
+  $("filter-title").textContent = t("Filter", "Filter");
+  $("filter-classes-title").textContent = t("IFC-klasser", "IFC classes");
+  $("filter-property-title").textContent = t("Egenskap", "Property");
+  const reset = $("filter-reset");
   reset.textContent = t("Återställ", "Reset");
   reset.title = t("Visa allt igen", "Show everything again");
-  const allOn = document.getElementById("filter-all");
-  const allOff = document.getElementById("filter-none");
+  const allOn = $("filter-all");
+  const allOff = $("filter-none");
   allOn.textContent = t("Alla", "All");
   allOff.textContent = t("Inga", "None");
 
@@ -78,7 +80,7 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
     for (const { classes: of } of models.values()) {
       for (const [k, { name, ids, count }] of of ?? []) {
         const known = found.get(k);
-        // `count` where a class has more than fragments drew (IfcAnnotation, main.js).
+        // `count` where a class has more than fragments drew (IfcAnnotation, viewer.js).
         found.set(k, { name: known?.name ?? SCHEMA_NAMES.get(k) ?? name, count: (known?.count ?? 0) + (count ?? ids.length) });
       }
     }
@@ -90,7 +92,7 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
 
   /** What is hidden has changed: the gear says whether a filter is on, and the view follows. */
   function changed() {
-    toggle.classList.toggle("filtering", off.size > 0 || active());
+    toggle.classList.toggle("mv-filtering", off.size > 0 || active());
     hiddenChanged();
   }
 
@@ -100,13 +102,13 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
     classList.replaceChildren();
     for (const [k, { name, count }] of classes()) {
       const row = document.createElement("label");
-      row.className = "filter-row";
+      row.className = "mv-filter-row";
       const box = document.createElement("input");
       box.type = "checkbox";
       box.checked = !off.has(k) && !locked(k);
       box.disabled = locked(k);
       if (box.disabled) {
-        row.classList.add("filter-locked");
+        row.classList.add("mv-filter-locked");
         row.title = t("Rum visas inte: slå på Visa rum (IfcSpace) under Inställningar",
           "Spaces are not shown: turn on Show spaces (IfcSpace) in Settings");
       }
@@ -120,11 +122,11 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
         changed();
       });
       const label = document.createElement("span");
-      label.className = "filter-name";
+      label.className = "mv-filter-name";
       label.textContent = name;
       label.title = row.title || name;
       const tally = document.createElement("span");
-      tally.className = "filter-count";
+      tally.className = "mv-filter-count";
       tally.textContent = number(count);
       row.append(box, label, tally);
       classList.append(row);
@@ -211,7 +213,7 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
     const found = values(scopedRows(), key);
     for (const { value, count } of found.slice(0, MAX_VALUES)) {
       const row = document.createElement("label");
-      row.className = "filter-row";
+      row.className = "mv-filter-row";
       const box = document.createElement("input");
       box.type = "checkbox";
       box.checked = chosen.has(value);
@@ -224,16 +226,16 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
         changed();
       });
       const label = document.createElement("span");
-      label.className = "filter-name";
+      label.className = "mv-filter-name";
       if (value === MISSING) {
-        label.classList.add("filter-missing");
+        label.classList.add("mv-filter-missing");
         label.textContent = t("(saknas)", "(not set)");
       } else {
         label.textContent = value === "" ? t("(tom)", "(empty)") : value;
       }
       label.title = label.textContent;
       const tally = document.createElement("span");
-      tally.className = "filter-count";
+      tally.className = "mv-filter-count";
       tally.textContent = number(count);
       row.append(box, label, tally);
       valueList.append(row);
@@ -409,7 +411,7 @@ export function createFilterPanel({ models, t, changed: hiddenChanged, locked = 
       status.textContent = "";
       scopeSelect.disabled = false;
       open(false);
-      toggle.classList.remove("filtering");
+      toggle.classList.remove("mv-filtering");
       toggle.hidden = true;
     },
     get open() { return !panel.hidden; },

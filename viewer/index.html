@@ -21,51 +21,14 @@
                form-action 'none'" />
 <title>Modellvisaren</title>
 <link rel="stylesheet" href="viewer.css" />
+<style>
+  /* Transparent all the way down: the app's theme shows through. */
+  html, body, #viewer { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+</style>
 </head>
 <body>
-  <div id="stage"></div>
-
-  <!-- The section tool. Labels are set by main.js in the app's language. -->
-  <div id="section" class="tool" hidden>
-    <span id="section-title" class="tool-title"></span>
-    <button type="button" data-axis="plan"></button>
-    <button type="button" data-axis="x"></button>
-    <button type="button" data-axis="y"></button>
-    <button type="button" data-axis="face" class="tool-face"></button>
-    <div class="tool-sweep">
-      <input id="section-slider" type="range" min="0" max="1000" value="500" />
-      <button type="button" id="section-flip" class="tool-icon">&#x21C5;</button>
-    </div>
-  </div>
-  <!-- The filter, behind the gear top right. Labels are set by src/filter-panel.js. -->
-  <button type="button" id="filter-toggle" class="corner-button" hidden>
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-      <path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.48.48 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.93 2h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.73 8.47a.47.47 0 0 0 .12.61l2.03 1.58a7.1 7.1 0 0 0 0 1.88l-2.03 1.58a.48.48 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54a7.03 7.03 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
-    </svg>
-  </button>
-  <div id="filter" class="panel" hidden>
-    <div class="panel-head">
-      <span id="filter-title" class="panel-title"></span>
-      <button type="button" id="filter-reset"></button>
-    </div>
-    <div class="panel-section">
-      <div class="panel-subhead">
-        <span id="filter-classes-title"></span>
-        <span>
-          <button type="button" id="filter-all"></button>
-          <button type="button" id="filter-none"></button>
-        </span>
-      </div>
-      <div id="filter-classes" class="filter-list"></div>
-    </div>
-    <div class="panel-section">
-      <div class="panel-subhead"><span id="filter-property-title"></span></div>
-      <select id="filter-scope"></select>
-      <select id="filter-key" disabled></select>
-      <div id="filter-status" class="filter-status"></div>
-      <div id="filter-values" class="filter-list"></div>
-    </div>
-  </div>
+  <!-- The viewer fills this; src/page.js puts it there and talks to the app. -->
+  <div id="viewer"></div>
   <script src="viewer.js"></script>
 </body>
 </html>

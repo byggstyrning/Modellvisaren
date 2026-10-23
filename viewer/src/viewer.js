@@ -1,0 +1,1028 @@
+/**
+ * The viewer: one IFC or several side by side, orbit / pan / zoom, a section
+ * tool, a filter, and a click on an element gives its properties.
+ *
+ *   const viewer = createViewer(container, { assets, lang, theme, showSpaces, cache });
+ *   viewer.on("select", ({ item }) => ...);
+ *   await viewer.open({ name: "A-40.ifc", file });
+ *
+ * This is the library every app embeds (src/index.js exports it). It DECIDES
+ * NOTHING about files or panes: a host hands it models (src/sources.js says in
+ * what shapes) and hears back through events; the properties come out as plain
+ * JSON (src/engine/props.js) for the host to show however it shows things.
+ * Modellvisaren's own page (src/page.js) is one host: it turns the app's
+ * WebView2 messages into these calls.
+ *
+ * Every `open` ADDS a model; `close` empties the view. The opens run one after
+ * another, so only one conversion holds web-ifc's memory at a time, and each
+ * open's events carry its `id`.
+ *
+ * Events (`on(type, listener)`; `on` returns the function that stops listening):
+ *   ready      {format}                 the viewer can open models
+ *   progress   {id, share}              0..1 of an open
+ *   opened     {id, name, from}         on screen; from "ifc" or "cache"
+ *   failed     {id?, message}           an open that failed; no id = the viewer's own error
+ *   select     {item}                   the picked item's properties, or item null
+ *   cached     {key, bytes}             a conversion handed to the cache
+ *   cache-bad  {key}                    a cached model that would not load (the IFC was read instead)
+ *
+ * The viewer draws two pieces of UI itself, inside its container: the section
+ * tool bottom left and the filter behind the gear top right
+ * (src/filter-panel.js). IfcAnnotations are drawn too, as the standard means
+ * them: their text and lines (src/annotations.js reads them while the model
+ * converts, src/annotation-view.js draws them). Fragments alone drops them.
+ *
+ * Everything That Open does is behind src/engine/ (BESLUT 17).
+ */
+
+import * as THREE from "three";
+import { createEngine } from "./engine/index.js";
+import { AXES, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
+import { createGizmo } from "./gizmo.js";
+import { readSlices } from "./slices.js";
+import { toReader } from "./sources.js";
+import { classKey } from "./filter.js";
+import { createFilterPanel } from "./filter-panel.js";
+import { packCache, unpackCache } from "./annotations.js";
+import { drawAnnotations } from "./annotation-view.js";
+import { MARKUP } from "./markup.js";
+
+/**
+ * The fragments format the viewer reads and writes, stamped in by build.mjs.
+ * A host's cache key must include it: a cached model from another fragments
+ * version is never loaded, it is converted again. The suffix: a cache entry is
+ * the .frag with the model's annotations after it (annotations.packCache);
+ * entries cached before carry none, so they are converted once more rather
+ * than shown without their annotations.
+ */
+// eslint-disable-next-line no-undef
+export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-1`;
+
+/** The size of the slices a model is read and converted in. */
+const DEFAULT_SLICE = 32 * 1024 * 1024;
+
+/** The colour of the picked item. */
+const HIGHLIGHT = new THREE.Color("#2f80ff");
+
+// CASE-INSENSITIVE on purpose: fragments keeps the category as the schema
+// writes it (`IfcSpace`) in one place and upper-case (`IFCSPACE`) in another,
+// and a pattern that matches nothing hides nothing WITHOUT failing - the
+// setting just looks dead (Koordinatverktyget, viewer/src/world.js). The
+// filter keys every class by its upper-case name (filter.classKey) for the
+// same reason.
+const SPACES = classKey("IfcSpace");
+const ANNOTATIONS = classKey("IfcAnnotation");
+
+/**
+ * Puts a viewer in `container` (which it fills) and returns its handle.
+ *
+ * options:
+ *   assets      URL of the folder with fragments-worker.mjs, convert-worker.js and
+ *               web-ifc.wasm (the package's assets/), on the page's own origin:
+ *               workers cannot load from another. Default "./".
+ *   lang        "sv" (default) or "en": the tools' labels and the messages.
+ *   theme       "dark" (default) or "light": the tools' default colours (viewer.css).
+ *   showSpaces  draw IfcSpace (default false: a room is a solid box that hides
+ *               the building and takes the clicks meant for its walls).
+ *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
+ *               used for opens that carry a cacheKey; see README.
+ *   slice       bytes per slice a model is read in (default 32 MiB).
+ */
+export function createViewer(container, options = {}) {
+  const english = options.lang === "en";
+  const t = (sv, en) => (english ? en : sv);
+  const assets = new URL(options.assets ?? "./", document.baseURI).href.replace(/\/?$/, "/");
+  const cache = options.cache ?? null;
+  const defaultSlice = options.slice ?? DEFAULT_SLICE;
+  let showSpaces = Boolean(options.showSpaces);
+
+  // ------------------------------------------------------------ events
+
+  const listeners = new Map();
+  function on(type, listener) {
+    if (!listeners.has(type)) {
+      listeners.set(type, new Set());
+    }
+    listeners.get(type).add(listener);
+    return () => listeners.get(type)?.delete(listener);
+  }
+  function emit(type, detail) {
+    for (const listener of listeners.get(type) ?? []) {
+      try {
+        listener(detail);
+      } catch (error) {
+        console.error(`viewer "${type}" listener`, error);
+      }
+    }
+  }
+  /** An error of the viewer's own, not of one open. */
+  function report(error) {
+    emit("failed", { message: String(error?.message ?? error) });
+  }
+
+  /**
+   * web-ifc runs in 32-bit WebAssembly: 4 GB at most, and a model that needs
+   * more ends in an abort or an allocation error whose text means nothing to a
+   * user. Say what it is, with the size.
+   */
+  function tooBig(error, size) {
+    const text = String(error?.message ?? error);
+    if (/memory|OOM|Aborted|allocat|RangeError|out of bounds/i.test(text)) {
+      const gb = (size / 1e9).toLocaleString(english ? "en-GB" : "sv-SE", { maximumFractionDigits: 1 });
+      const failure = new Error(t(
+        `Modellen (${gb} GB) är för stor för visarens IFC-läsare, som har 4 GB minne. (${text})`,
+        `The model (${gb} GB) is too large for the viewer's IFC reader, which has 4 GB of memory. (${text})`));
+      failure.fatal = true;
+      return failure;
+    }
+    return error;
+  }
+
+  // ------------------------------------------------------------ the elements
+
+  const root = document.createElement("div");
+  root.className = "mv-root";
+  root.lang = english ? "en" : "sv";
+  root.dataset.theme = options.theme === "light" ? "light" : "dark";
+  root.tabIndex = -1;
+  root.innerHTML = MARKUP;
+  container.append(root);
+  /** One of the viewer's own elements (src/markup.js), never one of the host's. */
+  const $ = (name) => root.querySelector(`[data-mv="${name}"]`);
+  const stage = $("stage");
+
+  /** Every window listener the viewer adds goes when it is destroyed. */
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+
+  const engine = createEngine(stage, { assets });
+
+  /**
+   * For tests and a debugger: the viewer's state, read-only by convention and
+   * NOT part of the API - it changes without notice. The canary checks
+   * (test/canary/run.mjs) drive the viewer through it.
+   */
+  const debug = { engine, stage: "starting" };
+
+  // ------------------------------------------------------------ the models
+
+  /**
+   * The models on screen, by fragments modelId, each with its file name and its
+   * drawn IFC classes (`classes`, filter.drawnClasses). Fragments lays each
+   * model after the first in the first one's coordinates (autoCoordinate), so
+   * the models of one project stand where they belong to each other.
+   */
+  const models = new Map();
+  /** The picked item: `{ model, localId }`, or null. */
+  let picked = null;
+  /** Bumped per close, so an open that was closed on its way throws itself away. */
+  let generation = 0;
+  /** The opens run one after another: one conversion at a time, in the order asked. */
+  let queue = Promise.resolve();
+  /** For unique fragments modelIds, and ids for opens the host gave none. */
+  let serial = 0;
+  /** Throws away the conversion worker that is running, if one is. */
+  let stopConversion = null;
+  let destroyed = false;
+
+  /** The box around every model on screen (empty with none). */
+  function boxOfAll() {
+    const box = new THREE.Box3();
+    for (const { model } of models.values()) {
+      box.union(model.box);
+    }
+    return box;
+  }
+
+  Object.assign(debug, {
+    models: () => [...models.values()],
+    box: boxOfAll,
+    lookAt: engine.lookAt,
+    camera: engine.cameraState,
+    capped: engine.capped,
+    onScreen: (point) => new THREE.Vector3(...point).project(engine.camera).toArray(),
+    select: (localId, index = 0) => {
+      const entry = [...models.values()][index];
+      return select(entry && localId !== null ? { model: entry.model, localId } : null);
+    },
+  });
+
+  /** Takes every model off the screen and out of the fragments worker. */
+  async function clearModels() {
+    picked = null;
+    section.off();
+    filter.clear();
+    const gone = [...models.values()];
+    models.clear();
+    for (const { model, annotations } of gone) {
+      annotations?.dispose();
+      await engine.dispose(model);
+    }
+  }
+
+  /**
+   * Opens one model. With a cache and a cacheKey, a cached conversion is
+   * loaded straight into the fragments worker - no IFC parse at all. Without
+   * one, or when the cached one will not load, the IFC is converted, and the
+   * result is handed to the cache AFTER the model is on screen.
+   * `{ id, name, from }`, or null when a close cancelled it.
+   */
+  async function openNow(source, id, mine) {
+    await engine.ready;
+    if (mine !== generation) {
+      return null;
+    }
+    const name = source.name ?? source.file?.name ?? "model.ifc";
+    const slice = source.slice ?? defaultSlice;
+    const key = source.cacheKey ?? null;
+    const modelId = `${++serial}:${name}`;
+    const progress = (share) => emit("progress", { id, share });
+    progress(0);
+
+    let loaded = null;
+    let annotations = null;
+    let from = "ifc";
+    const cached = key && cache ? await cache.get(key).catch((error) => {
+      console.warn("cache", error);
+      return null;
+    }) : null;
+    if (cached) {
+      try {
+        ({ loaded, annotations } = await loadCached(cached, slice, modelId, progress));
+        from = "cache";
+      } catch (error) {
+        // A cache entry that will not load is the cache's problem, not the
+        // model's: say so, drop it, and read the IFC instead.
+        console.warn("cached model would not load", error);
+        emit("cache-bad", { key });
+        await Promise.resolve(cache.drop?.(key)).catch(() => {});
+      }
+    }
+    if (mine !== generation) {
+      if (loaded) {
+        await engine.dispose(loaded);
+      }
+      return null;
+    }
+    let converted = null;
+    if (!loaded) {
+      const result = await convert(source, slice, modelId, mine, progress);
+      if (!result) {
+        return null;
+      }
+      ({ loaded, annotations } = result);
+      converted = result.bytes;
+    }
+    if (!(await show(loaded, name, mine, annotations))) {
+      return null;
+    }
+    debug.from = from;
+    emit("opened", { id, name, from });
+    if (converted && key && cache && mine === generation) {
+      // The bytes are the worker's output, exactly what was just loaded, with
+      // the annotations after them.
+      try {
+        const packed = packCache(converted, annotations);
+        await cache.put(key, packed);
+        emit("cached", { key, bytes: packed.byteLength });
+      } catch (error) {
+        console.warn("could not cache the model", error);
+      }
+    }
+    return { id, name, from };
+  }
+
+  /** A cached model, read in slices and loaded into the fragments worker. */
+  async function loadCached(cached, slice, modelId, progress) {
+    debug.stage = "reading cache";
+    const reader = await toReader(cached);
+    const parts = await readSlices(reader, slice, { onProgress: (share) => progress(share * 0.9) });
+    const bytes = new Uint8Array(reader.size);
+    let at = 0;
+    for (const part of parts) {
+      bytes.set(part, at);
+      at += part.byteLength;
+    }
+    const entry = unpackCache(bytes);
+    const loaded = await engine.load(entry.frag, modelId);
+    progress(1);
+    return { loaded, annotations: entry.annotations };
+  }
+
+  /**
+   * Converts the IFC: its slices first (the first third of the progress bar),
+   * then web-ifc reads them through a callback while fragments converts (the
+   * rest). The slices are dropped as soon as the conversion is done.
+   */
+  async function convert(source, slice, modelId, mine, progress) {
+    debug.stage = "reading";
+    const reader = await toReader(source);
+    const slices = await readSlices(reader, slice, { onProgress: (share) => progress(share / 3) });
+    if (mine !== generation) {
+      return null;
+    }
+    debug.stage = "converting";
+    let bytes;
+    let annotations;
+    try {
+      ({ bytes, annotations } = await convertInWorker(slices, slice, (share) => progress(1 / 3 + (share * 2) / 3)));
+    } catch (error) {
+      throw tooBig(error, reader.size);
+    }
+    if (mine !== generation) {
+      return null;
+    }
+    // engine.load copies the bytes: they are wanted for the cache afterwards.
+    const loaded = await engine.load(bytes, modelId);
+    if (mine !== generation) {
+      await engine.dispose(loaded);
+      return null;
+    }
+    return { loaded, bytes, annotations };
+  }
+
+  /**
+   * Runs the conversion in convert-worker.js. The slices are TRANSFERRED to it
+   * (the viewer keeps no copy) and the converted bytes are transferred back.
+   * One worker per conversion, closed afterwards: a WebAssembly abort (a model
+   * too big for web-ifc's 4 GB) leaves its module unusable, and a worker that is
+   * thrown away takes that with it - the page never needs restarting.
+   */
+  function convertInWorker(slices, slice, onProgress) {
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(new URL("convert-worker.js", assets));
+      debug.converter = worker;
+      const finish = () => {
+        worker.terminate();
+        debug.converter = null;
+        stopConversion = null;
+      };
+      // A close while converting: the worker and its gigabytes go at once.
+      stopConversion = () => {
+        finish();
+        reject(new Error("the conversion was cancelled"));
+      };
+      worker.onmessage = ({ data }) => {
+        if (data.type === "progress") {
+          onProgress(data.share);
+        } else if (data.type === "done") {
+          finish();
+          resolve({ bytes: data.bytes, annotations: data.annotations });
+        } else if (data.type === "error") {
+          finish();
+          reject(new Error(data.message));
+        }
+      };
+      worker.onerror = (event) => {
+        finish();
+        reject(new Error(event.message || "the conversion worker stopped"));
+      };
+      worker.postMessage({
+        slices,
+        slice,
+        wasmPath: assets,
+        webIfc: engine.webIfcSettings(),
+      }, slices.map((part) => part.buffer));
+    });
+  }
+
+  /**
+   * Puts a loaded model on screen beside the ones already there, and frames
+   * them all. False when a close came while it was being put up.
+   */
+  async function show(model, name, mine, annotations) {
+    models.set(model.modelId, { model, name });
+    debug.stage = "converted";
+    const entry = models.get(model.modelId);
+    entry.classes = await classesOf(model);
+    if (annotations?.annotations?.length > 0) {
+      entry.annotations = drawAnnotations(annotations, model);
+      engine.scene.add(entry.annotations.group);
+      // A row in the filter even when fragments drew none of them.
+      const known = entry.classes.get(ANNOTATIONS);
+      entry.classes.set(ANNOTATIONS, {
+        name: known?.name ?? "IfcAnnotation",
+        ids: known?.ids ?? [],
+        count: Math.max(known?.ids.length ?? 0, entry.annotations.count),
+      });
+    }
+    debug.annotations = annotations ?? null;
+    filter.refresh();
+    await applyVisibility(model);
+    debug.stage = "updating";
+    await engine.update();
+    debug.stage = "fitting";
+    fit(false);
+    if (mine !== generation) {
+      // Closed while it was being put up: the close has taken it down again.
+      return false;
+    }
+    // The cut's range was the box of the models before this one: it starts over.
+    section.reset();
+    debug.stage = "opened";
+    return true;
+  }
+
+  /**
+   * Frames every model, on the models' own boxes: they are known before every
+   * tile has streamed in. The zoom limits, and waiting for a view that has no
+   * size yet, are the engine's (engine.fit).
+   */
+  function fit(smooth = true) {
+    engine.fit(boxOfAll(), smooth);
+  }
+
+  // ------------------------------------------------------- spaces and filter
+
+  /** A model's drawn IFC classes, for the filter. A model that will not answer has none. */
+  async function classesOf(model) {
+    try {
+      return await model.classes();
+    } catch (error) {
+      console.warn("classes", error);
+      return new Map();
+    }
+  }
+
+  const filter = createFilterPanel({
+    $,
+    models,
+    t,
+    changed: () => applyVisibility().catch(report),
+    locked: (k) => k === SPACES && !showSpaces,
+  });
+  debug.filter = filter;
+
+  /**
+   * Puts what is hidden on screen, in one model or in every model: the IfcSpaces
+   * unless the setting shows them, and whatever the filter hides. Hidden
+   * elements are not picked either; one that is selected when it is hidden is
+   * let go. Never fails a model: one that will not answer is drawn whole.
+   */
+  async function applyVisibility(only) {
+    for (const entry of only ? [models.get(only.modelId)] : [...models.values()]) {
+      if (!entry) {
+        continue;
+      }
+      const { model } = entry;
+      try {
+        debug.spaces = entry.classes?.get(SPACES)?.ids.length ?? 0;
+        if (entry.annotations) {
+          entry.annotations.group.visible = filter.shows(ANNOTATIONS);
+        }
+        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
+        await model.setHidden(hidden);
+        if (picked?.model === model && hidden.has(picked.localId)) {
+          await select(null);
+        }
+        await engine.update();
+      } catch (error) {
+        console.warn("visibility", error);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ section
+
+  /**
+   * The section tool, bottom left: one cut at a time. Plan (horizontal), X or Y
+   * in the IFC's terms, or FACE: arm it, click a face in the model, and the cut
+   * is laid on that face, facing the viewer, so what is in front of it is cut
+   * away. The slider then moves the cut along its direction, the flip keeps the
+   * other side. The arithmetic is src/section.js.
+   *
+   * The plane is a renderer clipping plane, so it cuts everything drawn, and
+   * the engine hands it to each model's worker so picking agrees with what is
+   * on screen.
+   *
+   * The cut is also DRAWN (src/gizmo.js): a translucent plane where it is, and a
+   * double arrow through it that is grabbed and dragged along the cut's
+   * direction. A press on the arrow is the drag's alone - not an orbit, not a
+   * pick - and the slider follows it.
+   */
+  const section = (() => {
+    const tool = $("section");
+    const slider = $("section-slider");
+    const flip = $("section-flip");
+    const buttons = [...tool.querySelectorAll("button[data-axis]")];
+    const cut = new THREE.Plane();
+    /** The active cut's name ("plan", "x", "y", "face") or null. */
+    let mode = null;
+    let direction = null;
+    let flipped = false;
+    /** True between pressing "face" and clicking a face in the model. */
+    let armed = false;
+    let span = { min: 0, max: 1 };
+    const gizmo = createGizmo(engine.scene);
+    /** The cut's current offset along `direction`, in scene metres. */
+    let offset = 0;
+    /** While the arrow is being dragged: where the press started. */
+    let dragging = null;
+
+    $("section-title").textContent = t("Snitt", "Section");
+    const LABELS = {
+      plan: [t("Plan", "Plan"), t("Horisontellt snitt, som en planritning", "Horizontal cut, like a plan drawing")],
+      x: ["X", t("Snitt vinkelrätt mot X", "Cut across X")],
+      y: ["Y", t("Snitt vinkelrätt mot Y", "Cut across Y")],
+      face: [t("Klicka yta", "Pick face"), t(
+        "Klicka sedan på en yta i modellen: snittet läggs i ytan och skär bort det som är framför den",
+        "Then click a face in the model: the cut is laid on that face and removes what is in front of it")],
+    };
+    for (const button of buttons) {
+      const [label, hint] = LABELS[button.dataset.axis];
+      button.textContent = label;
+      button.title = hint;
+    }
+    flip.title = t("Visa andra sidan", "Show the other side");
+    slider.title = t("Dra för att flytta snittet", "Drag to move the cut");
+
+    const boxOf = () => {
+      const box = boxOfAll();
+      return { min: box.min.toArray(), max: box.max.toArray() };
+    };
+
+    function mark(name) {
+      for (const button of buttons) {
+        button.classList.toggle("on", button.dataset.axis === name);
+      }
+    }
+
+    function apply() {
+      if (!direction) {
+        return;
+      }
+      const at = span.min + (span.max - span.min) * (Number(slider.value) / 1000);
+      moveTo(at);
+    }
+
+    /** Puts the cut at `at` (clamped to the model), the gizmo and the slider with it. */
+    function moveTo(at) {
+      offset = Math.min(span.max, Math.max(span.min, at));
+      const { normal, constant } = cutAt(direction, offset, flipped);
+      cut.normal.set(...normal);
+      cut.constant = constant;
+      slider.value = String(Math.round(((offset - span.min) / (span.max - span.min)) * 1000));
+      gizmo.place(direction, offset, boxOfAll());
+      gizmo.fitToView(engine.camera, canvas.clientHeight);
+      engine.update();
+    }
+
+    /** Puts a cut along `along` at `offset` (the middle of the model when omitted). */
+    function place(name, along, offset) {
+      span = cutRange(along, boxOf());
+      direction = along;
+      mode = name;
+      flipped = false;
+      engine.setCut(cut, true);
+      tool.classList.add("active");
+      mark(name);
+      // Exactly where asked (a face cut starts IN the face), not rounded to
+      // the slider's thousandths; moveTo sets the slider from it.
+      moveTo(offset === undefined ? (span.min + span.max) / 2 : offset);
+    }
+
+    function arm(on) {
+      armed = on;
+      stage.classList.toggle("picking-face", on);
+      tool.classList.toggle("armed", on);
+      mark(on ? "face" : mode);
+    }
+
+    function choose(name) {
+      if (models.size === 0) {
+        return;
+      }
+      if (name === "face") {
+        // Pressed again while armed, or while a face cut is on: off.
+        if (armed || mode === "face") {
+          arm(false);
+          off();
+        } else {
+          arm(true);
+        }
+        return;
+      }
+      arm(false);
+      if (name === mode) {
+        off();
+        return;
+      }
+      place(name, AXES[name]);
+    }
+
+    /**
+     * The click that ends an armed "face": true when it was taken (whether or
+     * not it hit anything), so that click selects nothing.
+     */
+    function takeClick(hit) {
+      if (!armed) {
+        return false;
+      }
+      arm(false);
+      if (!hit || !hit.point) {
+        return true;
+      }
+      const view = hit.point.clone().sub(engine.camera.position).normalize();
+      // A hit with no normal still gets a cut: square to the line of sight.
+      const normal = hit.normal ? hit.normal.toArray() : view.clone().negate().toArray();
+      const face = fromFace(normal, hit.point.toArray(), view.toArray());
+      place("face", face.direction, face.offset);
+      return true;
+    }
+
+    function off() {
+      mode = null;
+      direction = null;
+      gizmo.hide();
+      engine.setCut(cut, false);
+      tool.classList.remove("active");
+      mark(armed ? "face" : null);
+      engine.update();
+    }
+
+    for (const button of buttons) {
+      button.addEventListener("click", () => choose(button.dataset.axis));
+    }
+    slider.addEventListener("input", apply);
+    flip.addEventListener("click", () => {
+      flipped = !flipped;
+      apply();
+    });
+    // The tool is a sibling of the stage, not inside it, so a press on it is
+    // neither an orbit (camera-controls listens on the canvas) nor a pick
+    // (onStage below).
+
+    // ---- dragging the arrow. Window, capture phase, registered BEFORE the
+    // picking listeners below: a press on the arrow stops right here, so
+    // camera-controls never starts an orbit and no click selects anything.
+    const { canvas } = engine;
+    // The arrow keeps its size on screen as the camera moves (gizmo.fitToView).
+    engine.onCameraMove(() => gizmo.fitToView(engine.camera, canvas.clientHeight));
+    const ndcOf = (event) => {
+      const box = canvas.getBoundingClientRect();
+      return new THREE.Vector2(
+        ((event.clientX - box.left) / box.width) * 2 - 1,
+        -((event.clientY - box.top) / box.height) * 2 + 1,
+      );
+    };
+    const rayOf = (event) => {
+      const caster = new THREE.Raycaster();
+      caster.setFromCamera(ndcOf(event), engine.camera);
+      return caster.ray;
+    };
+
+    window.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !direction || !stage.contains(event.target)
+          || !gizmo.onArrow(ndcOf(event), engine.camera)) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      dragging = { y: event.clientY, from: offset };
+      engine.setCameraEnabled(false);
+      gizmo.hot(true);
+      stage.classList.add("dragging-cut");
+    }, { capture: true, signal });
+
+    window.addEventListener("pointermove", (event) => {
+      if (dragging) {
+        event.stopImmediatePropagation();
+        const ray = rayOf(event);
+        const along = offsetAlongAxis(
+          gizmo.centre.toArray(), direction, ray.origin.toArray(), ray.direction.toArray());
+        // Looking straight along the axis (down on a plan cut) there is no
+        // closest point: then up and down the screen moves the cut.
+        const at = along ?? dragging.from
+          + ((dragging.y - event.clientY) / canvas.clientHeight) * (span.max - span.min);
+        moveTo(at);
+        return;
+      }
+      if (direction && stage.contains(event.target) && event.buttons === 0) {
+        const over = gizmo.onArrow(ndcOf(event), engine.camera);
+        gizmo.hot(over);
+        stage.classList.toggle("over-cut", over);
+      }
+    }, { capture: true, signal });
+
+    const endDrag = (event) => {
+      if (!dragging) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      dragging = null;
+      engine.setCameraEnabled(true);
+      gizmo.hot(false);
+      stage.classList.remove("dragging-cut");
+    };
+    window.addEventListener("pointerup", endDrag, { capture: true, signal });
+    window.addEventListener("pointercancel", endDrag, { capture: true, signal });
+
+    debug.section = {
+      choose,
+      off,
+      get mode() { return mode; },
+      get armed() { return armed; },
+      get offset() { return offset; },
+      get dragging() { return dragging !== null; },
+      gizmo,
+      plane: cut,
+      slider,
+    };
+    return {
+      off,
+      takeClick,
+      get armed() { return armed; },
+      disarm: () => arm(false),
+      reset() {
+        arm(false);
+        off();
+        tool.hidden = false;
+      },
+      /** No model: no cut and no tool. */
+      hide() {
+        arm(false);
+        off();
+        tool.hidden = true;
+      },
+    };
+  })();
+
+  // ------------------------------------------------------------------ picking
+
+  /**
+   * Picks `{ model, localId }`, or nothing (null). One item at a time across
+   * all the models: picking in one lets go of what was picked in another. The
+   * item says which file it is from.
+   */
+  async function select(target) {
+    if (models.size === 0) {
+      return;
+    }
+    const previous = picked?.model;
+    picked = target;
+    if (previous && previous !== target?.model && models.has(previous.modelId)) {
+      await previous.resetHighlight();
+    }
+    for (const entry of models.values()) {
+      entry.annotations?.mark(target?.annotation ?? null, HIGHLIGHT);
+    }
+    if (target?.annotation) {
+      await selectAnnotation(target);
+      return;
+    }
+    if (target === null) {
+      await engine.update();
+      emit("select", { item: null });
+      return;
+    }
+    await target.model.resetHighlight();
+    await target.model.highlight([target.localId], HIGHLIGHT);
+    await engine.update();
+    const [item] = await target.model.items([target.localId]);
+    if (picked !== target) {
+      return;
+    }
+    item.file = models.get(target.model.modelId)?.name ?? "";
+    emit("select", { item });
+  }
+
+  /**
+   * An annotation picked: its properties as fragments has them when it kept the
+   * item (it keeps the attributes and sets of an annotation it drew no geometry
+   * for, when it keeps them at all), else what the IFC's annotation says itself.
+   */
+  async function selectAnnotation(target) {
+    await target.model.resetHighlight();
+    await engine.update();
+    const { annotation } = target;
+    let known = null;
+    try {
+      [known] = await target.model.items([annotation.id]);
+    } catch (error) {
+      console.warn("annotation data", error);
+    }
+    if (picked !== target) {
+      return;
+    }
+    const item = known?.category
+      ? known
+      : {
+        localId: annotation.id, category: "IFCANNOTATION", guid: "", name: annotation.name, type: null,
+        attributes: [{ name: "Name", value: annotation.name }], groups: [],
+      };
+    const texts = annotation.texts.map((x) => x.text).filter(Boolean);
+    if (texts.length > 0) {
+      item.groups.unshift({ name: "IfcTextLiteral", origin: "instance",
+        properties: texts.map((value, i) => ({ name: texts.length > 1 ? `Literal ${i + 1}` : "Literal", value })) });
+    }
+    item.file = models.get(target.model.modelId)?.name ?? "";
+    emit("select", { item });
+  }
+
+  /**
+   * What is under the pointer: every model is asked, and the hit nearest the
+   * camera wins - a model in front hides the one behind it, as on screen.
+   */
+  async function pick(event) {
+    if (models.size === 0) {
+      return;
+    }
+    const eye = engine.camera.position;
+    let hit = null;
+    let model = null;
+    for (const entry of [...models.values()]) {
+      const found = await entry.model.raycast(event.clientX, event.clientY);
+      if (found && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
+        hit = found;
+        model = entry.model;
+      }
+    }
+    debug.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray() };
+    if (section.takeClick(hit)) {
+      return;
+    }
+    // The annotations are the viewer's own drawing: asked with three's
+    // raycaster, and nearer than the model's hit they win.
+    const ray = new THREE.Raycaster();
+    const rect = engine.canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1), engine.camera);
+    ray.clippingPlanes = engine.clippingPlanes();
+    let label = null;
+    for (const entry of models.values()) {
+      const found = entry.annotations?.hit(ray);
+      if (found && (!label || found.distance < label.distance)) {
+        label = { ...found, model: entry.model };
+      }
+    }
+    if (label && (!hit || label.distance <= hit.point.distanceTo(eye))) {
+      await select({ model: label.model, localId: label.annotation.id, annotation: label.annotation });
+      return;
+    }
+    await select(hit && models.has(model.modelId) ? { model, localId: hit.localId } : null);
+  }
+
+  /**
+   * A click is a press and release in nearly the same place. Anything further is
+   * an orbit or a pan, and must not change the selection under it.
+   *
+   * Listened for on the WINDOW in the capture phase. camera-controls takes the
+   * pointer on the canvas and the release never bubbled up to the stage: a
+   * drag orbited and a click selected nothing. A synthetic event dispatched on
+   * the stage in a test passes either way, which is how it got through the
+   * bench once.
+   */
+  let pressed = null;
+  const onStage = (event) => stage.contains(event.target);
+  // The canvas takes keyboard focus on a press, so Esc and F reach the viewer after a click.
+  engine.canvas.tabIndex = -1;
+  window.addEventListener("pointerdown", (event) => {
+    if (onStage(event)) {
+      engine.canvas.focus({ preventScroll: true });
+    }
+    pressed = event.button === 0 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
+  }, { capture: true, signal });
+  window.addEventListener("pointerup", (event) => {
+    if (pressed && event.button === 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
+      pick(event).catch(report);
+    }
+    pressed = null;
+  }, { capture: true, signal });
+
+  /**
+   * The keys, while the focus is in the viewer (a click on the model puts it
+   * there): Esc first cancels a "pick face" that is waiting for its click, then
+   * closes the filter panel, then clears the SELECTION - a cut that is on
+   * stays, as does the filter; F frames every model. Keys pressed elsewhere on
+   * the host's page are the host's: it calls clearSelection() or fit().
+   */
+  root.addEventListener("keydown", (event) => {
+    // Typing in the filter panel's lists is not a shortcut.
+    if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) {
+      if (event.key === "Escape") {
+        event.target.blur();
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      if (section.armed) {
+        section.disarm();
+        return;
+      }
+      if (filter.open) {
+        filter.close();
+        return;
+      }
+      select(null).catch(report);
+    } else if (event.key === "f" || event.key === "F") {
+      fit();
+    }
+  }, { signal });
+
+  // ------------------------------------------------------------------ the API
+
+  const ready = engine.ready.then(() => {
+    debug.stage = "ready";
+    emit("ready", { format: FORMAT });
+  });
+  ready.catch(report);
+
+  return {
+    /** Settles when the viewer can open models (it queues opens before that anyway). */
+    ready,
+    /** The fragments format: put it in your cache keys (see FORMAT). */
+    format: FORMAT,
+
+    /**
+     * ADDS a model to the view. `source`: `{ name?, id?, cacheKey?, slice? }`
+     * with one of `file`, `bytes`, `url`, or `read` + `size` (src/sources.js).
+     * Resolves to `{ id, name, from }` once it is on screen, or null when a
+     * close() cancelled it; rejects when it fails (a "failed" event says so too).
+     */
+    open(source) {
+      if (destroyed) {
+        return Promise.reject(new Error("the viewer was destroyed"));
+      }
+      const mine = generation;
+      const id = source.id ?? `open-${++serial}`;
+      const task = queue.then(() => openNow(source, id, mine));
+      queue = task.catch(() => {});
+      return task.catch((error) => {
+        // An open that was closed on its way is not a failure: its worker is
+        // gone and its source no longer wanted.
+        if (mine !== generation) {
+          return null;
+        }
+        emit("failed", { id, message: String(error?.message ?? error) });
+        throw error;
+      });
+    },
+
+    /** Empties the view: every model goes, also one that is still opening. */
+    async close() {
+      generation++;
+      stopConversion?.();
+      section.hide();
+      await clearModels();
+      await engine.update();
+      debug.stage = "closed";
+    },
+
+    /** Frames every model. */
+    fit,
+    /** Lets go of the selection (and of a "pick face" waiting for its click). */
+    clearSelection() {
+      section.disarm();
+      return select(null);
+    },
+    /** "light" or "dark": the tools' default colours. */
+    setTheme(theme) {
+      root.dataset.theme = theme === "light" ? "light" : "dark";
+    },
+    /** Draws IfcSpace, or not. */
+    setShowSpaces(on) {
+      if (Boolean(on) === showSpaces) {
+        return;
+      }
+      showSpaces = Boolean(on);
+      filter.redraw();
+      applyVisibility().catch(report);
+    },
+
+    on,
+
+    /**
+     * The three.js scene and camera, for a host that draws things of its own
+     * in the view (markers, measurements). Use the THREE the library exports,
+     * not another copy. The camera object changes when the view does: read it
+     * when you need it.
+     */
+    get scene() {
+      return engine.scene;
+    },
+    get camera() {
+      return engine.camera;
+    },
+    get canvas() {
+      return engine.canvas;
+    },
+
+    /** Stops everything, frees the WebGL context and the workers, and takes the viewer out of the container. */
+    async destroy() {
+      if (destroyed) {
+        return;
+      }
+      destroyed = true;
+      generation++;
+      stopConversion?.();
+      lifetime.abort();
+      await clearModels().catch(() => {});
+      engine.destroy();
+      listeners.clear();
+      root.remove();
+    },
+
+    /** Unstable internals for tests; not part of the API. */
+    debug,
+  };
+}

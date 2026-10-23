@@ -23,12 +23,12 @@ import { wrapModel } from "./model.js";
 /**
  * Sets up the scene, camera, renderer and fragments in `container`.
  *
- * `fragmentsWorker` is the URL of fragments' worker, served beside the bundle:
- * NOT FragmentsManager.getWorker(), which fetches it from unpkg.com, and the
- * app is offline by design (BESLUT 5). `wasmPath` is where web-ifc's WASM is,
- * likewise beside the bundle.
+ * `assets` is the absolute URL of the folder that holds fragments' worker
+ * (fragments-worker.mjs) and web-ifc's WASM: NOT FragmentsManager.getWorker()
+ * or autoSetWasm, which fetch them from unpkg.com, and the viewer is offline
+ * by design (BESLUT 5).
  */
-export function createEngine(container, { fragmentsWorker, wasmPath = "./" }) {
+export function createEngine(container, { assets }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
@@ -58,7 +58,7 @@ export function createEngine(container, { fragmentsWorker, wasmPath = "./" }) {
   const grid = components.get(OBC.Grids).create(world);
 
   const fragments = components.get(OBC.FragmentsManager);
-  fragments.init(fragmentsWorker);
+  fragments.init(new URL("fragments-worker.mjs", assets).href);
   const update = () => fragments.core.update(true);
   // Fragments streams geometry as the camera moves; without these the model
   // loads and never appears.
@@ -78,9 +78,9 @@ export function createEngine(container, { fragmentsWorker, wasmPath = "./" }) {
   // so a model converts exactly as IfcLoader would convert it.
   const loader = components.get(OBC.IfcLoader);
   const ready = loader.setup({
-    // The WASM sits next to the bundle. autoSetWasm points at a CDN.
+    // The WASM sits in `assets`. autoSetWasm points at a CDN.
     autoSetWasm: false,
-    wasm: { path: wasmPath, absolute: false },
+    wasm: { path: assets, absolute: true },
   });
 
   /** A fit asked for while the view had no size, done when it gets one. */
@@ -206,6 +206,11 @@ export function createEngine(container, { fragmentsWorker, wasmPath = "./" }) {
 
     /** How many fragments materials have a section cap, for the bench. */
     capped: () => capped,
+
+    /** Lets go of the renderer, the WebGL context and the fragments worker. */
+    destroy() {
+      components.dispose();
+    },
   };
   return engine;
 }

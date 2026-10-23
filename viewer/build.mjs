@@ -14,7 +14,6 @@ import { build } from "esbuild";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PROTOCOL } from "./src/protocol.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, "..", "app", "Assets", "viewer");
@@ -63,7 +62,7 @@ const fragmentsVersion = JSON.parse(
 ).version;
 
 await build({
-  entryPoints: [join(here, "src", "main.js")],
+  entryPoints: [join(here, "src", "page.js")],
   define: { __FRAGMENTS_FORMAT__: JSON.stringify(`fragments-${fragmentsVersion}`) },
   bundle: true,
   format: "iife",
@@ -152,16 +151,6 @@ await writeFile(
   "utf8",
 );
 
-// What a host outside the app needs to know about this build: claude-kit-byggstyrning's IFC
-// viewer reads it from Modellvisaren-viewer-<version>.zip on the update channel
-// (packaging/new_release.ps1) to key its .frag cache and to refuse a protocol
-// it does not speak (src/protocol.js).
-await writeFile(
-  join(out, "VIEWER.json"),
-  `${JSON.stringify({ format: `fragments-${fragmentsVersion}`, protocol: PROTOCOL }, null, 2)}\n`,
-  "utf8",
-);
-
 const listing = (await readdir(out)).sort();
 await writeFile(
   join(out, "CONTENTS.txt"),
@@ -172,4 +161,74 @@ await writeFile(
 console.log(`viewer -> ${out}`);
 for (const name of listing) {
   console.log(`  ${name}`);
+}
+
+// ------------------------------------------------------------------ the library
+//
+// `node build.mjs --lib` (npm run build:lib) also builds the viewer as the
+// library other apps embed, @byggstyrning/viewer, into dist/lib/: one ES
+// module with three.js and That Open bundled in (the versions are this repo's
+// to choose and test, BESLUT 18), the stylesheet, the files the viewer loads at
+// runtime under assets/, the types, and the same licences the app carries.
+// `npm publish dist/lib` publishes it (packaging/new_release.ps1 does).
+
+if (process.argv.includes("--lib")) {
+  const lib = join(here, "dist", "lib");
+  await rm(lib, { recursive: true, force: true });
+  await mkdir(join(lib, "assets"), { recursive: true });
+  const version = (await readFile(join(here, "..", "version.txt"), "utf8")).trim();
+  // The types name three's (index.d.ts: viewer.scene, THREE), so a TypeScript
+  // app gets the @types/three that matches the bundled three - That Open's.
+  const threeTypes = JSON.parse(
+    await readFile(join(here, "node_modules", "@types", "three", "package.json"), "utf8"),
+  ).version;
+
+  await build({
+    entryPoints: [join(here, "src", "index.js")],
+    define: { __FRAGMENTS_FORMAT__: JSON.stringify(`fragments-${fragmentsVersion}`) },
+    bundle: true,
+    format: "esm",
+    target: "chrome110",
+    minify: true,
+    sourcemap: false,
+    legalComments: "none",
+    outfile: join(lib, "index.js"),
+  });
+  // The runtime files, exactly as the app serves them.
+  for (const name of ["convert-worker.js", "fragments-worker.mjs", "web-ifc.wasm"]) {
+    await cp(join(out, name), join(lib, "assets", name));
+  }
+  await cp(join(here, "viewer.css"), join(lib, "viewer.css"));
+  await cp(join(here, "lib", "index.d.ts"), join(lib, "index.d.ts"));
+  await cp(join(here, "lib", "README.md"), join(lib, "README.md"));
+  await cp(join(here, "..", "LICENSE"), join(lib, "LICENSE"));
+  for (const name of await readdir(out)) {
+    if (name.endsWith(".LICENSE.txt") || name === "THIRD-PARTY.txt") {
+      await cp(join(out, name), join(lib, name));
+    }
+  }
+  await writeFile(join(lib, "package.json"), `${JSON.stringify({
+    name: "@byggstyrning/viewer",
+    version,
+    description: "The IFC viewer every Byggstyrning app embeds: Modellvisaren's view, section tool, filter and properties, as a library.",
+    license: "MIT",
+    type: "module",
+    main: "./index.js",
+    types: "./index.d.ts",
+    exports: {
+      ".": { types: "./index.d.ts", import: "./index.js" },
+      "./viewer.css": "./viewer.css",
+      "./assets/*": "./assets/*",
+      "./package.json": "./package.json",
+    },
+    sideEffects: ["*.css"],
+    dependencies: { "@types/three": threeTypes },
+    repository: { type: "git", url: "git+https://github.com/byggstyrning/Modellvisaren.git", directory: "viewer" },
+    publishConfig: { registry: "https://npm.pkg.github.com" },
+  }, null, 2)}\n`, "utf8");
+
+  console.log(`library ${version} -> ${lib}`);
+  for (const name of (await readdir(lib)).sort()) {
+    console.log(`  ${name}`);
+  }
 }

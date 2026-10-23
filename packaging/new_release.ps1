@@ -9,19 +9,19 @@
     by way of Taggverktyget's. Everything a release is, on this machine.
     Nothing runs on GitHub: Actions is not paid for on the organisation
     (refused for billing since 2026-09-11), so the runner is the developer's
-    own PC. A release is three assets, in two places:
+    own PC. A release is three assets and a package, in three places:
 
       Modellvisaren-<version>-sidladdning.zip   signed app + framework + certificate + Install.cmd
       Modellvisaren_<version>.0_x64.msix        the package on its own
-      Modellvisaren-viewer-<version>.zip        the model viewer alone (app\Assets\viewer, VIEWER.json
-                                                inside) - what claude-kit-byggstyrning's IFC viewer downloads
+      byggstyrning-viewer-<version>.tgz         the viewer as the library other apps embed,
+                                                @byggstyrning/viewer (viewer\lib\README.md)
 
       byggstyrning/Modellvisaren (private)          the zip, the UNSIGNED package (for a Store upload later)
-                                                    and the viewer
-      VilhelmH-git/Modellvisaren-releases (private) the zip, the SIGNED package and the viewer - the update
-                                                    channel, what the installed apps ask for their next
-                                                    version (they take the .msix and nothing else) and
-                                                    where claude-kit-byggstyrning fetches the viewer from
+                                                    and the library's .tgz
+      VilhelmH-git/Modellvisaren-releases (private) the zip and the SIGNED package - the update channel,
+                                                    what the installed apps ask for their next version
+                                                    (they take the .msix and nothing else)
+      GitHub Packages, byggstyrning (private)       @byggstyrning/viewer at the same version
 
     The steps, in order, each refusing to go on when the one before failed:
 
@@ -31,14 +31,16 @@
          is none (see below); the release gate is found; the GitHub App's
          credentials are there (%USERPROFILE%\keys\boomerhubb-github-app.json,
          or GitHubAppFile); the update channel (private, read through the
-         GitHub App) is reachable; no release with the next version exists
+         GitHub App) is reachable; gh's token may publish packages (unless
+         -NoPackage); no release with the next version exists
          in either repository. (No line in this block may begin with a dot:
          PowerShell reads a dot-word at the start of a line as a help
          keyword and silently voids the whole block.)
       2. What CI would do, BEFORE a tag exists so that a failure costs
-         nothing: the viewer's npm ci and npm test, its build and the canary
-         checks (the built viewer in a headless Edge on a test IFC: the That
-         Open behaviours it leans on, viewer\UPGRADING.md), and tools\UpdatesCheck -
+         nothing: the viewer's npm ci and npm test, the library's types, its
+         build and the canary checks (the built viewer and library in a
+         headless Edge on a test IFC: the That Open behaviours it leans on,
+         viewer\UPGRADING.md), and tools\UpdatesCheck -
          the updater's version comparison and choice of asset, because a
          release with a broken updater strands every installation on it.
       3. The version is bumped in version.txt and stamped into
@@ -49,7 +51,8 @@
          stamps it anyway: left out, every release would leave the file
          modified behind it, and the next one would refuse the dirty tree.
       4. build_msix.ps1: the model viewer (npm ci and npm run build in
-         viewer\, into app\Assets\viewer\) and the package - UNSIGNED. It is
+         viewer\, into app\Assets\viewer\ and the library into
+         viewer\dist\lib\) and the package - UNSIGNED. It is
          set aside under dist\store\ before the next step wipes
          app\AppPackages.
       5. build_msix.ps1 -Sign -SkipViewer: the same viewer, the package
@@ -57,21 +60,25 @@
          -CreateCertificate as well on the first release, see below).
       6. make_delivery.ps1 -SkipBuild: the zip under dist\. It checks by
          itself that the package is signed and that the certificate
-         travelling with it is the one it was signed with. Then the viewer
-         the packages were built with, app\Assets\viewer\, zipped on its own
-         as dist\Modellvisaren-viewer-<version>.zip.
+         travelling with it is the one it was signed with. Then the library
+         the packages were built with, viewer\dist\lib\, packed by npm pack
+         as dist\byggstyrning-viewer-<version>.tgz.
       7. The last stop before anything is published: neither package may
          carry a personal update key (Assets\update-token.txt), the signed
          one must carry the GitHub App (github-app.json in Modellvisaren.dll),
-         and the zip, both packages and the viewer zip pass the release gate,
-         run on the system python.
+         and the zip and both packages pass the release gate, run on the
+         system python. The library's .tgz passes it too, with
+         viewer\lib\gate-allow.txt: it goes only to private places, under the
+         organisation's name.
       8. gh release create on the code repository, with the zip, the
-         unsigned package and the viewer zip.
-      9. The same version on the update channel, with the zip, the SIGNED
-         package and the viewer zip. An empty channel repository gets its
-         README first: GitHub cannot create a release in a repository
-         without a commit.
-     10. share_release.ps1 copies the zip into the shared OneDrive folder,
+         unsigned package and the library's .tgz.
+      9. The same version on the update channel, with the zip and the SIGNED
+         package. An empty channel repository gets its README first: GitHub
+         cannot create a release in a repository without a commit.
+     10. npm publish of the .tgz to GitHub Packages: @byggstyrning/viewer at
+         this version. A failure does not sink the release; the command to
+         run is printed. -NoPackage skips it.
+     11. share_release.ps1 copies the zip into the shared OneDrive folder,
          under its own name and as Modellvisaren-latest.zip, the newest five
          kept - on by default, the same as Koordinatverktyget. -NoShare skips
          it, -ShareFolder points it elsewhere. After GitHub, never before:
@@ -162,6 +169,12 @@
     switch is for a gate that is broken, and the reason belongs in the
     commit that follows.
 
+.PARAMETER NoPackage
+    Do not publish @byggstyrning/viewer to GitHub Packages (the .tgz is still
+    built, scanned and attached to the release). For a release that has to go
+    out before gh's token may publish packages; publish it afterwards with the
+    command the release prints.
+
 .PARAMETER DryRun
     Says what it would do and changes nothing.
 
@@ -190,6 +203,7 @@ param(
     [switch]$CreateCertificate,
     [switch]$NewCertificate,
     [switch]$SkipReleaseGate,
+    [switch]$NoPackage,
     [switch]$DryRun,
     [switch]$Rehearse
 )
@@ -504,6 +518,19 @@ else {
 }
 if ($channelProblem -and -not $DryRun -and -not $Rehearse) { throw $channelProblem }
 
+# The library, @byggstyrning/viewer, goes to the organisation's GitHub Packages
+# registry with gh's own token, which needs the write:packages scope. Asked
+# now, before a version number is spent: an app release without its library
+# leaves every app that embeds the viewer a version behind.
+$packageProblem = $null
+if (-not $NoPackage) {
+    $authStatus = (& gh auth status --hostname github.com 2>&1) -join "`n"
+    if ($authStatus -notmatch "write:packages") {
+        $packageProblem = "gh's token may not publish packages (no write:packages scope), so @byggstyrning/viewer could not be published. Run: gh auth refresh --hostname github.com --scopes write:packages,read:packages  - or release with -NoPackage and publish later."
+    }
+}
+if ($packageProblem -and -not $DryRun -and -not $Rehearse) { throw $packageProblem }
+
 # ----------------------------------------------------------------- the version
 
 # version.txt holds the number and nothing else: x.y.z and a newline. Anything
@@ -583,7 +610,7 @@ Write-Host ""
 
 if ($DryRun) {
     Write-Host "-DryRun: nothing changed. It would have:" -ForegroundColor DarkGray
-    Write-Host "   run the viewer's npm ci, npm test, npm run build and npm run canary, and tools\UpdatesCheck"
+    Write-Host "   run the viewer's npm ci, npm test, npm run typecheck, npm run build and npm run canary, and tools\UpdatesCheck"
     if (-not $OnlyPublish -and -not $Rehearse) {
         Write-Host "   written $next to version.txt, stamped app\Package.appxmanifest, committed, tagged $tag, pushed main and the tag"
     }
@@ -598,25 +625,28 @@ if ($DryRun) {
         Write-Host "   signed with $($signer.Thumbprint) (valid to $($signer.NotAfter.ToString('yyyy-MM-dd'))) via packaging\build_msix.ps1 -Sign -SkipViewer"
     }
     Write-Host "   packed dist\Modellvisaren-$next-sidladdning.zip with packaging\make_delivery.ps1 -SkipBuild"
-    Write-Host "   packed app\Assets\viewer as dist\Modellvisaren-viewer-$next.zip"
+    Write-Host "   packed the library viewer\dist\lib as dist\byggstyrning-viewer-$next.tgz"
     Write-Host "   read both packages for an update key: neither may carry one"
     if ($githubAppProblem) { Write-Host "   FAILED before any of it: $githubAppProblem" -ForegroundColor Yellow }
     else { Write-Host "   read the signed package's Modellvisaren.dll for the GitHub App credentials (github-app.json from $githubApp)" }
     if ($SkipReleaseGate) { Write-Host "   SKIPPED the release gate (-SkipReleaseGate)" -ForegroundColor Yellow }
     elseif ($pythonProblem) { Write-Host "   FAILED before publishing: $pythonProblem" -ForegroundColor Yellow }
     elseif ($gateProblem) { Write-Host "   FAILED before publishing: $gateProblem" -ForegroundColor Yellow }
-    else { Write-Host "   run the release gate over the zip, both packages and the viewer zip: $($python.Label) $gate" }
+    else { Write-Host "   run the release gate over the zip and both packages, and over the library's .tgz with viewer\lib\gate-allow.txt: $($python.Label) $gate" }
     if ($Rehearse) {
         Write-Host "   stopped there (-Rehearse): nothing published, nothing copied into the shared folder"
     }
     else {
         $withNotes = if ($Notes) { " and the notes in $Notes" } else { "" }
-        Write-Host "   published $tag on GitHub with the zip, the unsigned package and the viewer zip$withNotes"
+        Write-Host "   published $tag on GitHub with the zip, the unsigned package and the library's .tgz$withNotes"
         if ($channelProblem) { Write-Host "   FAILED before any of it: $channelProblem" -ForegroundColor Yellow }
         else {
             if ($channelEmpty) { Write-Host "   put a README in $channel, which is empty - a release needs a commit to tag" }
-            Write-Host "   mirrored $tag to $channel with the zip, the signed package and the viewer zip - the in-app update channel, and claude-kit-byggstyrning's"
+            Write-Host "   mirrored $tag to $channel with the zip and the signed package - the in-app update channel"
         }
+        if ($NoPackage) { Write-Host "   not published @byggstyrning/viewer $next (-NoPackage)" }
+        elseif ($packageProblem) { Write-Host "   FAILED before any of it: $packageProblem" -ForegroundColor Yellow }
+        else { Write-Host "   published @byggstyrning/viewer $next to GitHub Packages (npm publish of the .tgz)" }
         if ($NoShare) {
             Write-Host "   not copied into the shared folder (-NoShare)"
         }
@@ -641,7 +671,7 @@ if ($DryRun) {
 
 # Everything that can fail cheaply fails here, before a tag exists. A tag with no
 # release behind it is what a failed build after the push leaves.
-Invoke-Step "Checking the viewer (npm ci, npm test, npm run canary)" {
+Invoke-Step "Checking the viewer (npm ci, npm test, npm run typecheck, npm run canary)" {
     # Plain JavaScript: there is no typecheck to run. The tests under
     # viewer\test\ (node --test) check the viewer's own arithmetic; the canary
     # checks (viewer\test\canary\run.mjs) check the built viewer in the
@@ -651,6 +681,7 @@ Invoke-Step "Checking the viewer (npm ci, npm test, npm run canary)" {
     try {
         & npm ci --no-audit --no-fund
         if ($LASTEXITCODE -eq 0) { & npm test }
+        if ($LASTEXITCODE -eq 0) { & npm run typecheck }
         if ($LASTEXITCODE -eq 0) { & npm run build }
         if ($LASTEXITCODE -eq 0) { & npm run canary }
     }
@@ -751,23 +782,21 @@ Invoke-Step "Packing the sideload zip" {
 }
 $zip = Get-Item (Join-Path $distDir "Modellvisaren-$next-sidladdning.zip")
 
-# The viewer on its own, for claude-kit-byggstyrning's IFC viewer (tools\ifc-viewer there),
-# which downloads it from the update channel. It is app\Assets\viewer as the
-# packages carry it - built once, by the unsigned build above - so the view in
-# claude-kit-byggstyrning is byte for byte the view in this release. VIEWER.json in it says
-# the fragments format and the message protocol (viewer\src\protocol.js).
-$viewerZipPath = Join-Path $distDir "Modellvisaren-viewer-$next.zip"
-Invoke-Step "Packing the viewer for claude-kit-byggstyrning" {
-    $built = Join-Path $root "app\Assets\viewer"
-    if (-not (Test-Path (Join-Path $built "VIEWER.json"))) {
-        throw "$built has no VIEWER.json: the viewer was built by an older viewer\build.mjs."
+# The viewer as the library other apps embed, @byggstyrning/viewer: viewer\dist\lib
+# as the unsigned build above made it, from the same sources as the app's
+# viewer, at this version (build.mjs reads version.txt). Packed once here; the
+# same .tgz is scanned, attached to the release and published.
+$libraryDir = Join-Path $viewerDir "dist\lib"
+$libraryPath = Join-Path $distDir "byggstyrning-viewer-$next.tgz"
+Invoke-Step "Packing the library (@byggstyrning/viewer)" {
+    $manifest = Get-Content -Raw (Join-Path $libraryDir "package.json") | ConvertFrom-Json
+    if ($manifest.version -ne $next) {
+        throw "$libraryDir is version $($manifest.version), not ${next}: the library was not built by this release."
     }
-    Remove-Item $viewerZipPath -ErrorAction SilentlyContinue
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    # A flat folder, so the entry names carry no path separator either way.
-    [IO.Compression.ZipFile]::CreateFromDirectory($built, $viewerZipPath)
+    Remove-Item $libraryPath -ErrorAction SilentlyContinue
+    & npm pack $libraryDir --pack-destination $distDir
 }
-$viewerZip = Get-Item $viewerZipPath
+$library = Get-Item $libraryPath
 
 # No package carries an update key - read off the packages themselves, before
 # anything is published.
@@ -791,9 +820,15 @@ else {
     Invoke-Step "Release gate" {
         $env:PYTHONIOENCODING = "utf-8"
         $pythonArgs = $python.Args
-        & $python.Exe @pythonArgs $gate $zip.FullName $signed.FullName $msix.FullName $viewerZip.FullName | ForEach-Object { Write-Host "   $_" }
+        & $python.Exe @pythonArgs $gate $zip.FullName $signed.FullName $msix.FullName | ForEach-Object { Write-Host "   $_" }
         if ($LASTEXITCODE -ne 0) {
             throw "The release gate stopped the release (see above). Nothing was published. Fix the cause, then -OnlyPublish."
+        }
+        # The library goes only to private places, under the organisation's
+        # name (its npm scope): that name, and nothing else, is allowed in it.
+        & $python.Exe @pythonArgs $gate --allow (Join-Path $viewerDir "lib\gate-allow.txt") $library.FullName | ForEach-Object { Write-Host "   $_" }
+        if ($LASTEXITCODE -ne 0) {
+            throw "The release gate stopped the release at the library (see above). Nothing was published. Fix the cause, then -OnlyPublish."
         }
     }
 }
@@ -813,8 +848,9 @@ if ($Rehearse) {
     Write-Host ("  {0}  {1:N0} MB" -f $zip.FullName, ($zip.Length / 1MB))
     Write-Host ("  {0}  {1:N0} MB  (signed with {2})" -f $signed.FullName, ($signed.Length / 1MB), $signer.Thumbprint)
     Write-Host ("  {0}  {1:N0} MB  (unsigned)" -f $msix.FullName, ($msix.Length / 1MB))
-    Write-Host ("  {0}  {1:N0} MB  (the viewer, for claude-kit-byggstyrning)" -f $viewerZip.FullName, ($viewerZip.Length / 1MB))
+    Write-Host ("  {0}  {1:N0} MB  (the library, @byggstyrning/viewer)" -f $library.FullName, ($library.Length / 1MB))
     if ($channelProblem) { Write-Warning "A real release would have stopped at the start: $channelProblem" }
+    if ($packageProblem) { Write-Warning "A real release would have stopped at the start: $packageProblem" }
     elseif ($channelEmpty) { Write-Host "  The update channel $channel is empty; the first release puts a README there before it mirrors." }
     exit 0
 }
@@ -828,7 +864,7 @@ $standard = @"
 
 The ``.msix`` beside it is unsigned and is meant for a Microsoft Store upload, not for installation.
 
-``Modellvisaren-viewer-$next.zip`` is the model viewer on its own, for claude-kit-byggstyrning's IFC viewer; it is not an installer.
+``byggstyrning-viewer-$next.tgz`` is the model viewer as the library other apps embed, ``@byggstyrning/viewer`` $next on GitHub Packages; it is not an installer.
 "@
 if ($Notes) {
     $standard += "`n" + (Get-Content -Raw -Encoding UTF8 $Notes)
@@ -839,7 +875,7 @@ $channelNotesFile = $null
 $mirrored = $false
 try {
     Invoke-Step "Publishing $tag on GitHub" {
-        Invoke-Gh @("release", "create", $tag, $zip.FullName, $msix.FullName, $viewerZip.FullName,
+        Invoke-Gh @("release", "create", $tag, $zip.FullName, $msix.FullName, $library.FullName,
             "--title", "Modellvisaren $next", "--notes-file", $notesFile, "--verify-tag")
     }
 
@@ -854,14 +890,10 @@ try {
     #
     # Notes of its own, for the same reason: the org release's notes call the
     # .msix beside them unsigned, which on this page is untrue - and this page
-    # names no organisation.
-    #
-    # The viewer zip goes here too: claude-kit-byggstyrning's IFC viewer takes the newest
-    # release on this channel that carries one. The app's updater takes the
-    # .msix and nothing else (app\Services\Updates.cs), so a third asset is
-    # invisible to it.
+    # names no organisation. Nor does the library go here: it carries the
+    # organisation's name, and this channel is not where apps get it.
     $channelNotesFile = Join-Path ([IO.Path]::GetTempPath()) "modellvisaren-channel-$next.md"
-    $channelNotes = "The in-app update channel for Modellvisaren $next. The ``.msix`` here is the SIGNED package the app's own update button installs; the ``-sidladdning`` zip is the whole sideload delivery - unpack all of it and double-click ``Install.cmd``. Windows 10 2004 or later, x64. ``Modellvisaren-viewer-$next.zip`` is the model viewer on its own, which the IFC viewer for Claude Code downloads; it is not an installer."
+    $channelNotes = "The in-app update channel for Modellvisaren $next. The ``.msix`` here is the SIGNED package the app's own update button installs; the ``-sidladdning`` zip is the whole sideload delivery - unpack all of it and double-click ``Install.cmd``. Windows 10 2004 or later, x64."
     if ($Notes) { $channelNotes += "`n`n" + (Get-Content -Raw -Encoding UTF8 $Notes) }
     [IO.File]::WriteAllText($channelNotesFile, $channelNotes, (New-Object System.Text.UTF8Encoding $false))
     try {
@@ -869,7 +901,7 @@ try {
             Invoke-Step "Putting a README in the empty update channel" { Initialize-Channel }
         }
         Invoke-Step "Mirroring $tag to the update channel" {
-            Invoke-Gh @("release", "create", $tag, $zip.FullName, $signed.FullName, $viewerZip.FullName,
+            Invoke-Gh @("release", "create", $tag, $zip.FullName, $signed.FullName,
                 "--repo", $channel,
                 "--title", "Modellvisaren $next", "--notes-file", $channelNotesFile, "--latest")
         }
@@ -877,13 +909,46 @@ try {
     }
     catch {
         Write-Host "   $($_.Exception.Message)" -ForegroundColor Yellow
-        Write-Host "   The update channel did not get $tag - neither the in-app button nor claude-kit-byggstyrning will see this version." -ForegroundColor Yellow
-        Write-Host "   When fixed: gh release create $tag `"$($zip.FullName)`" `"$($signed.FullName)`" `"$($viewerZip.FullName)`" --repo $channel --title `"Modellvisaren $next`" --latest" -ForegroundColor Yellow
+        Write-Host "   The update channel did not get $tag - the in-app button will not see this version." -ForegroundColor Yellow
+        Write-Host "   When fixed: gh release create $tag `"$($zip.FullName)`" `"$($signed.FullName)`" --repo $channel --title `"Modellvisaren $next`" --latest" -ForegroundColor Yellow
     }
 }
 finally {
     Remove-Item $notesFile -ErrorAction SilentlyContinue
     if ($channelNotesFile) { Remove-Item $channelNotesFile -ErrorAction SilentlyContinue }
+}
+
+# ---------------------------------------------------------------- the library
+
+# @byggstyrning/viewer on the organisation's GitHub Packages registry, the very
+# .tgz attached above. npm is given gh's token through a userconfig of its own
+# for this one command, so no token is written anywhere that outlives it. Never
+# sinks the release - it stands, and the command to run again is printed.
+$published = $false
+$publishHint = "npm publish `"$($library.FullName)`" --registry https://npm.pkg.github.com  (with //npm.pkg.github.com/:_authToken in your .npmrc)"
+if ($NoPackage) {
+    Write-Host ""
+    Write-Host "@byggstyrning/viewer $next was not published (-NoPackage). Later: $publishHint" -ForegroundColor Yellow
+}
+else {
+    $npmrc = Join-Path ([IO.Path]::GetTempPath()) "modellvisaren-publish-$next.npmrc"
+    try {
+        [IO.File]::WriteAllText($npmrc, "//npm.pkg.github.com/:_authToken=`${NODE_AUTH_TOKEN}`n", (New-Object System.Text.UTF8Encoding $false))
+        $env:NODE_AUTH_TOKEN = (& gh auth token --hostname github.com).Trim()
+        Invoke-Step "Publishing @byggstyrning/viewer $next" {
+            & npm publish $library.FullName --registry https://npm.pkg.github.com --userconfig $npmrc
+        }
+        $published = $true
+    }
+    catch {
+        Write-Host "   $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host "   @byggstyrning/viewer $next was not published - apps that embed the viewer stay on the previous version." -ForegroundColor Yellow
+        Write-Host "   When fixed: $publishHint" -ForegroundColor Yellow
+    }
+    finally {
+        Remove-Item Env:\NODE_AUTH_TOKEN -ErrorAction SilentlyContinue
+        Remove-Item $npmrc -ErrorAction SilentlyContinue
+    }
 }
 
 # ------------------------------------------------------- the BoomerHubb catalog
@@ -917,8 +982,9 @@ Write-Host "$tag is published." -ForegroundColor Green
 Write-Host "  $url"
 Write-Host ("  {0}  {1:N0} MB" -f $zip.Name, ($zip.Length / 1MB))
 Write-Host ("  {0}  {1:N0} MB  (unsigned)" -f $msix.Name, ($msix.Length / 1MB))
-Write-Host ("  {0}  {1:N0} MB  (the viewer, for claude-kit-byggstyrning)" -f $viewerZip.Name, ($viewerZip.Length / 1MB))
-if ($mirrored) { Write-Host "  https://github.com/$channel/releases/tag/$tag  (the update channel: the zip, the signed package and the viewer)" }
+Write-Host ("  {0}  {1:N0} MB  (the library)" -f $library.Name, ($library.Length / 1MB))
+if ($mirrored) { Write-Host "  https://github.com/$channel/releases/tag/$tag  (the update channel: the zip and the signed package)" }
+if ($published) { Write-Host "  @byggstyrning/viewer $next on GitHub Packages" }
 
 if ($CreateCertificate) {
     # Said before the shared folder, which may throw: this is the one message

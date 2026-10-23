@@ -41,3 +41,26 @@ test("a slice that comes back short is an error, not a corrupt model", async () 
   const short = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(5)) });
   await assert.rejects(fetchSlices("/m", 1000, 300, { fetchImpl: short }), /expected 300/);
 });
+
+test("every kind of source reads back as the file", async () => {
+  const { toReader } = await import("../src/sources.js");
+  const { readSlices } = await import("../src/slices.js");
+  const kinds = {
+    bytes: { bytes: file },
+    buffer: { bytes: file.slice().buffer },
+    file: { file: new Blob([file]) },
+    url: { url: "/m" },
+    read: { size: file.length, read: async (o, l) => file.slice(o, o + l) },
+  };
+  const fetchWhole = () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(file.slice().buffer) });
+  for (const [kind, source] of Object.entries(kinds)) {
+    const slices = await readSlices(await toReader(source, fetchWhole), 300);
+    assert.deepEqual([...reader(slices, 300)(0, 1000)], [...file], kind);
+  }
+  // The caller's bytes survive the slices being transferred away.
+  const mine = file.slice();
+  const slices = await readSlices(await toReader({ bytes: mine }), 300);
+  structuredClone(slices, { transfer: slices.map((s) => s.buffer) });
+  assert.equal(mine.byteLength, 1000);
+  await assert.rejects(toReader({ name: "x" }), /read, file, bytes or url/);
+});

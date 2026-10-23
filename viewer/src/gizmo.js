@@ -1,7 +1,7 @@
 /**
  * The section gizmo: the cut drawn in the model - a translucent plane the size
  * of the model, outlined - with a double arrow through its middle that is
- * grabbed and dragged to move the cut. main.js owns the cut; this draws it and
+ * grabbed and dragged to move the cut. src/viewer.js owns the cut; this draws it and
  * says whether a pointer is on the arrow.
  *
  * UNCLIPPED ON PURPOSE. The cut is a GLOBAL renderer clipping plane, and three

@@ -42,5 +42,10 @@ folder, so a change that is pushed but not released has not reached anyone.
 - **It needs the release gate:** `claude-kit\tools\release-scan\scan_package.py` beside this repository (or
   `CLAUDE_KIT`), and python. Packages go to every colleague's PC, so nothing is published unscanned; `-SkipReleaseGate` is
   for a broken gate, never for an inconvenient one.
-- **Report** the version released, that the update channel got it and that the shared folder was updated —
-  or exactly why not.
+- **It publishes the viewer library**, `@byggstyrning/viewer`, to the organisation's GitHub Packages at the same
+  version (docs/BESLUT.md 18), with gh's token, which needs the `write:packages` scope. Without it the release
+  refuses at the start; grant it once per machine with
+  `gh auth refresh --hostname github.com --scopes write:packages,read:packages` (the user does this - it opens a
+  browser). `-NoPackage` releases without publishing, and prints the command for later.
+- **Report** the version released, that the update channel got it, that the library was published and that the
+  shared folder was updated — or exactly why not.
