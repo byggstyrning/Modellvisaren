@@ -30,7 +30,9 @@ folder, so a change that is pushed but not released has not reached anyone.
 - **Where the key is:** ONE key, created on the machine named `MSI` on 2026-10-01, thumbprint
   `FC27BE3FDCC144500F116CBF4F869EAAAFA05F51` (valid to 2031-10-01). A further machine gets it as a `.pfx` (Export-PfxCertificate there,
   Import-PfxCertificate into `Cert:\CurrentUser\My` here); the user types the password — a session never
-  does — and the `.pfx` is deleted afterwards, never committed, never put in the shared folder.
+  does — and the `.pfx` is deleted afterwards, never committed, never put in the shared folder. **Copied to
+  `DATOR` on 2026-10-23** (AES256 `.pfx` through personal OneDrive, deleted after the import), so either machine
+  can release; 1.0.12 was cut on DATOR.
 - **Never pass `-NewCertificate` or `-CreateCertificate` on your own.** `-CreateCertificate` was for the first
   release only (`-Version 1.0.0 -CreateCertificate`). A new key makes every recipient import a new certificate
   with admin rights and breaks the in-app update.
