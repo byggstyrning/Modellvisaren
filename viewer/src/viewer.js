@@ -20,7 +20,7 @@
  * Events (`on(type, listener)`; `on` returns the function that stops listening):
  *   ready      {format}                 the viewer can open models
  *   progress   {id, share}              0..1 of an open
- *   opened     {id, name, from}         on screen; from "ifc" or "cache"
+ *   opened     {id, name, from}         on screen; from "ifc", "cache" or "fragments" (a .frag given)
  *   failed     {id?, message}           an open that failed; no id = the viewer's own error
  *   select     {item}                   the picked item's properties, or item null
  *   cached     {key, bytes}             a conversion handed to the cache
@@ -69,6 +69,9 @@ const DEFAULT_SLICE = 32 * 1024 * 1024;
 // filter keys every class by its upper-case name (filter.classKey) for the
 // same reason.
 const SPACES = classKey("IfcSpace");
+
+/** Whether an open's source names an IFC to read (src/sources.js), besides a .frag. */
+const hasIfc = (source) => typeof source.read === "function" || Boolean(source.file || source.bytes || source.url);
 const ANNOTATIONS = classKey("IfcAnnotation");
 
 /**
@@ -245,13 +248,25 @@ export function createViewer(container, options = {}) {
   let stopConversion = null;
   let destroyed = false;
 
-  /** The box around every model on screen (empty with none). */
+  /** The box around every model shown (around them all when none is; empty with none open). */
   function boxOfAll() {
+    const all = [...models.values()];
+    const shown = all.filter(({ model }) => model.shown);
     const box = new THREE.Box3();
-    for (const { model } of models.values()) {
+    for (const { model } of shown.length > 0 ? shown : all) {
       box.union(model.box);
     }
     return box;
+  }
+
+  /** The model entry of open `id`; throws for an id that is not open. */
+  function byId(id) {
+    for (const entry of models.values()) {
+      if (entry.id === id) {
+        return entry;
+      }
+    }
+    throw new Error(`no model open with id ${id}`);
   }
 
   Object.assign(debug, {
@@ -322,6 +337,20 @@ export function createViewer(container, options = {}) {
         await Promise.resolve(cache.drop?.(key)).catch(() => {});
       }
     }
+    // A model already converted (a .frag baked elsewhere): loaded as it is, the
+    // IFC only when it will not load. What it downloaded goes to the cache.
+    let downloaded = null;
+    if (!loaded && source.fragments && mine === generation) {
+      try {
+        ({ loaded, annotations, bytes: downloaded } = await loadCached(source.fragments, slice, modelId, progress));
+        from = "fragments";
+      } catch (error) {
+        if (!hasIfc(source)) {
+          throw error;
+        }
+        console.warn("the .frag would not load; reading the IFC", error);
+      }
+    }
     if (mine !== generation) {
       if (loaded) {
         await engine.dispose(loaded);
@@ -337,12 +366,20 @@ export function createViewer(container, options = {}) {
       ({ loaded, annotations } = result);
       converted = result.bytes;
     }
-    if (!(await show(loaded, name, mine, annotations))) {
+    if (!(await show(loaded, name, mine, annotations, id))) {
       return null;
     }
     debug.from = from;
     hideProgress();
     emit("opened", { id, name, from });
+    if (downloaded && key && cache && mine === generation) {
+      try {
+        await cache.put(key, downloaded);
+        emit("cached", { key, bytes: downloaded.byteLength });
+      } catch (error) {
+        console.warn("could not cache the model", error);
+      }
+    }
     if (converted && key && cache && mine === generation) {
       // The bytes are the worker's output, exactly what was just loaded, with
       // the annotations after them.
@@ -371,7 +408,7 @@ export function createViewer(container, options = {}) {
     const entry = unpackCache(bytes);
     const loaded = await engine.load(entry.frag, modelId);
     progress(1);
-    return { loaded, annotations: entry.annotations };
+    return { loaded, annotations: entry.annotations, bytes };
   }
 
   /**
@@ -455,8 +492,8 @@ export function createViewer(container, options = {}) {
    * Puts a loaded model on screen beside the ones already there, and frames
    * them all. False when a close came while it was being put up.
    */
-  async function show(model, name, mine, annotations) {
-    models.set(model.modelId, { model, name });
+  async function show(model, name, mine, annotations, id) {
+    models.set(model.modelId, { model, name, id });
     debug.stage = "converted";
     const entry = models.get(model.modelId);
     entry.classes = await classesOf(model);
@@ -535,7 +572,7 @@ export function createViewer(container, options = {}) {
       try {
         debug.spaces = entry.classes?.get(SPACES)?.ids.length ?? 0;
         if (entry.annotations) {
-          entry.annotations.group.visible = filter.shows(ANNOTATIONS);
+          entry.annotations.group.visible = filter.shows(ANNOTATIONS) && entry.model.shown;
         }
         const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
         await model.setHidden(hidden);
@@ -838,10 +875,11 @@ export function createViewer(container, options = {}) {
     if (models.size === 0) {
       return;
     }
-    const previous = picked?.model;
+    const previous = picked;
     picked = target;
-    if (previous && previous !== target?.model && models.has(previous.modelId)) {
-      await previous.resetHighlight();
+    const same = previous && target && previous.model === target.model && previous.localId === target.localId;
+    if (previous && !same && models.has(previous.model.modelId)) {
+      await previous.model.unselect(previous.localId);
     }
     for (const entry of models.values()) {
       entry.annotations?.mark(target?.annotation ?? null, selectionColour());
@@ -855,8 +893,7 @@ export function createViewer(container, options = {}) {
       emit("select", { item: null });
       return;
     }
-    await target.model.resetHighlight();
-    await target.model.highlight([target.localId], selectionColour());
+    await target.model.select(target.localId, selectionColour());
     await engine.update();
     const [item] = await target.model.items([target.localId]);
     if (picked !== target) {
@@ -872,7 +909,6 @@ export function createViewer(container, options = {}) {
    * for, when it keeps them at all), else what the IFC's annotation says itself.
    */
   async function selectAnnotation(target) {
-    await target.model.resetHighlight();
     await engine.update();
     const { annotation } = target;
     let known = null;
@@ -911,6 +947,9 @@ export function createViewer(container, options = {}) {
     let hit = null;
     let model = null;
     for (const entry of [...models.values()]) {
+      if (!entry.model.shown) {
+        continue;
+      }
       const found = await entry.model.raycast(event.clientX, event.clientY);
       if (found && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
         hit = found;
@@ -930,7 +969,7 @@ export function createViewer(container, options = {}) {
     ray.clippingPlanes = engine.clippingPlanes();
     let label = null;
     for (const entry of models.values()) {
-      const found = entry.annotations?.hit(ray);
+      const found = entry.model.shown ? entry.annotations?.hit(ray) : null;
       if (found && (!label || found.distance < label.distance)) {
         label = { ...found, model: entry.model };
       }
@@ -1015,7 +1054,10 @@ export function createViewer(container, options = {}) {
 
     /**
      * ADDS a model to the view. `source`: `{ name?, id?, cacheKey?, slice? }`
-     * with one of `file`, `bytes`, `url`, or `read` + `size` (src/sources.js).
+     * with one of `file`, `bytes`, `url`, or `read` + `size` (src/sources.js) for
+     * the IFC, and/or `fragments`: the same model already converted to a .frag
+     * (any of those shapes), loaded instead of the IFC and the IFC read only
+     * when it will not load.
      * Resolves to `{ id, name, from }` once it is on screen, or null when a
      * close() cancelled it; rejects when it fails (a "failed" event says so too).
      */
@@ -1052,6 +1094,75 @@ export function createViewer(container, options = {}) {
 
     /** Frames every model. */
     fit,
+
+    /** The models in the view: `[{ id, name, shown }]`, in the order they were opened. */
+    getModels() {
+      return [...models.values()].map(({ id, name, model }) => ({ id, name, shown: model.shown }));
+    },
+
+    /** Shows the model of open `id`, or hides it. A hidden model is not picked. */
+    setModelVisible(id, on) {
+      const entry = byId(id);
+      entry.model.setShown(Boolean(on));
+      if (entry.annotations) {
+        entry.annotations.group.visible = Boolean(on) && filter.shows(ANNOTATIONS);
+      }
+      if (!on && picked?.model === entry.model) {
+        select(null).catch(report);
+      }
+      engine.requestRender();
+    },
+
+    /**
+     * Tints the model of open `id` toward `colour` (any CSS colour), each
+     * material's own colour moved `strength` (0..1, default 0.35) of the way;
+     * null takes the tint off. A model's discipline at a glance.
+     */
+    async setModelTint(id, colour, strength) {
+      await byId(id).model.setTint(colour, strength);
+      if (picked?.model === byId(id).model) {
+        await picked.model.select(picked.localId, selectionColour());
+      }
+      await engine.update();
+    },
+
+    /**
+     * Selects the element with IFC GlobalId `guid`, in whichever model holds it,
+     * as a click would (a "select" event follows). The item, or null when no
+     * model shown holds it.
+     */
+    async selectGuid(guid) {
+      for (const entry of models.values()) {
+        if (!entry.model.shown) {
+          continue;
+        }
+        const [localId] = await entry.model.localIdsOf([guid]);
+        if (localId !== null && localId !== undefined) {
+          await select({ model: entry.model, localId });
+          return (await entry.model.items([localId]))[0] ?? null;
+        }
+      }
+      return null;
+    },
+
+    /** Turns the camera onto the elements `guids`, wherever they are. False when no model shown holds any. */
+    async frameGuids(guids) {
+      const box = new THREE.Box3();
+      for (const entry of models.values()) {
+        if (!entry.model.shown) {
+          continue;
+        }
+        const ids = (await entry.model.localIdsOf(guids)).filter((localId) => localId !== null && localId !== undefined);
+        if (ids.length > 0) {
+          box.union(await entry.model.boxOf(ids));
+        }
+      }
+      if (box.isEmpty()) {
+        return false;
+      }
+      engine.frame(box);
+      return true;
+    },
     /** Lets go of the selection (and of a "pick face" waiting for its click). */
     clearSelection() {
       section.disarm();

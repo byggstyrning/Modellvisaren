@@ -290,3 +290,25 @@ switch. The cut and the selection take their colours from the theme's tokens (`-
 re-read on a theme change. An open's progress shows top centre unless the host shows it itself
 (`progress: false`; Modellvisaren's app does).
 
+## 20 · Models by id, elements by GlobalId, and .frag files baked elsewhere
+
+Decided 2026-10-23, so that operan-pulse-portal's 3D pages can move onto the library (phase 4). Its IFC viewer
+page and Taggverktyg's 3D panel needed four things the library lacked: a model shown or hidden, a model tinted by
+discipline, an element selected and framed by its IFC GlobalId (a tag clicked on the sheet), and models opened
+from .frag files the portal bakes on its server (fragments 3.4.3), with the IFC as fallback. They are general,
+so they are the library's, each with a canary check:
+
+- `open({ fragments, ...ifc })`: the .frag is loaded as it is (the cache's own format already took a plain .frag),
+  the IFC read only when it fails; what was downloaded goes to the cache. A 3.4.3 .frag loads in our 3.4.8
+  (`test/fixtures/canary-fragments-3.4.3.frag`, baked from the canary IFC with the portal's installed fragments and
+  its settings, `distanceThreshold` 100000).
+- `setModelVisible(id, on)`: the model's object hidden, and skipped when picking - the fragments worker's
+  raycast does not know about three's `visible`.
+- `setModelTint(id, colour, strength)`: each item's OWN material colour moved 35 % toward the tint, the portal's
+  look, but applied per item through fragments' `setColor` instead of on the materials: fragments shares materials
+  between models, and a material tint coloured every model using it (the portal's viewer-tint.ts says so). A
+  selection now clears only its own item (`resetHighlight([id])`) and puts the tint back on it; it used to clear
+  the whole model, which would have taken every tint off.
+- `selectGuid(guid)` and `frameGuids(guids)`: fragments' `getLocalIdsByGuids` and `getMergedBox`; the camera is
+  turned onto the box without resetting the zoom limits the models set (`engine.frame`, unlike `fit`).
+

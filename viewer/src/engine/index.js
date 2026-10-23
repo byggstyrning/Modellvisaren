@@ -337,6 +337,21 @@ export function createEngine(container, { assets, edges = true }) {
 
     /** Redraws what fragments shows: after a highlight, a visibility change, a cut. */
     update,
+    /**
+     * Brings `box` into view (a few elements, say), from where the camera
+     * looks now. Unlike fit, it leaves the zoom limits and the orbit fence
+     * as the models set them.
+     */
+    frame(box, smooth = true) {
+      if (box.isEmpty()) {
+        return;
+      }
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      // A single bolt is a sphere of centimetres: give it room on screen.
+      sphere.radius = Math.max(sphere.radius, 1);
+      controls.fitToSphere(sphere, smooth).catch((error) => console.warn("frame", error));
+      update();
+    },
     /** Asks for a frame after the viewer changed something it draws itself (the cut, a label's colour). */
     requestRender,
     /** The viewer's tools, drawn on top of the model after the edges (the cut's outline and arrow). */
@@ -396,6 +411,12 @@ export function createEngine(container, { assets, edges = true }) {
     /** Lets go of the renderer, the WebGL context and the fragments worker. */
     destroy() {
       destroyed = true;
+      // components-front's resting-frame timer (manual mode) also switches the
+      // postproduction back on, which in a disposed world throws "No scene
+      // initialized!". It is stopped first; `_timeout` is its own field, and
+      // the library canary lib-offline-and-clean fails if it is renamed.
+      renderer.turnOffOnManualMode = false;
+      clearTimeout(renderer._timeout);
       components.dispose();
     },
   };

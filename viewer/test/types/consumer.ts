@@ -20,7 +20,7 @@ const stop = viewer.on("select", ({ item }) => {
 });
 stop();
 viewer.on("progress", ({ id, share }) => console.log(id, share.toFixed(2)));
-viewer.on("opened", ({ from }) => { const f: "ifc" | "cache" = from; console.log(f); });
+viewer.on("opened", ({ from }) => { const f: "ifc" | "cache" | "fragments" = from; console.log(f); });
 
 async function run(file: File) {
   await viewer.ready;
@@ -41,3 +41,18 @@ void run;
 
 // @ts-expect-error a source needs one of read, file, bytes or url
 void viewer.open({ name: "nothing" });
+
+async function models() {
+  const opened = await viewer.open({ name: "a.ifc", fragments: { url: "/frags/a.frag" }, url: "/a.ifc" });
+  await viewer.open({ name: "b.ifc", fragments: { url: "/frags/b.frag" } });
+  if (opened) {
+    viewer.setModelVisible(opened.id, false);
+    await viewer.setModelTint(opened.id, "#d9822b");
+    await viewer.setModelTint(opened.id, null);
+  }
+  const shown: boolean[] = viewer.getModels().map((m) => m.shown);
+  const item = await viewer.selectGuid("1Canary0000000000000WA");
+  const framed: boolean = await viewer.frameGuids([item?.guid ?? ""]);
+  console.log(shown, framed);
+}
+void models;

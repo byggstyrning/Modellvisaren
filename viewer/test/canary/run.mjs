@@ -72,9 +72,14 @@ const browser = await chromium.launch({
 async function newPage({ url = bench.url(NAME), before } = {}) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
   const record = { errors: [], offsite: [] };
-  page.on("pageerror", (error) => record.errors.push(String(error)));
+  // With where it came from: an error after a destroy() is otherwise a riddle.
+  page.on("pageerror", (error) => {
+    const where = String(error.stack ?? "").split("\n").slice(1, 4).map((line) => line.trim()).join(" | ");
+    record.errors.push(where ? `${error} @ ${where}` : String(error));
+  });
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    // A request the checks make fail on purpose (lib-fragments-fallback) is not an error.
+    if (message.type() === "error" && !/no-such\.frag/.test(message.location()?.url ?? "")) {
       record.errors.push(message.text());
     }
   });
@@ -387,6 +392,90 @@ try {
     expect(styles.a !== styles.b, "viewer a took b's token");
     expect(styles.button !== "rgb(255, 0, 0)", "the host's button style leaked into the viewer");
     return `a ${styles.a}, b ${styles.b}`;
+  });
+
+  await check("lib-fragments-baked-elsewhere", "a .frag baked by @thatopen/fragments 3.4.3 (operan-pulse-portal's bake) loads in this fragments", async () => {
+    const result = await libPage.evaluate(async () => {
+      const opened = await window.lib.viewers.b.open({ name: "baked.ifc", fragments: { url: "/fixtures/canary-fragments-3.4.3.frag" } });
+      const entry = window.lib.viewers.b.debug.models().at(-1);
+      return { from: opened?.from, classes: [...entry.classes.keys()] };
+    });
+    expect(result.from === "fragments", `opened from ${result.from}`);
+    expect(result.classes.includes("IFCWALL"), `the baked model has ${result.classes.join(", ")}`);
+    return `from the .frag: ${result.classes.join(", ")}`;
+  });
+
+  await check("lib-fragments-fallback", "a .frag that will not load gives way to the IFC beside it", async () => {
+    const from = await libPage.evaluate(async () => (await window.lib.viewers.b.open({
+      name: "fallback.ifc", fragments: { url: "/fixtures/no-such.frag" }, url: "/fixtures/canary.ifc",
+    }))?.from);
+    expect(from === "ifc", `opened from ${from}`);
+    return "the IFC, after a .frag that was not there";
+  });
+
+  await check("lib-model-visible", "setModelVisible hides a model from view and from picking", async () => {
+    const models = await libPage.evaluate(() => window.lib.viewers.b.getModels());
+    const last = models.at(-1);
+    await libPage.evaluate((keep) => {
+      for (const m of window.lib.viewers.b.getModels()) {
+        window.lib.viewers.b.setModelVisible(m.id, m.id === keep);
+      }
+    }, last.id);
+    const one = await clickViewer("b", WALL_A_FRONT);
+    expect(one.at(-1)?.item?.file === last.name, `picked in ${one.at(-1)?.item?.file}, the only model shown is ${last.name}`);
+    await libPage.evaluate((id) => window.lib.viewers.b.setModelVisible(id, false), last.id);
+    const none = await clickViewer("b", WALL_A_FRONT);
+    expect(none.at(-1)?.item === null, `with every model hidden the click picked ${none.at(-1)?.item?.name}`);
+    await libPage.evaluate(() => {
+      for (const m of window.lib.viewers.b.getModels()) {
+        window.lib.viewers.b.setModelVisible(m.id, true);
+      }
+    });
+    return `${models.length} models; only ${last.name} picked when it alone was shown, nothing when none was`;
+  });
+
+  await check("lib-model-tint", "setModelTint colours a model per item (fragments' setColor), and a selection does not take it off", async () => {
+    const colours = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const first = b.debug.models()[0];
+      const [wall] = await first.model.localIdsOf(["1Canary0000000000000WA"]);
+      const before = (await first.model.coloursOf([wall]))[0];
+      await b.setModelTint(b.getModels()[0].id, "#ff0000");
+      const tinted = (await first.model.coloursOf([wall]))[0];
+      await b.selectGuid("1Canary0000000000000WA");
+      await b.clearSelection();
+      const after = (await first.model.coloursOf([wall]))[0];
+      await b.setModelTint(b.getModels()[0].id, null);
+      const cleared = (await first.model.coloursOf([wall]))[0];
+      return { before, tinted, after, cleared };
+    });
+    expect(colours.tinted && colours.tinted !== colours.before, `the wall's colour did not change (${colours.before} -> ${colours.tinted})`);
+    expect(colours.after === colours.tinted, `a selection and its clearing left ${colours.after}, not the tint ${colours.tinted}`);
+    expect(colours.cleared !== colours.tinted, `untinting left ${colours.cleared}`);
+    return `#${colours.tinted} tinted, kept through a selection, gone when cleared`;
+  });
+
+  await check("lib-select-and-frame-guid", "selectGuid selects by GlobalId (getLocalIdsByGuids); frameGuids turns the camera onto it (getMergedBox)", async () => {
+    await libPage.evaluate(() => window.lib.viewers.b.debug.lookAt([60, 60, 60], [0, 0, 0]));
+    const result = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const before = window.lib.log.length;
+      const item = await b.selectGuid("1Canary0000000000000WB");
+      const event = window.lib.log.slice(before).find((e) => e.viewer === "b" && e.type === "select");
+      const framed = await b.frameGuids(["1Canary0000000000000WB"]);
+      const missing = await b.frameGuids(["0000000000000000000000"]);
+      return { name: item?.name, event: event?.item?.name, framed, missing };
+    });
+    expect(result.name === "Wall B" && result.event === "Wall B", `selected ${result.name}, the event said ${result.event}`);
+    expect(result.framed === true && result.missing === false, `frameGuids said ${result.framed} and ${result.missing}`);
+    await settle(libPage, 1200);
+    const seen = await libPage.evaluate(() => {
+      const b = window.lib.viewers.b;
+      return { camera: b.debug.camera().position, wall: b.debug.onScreen([0.1, 1.5, -3]) };
+    });
+    expect(seen.camera.every(Number.isFinite), `camera at ${seen.camera}`);
+    expect(Math.abs(seen.wall[0]) < 0.6 && Math.abs(seen.wall[1]) < 0.6, `Wall B's middle is at ${seen.wall.map((v) => v.toFixed(2))} on screen, not near the centre`);
+    return "Wall B selected and framed; an unknown GUID frames nothing";
   });
 
   await check("lib-destroy", "destroy() takes one viewer away and leaves the other working", async () => {

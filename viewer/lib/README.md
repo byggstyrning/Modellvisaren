@@ -82,6 +82,38 @@ useEffect(() => {
 }, [url]);
 ```
 
+## Models already converted (.frag)
+
+When the server has the model baked to fragments already (`@thatopen/fragments`' IfcImporter, 3.4.x), give it as
+`fragments`: it is loaded as it is, with no IFC read at all, and the IFC beside it is read only when the .frag
+will not load. A .frag baked with fragments 3.4.3 loads in this library (checked):
+
+```js
+await viewer.open({
+  name: "K-150.ifc",
+  fragments: { url: signedFragUrl },   // tried first
+  url: signedIfcUrl,                   // only when the .frag fails; may be left out
+  cacheKey,                            // what was downloaded goes to the cache as well
+});
+```
+
+`opened` then says `from: "fragments"`.
+
+## Several models, and elements by GlobalId
+
+Every `open` resolves to `{ id, name, from }`; the id names the model afterwards:
+
+```js
+viewer.getModels();                         // [{ id, name, shown }]
+viewer.setModelVisible(id, false);          // hidden, and not picked while hidden
+await viewer.setModelTint(id, "#d9822b");   // each material moved 35 % toward the colour; null untints
+await viewer.selectGuid(globalId);          // selects it as a click would ("select" follows); the item, or null
+await viewer.frameGuids([globalId]);        // turns the camera onto them; false when no model shown has any
+```
+
+A tint is per model and per item, so selecting and clearing an element leaves it tinted, and one model's tint
+never colours another that shares its materials.
+
 ## Caching conversions
 
 Converting a big IFC takes time: 100 s for a 1.37 GB model. Converting it once and caching the result makes the

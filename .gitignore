@@ -16,8 +16,9 @@ node_modules/
 *.xlsx
 *.csv
 *.frag
-# ...except the viewer's hand-written test fixtures, which hold no project data
+# ...except the viewer's test fixtures (a hand-written IFC and what it bakes to), which hold no project data
 !viewer/test/fixtures/*.ifc
+!viewer/test/fixtures/*.frag
 
 # secrets
 *.pfx

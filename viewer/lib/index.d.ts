@@ -20,7 +20,13 @@ export type ModelData =
   | { bytes: ArrayBuffer | Uint8Array }
   | { url: string };
 
-export type ModelSource = ModelData & {
+/**
+ * An open: the IFC as ModelData, and/or `fragments`, the same model already converted to a .frag
+ * (baked by @thatopen/fragments' IfcImporter, 3.4.x), which is loaded instead and the IFC read only
+ * when it will not load.
+ */
+export type ModelSource = (ModelData | { fragments: ModelData }) & {
+  fragments?: ModelData;
   /** Shown in the properties (`item.file`); the file's name when a File is given. */
   name?: string;
   /** Carried by this open's events. Made up when omitted. */
@@ -89,7 +95,7 @@ export interface Item {
 export interface ViewerEvents {
   ready: { format: string };
   progress: { id: string | number; share: number };
-  opened: { id: string | number; name: string; from: "ifc" | "cache" };
+  opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   failed: { id?: string | number; message: string };
   select: { item: Item | null };
   cached: { key: string; bytes: number };
@@ -101,10 +107,20 @@ export interface Viewer {
   readonly ready: Promise<void>;
   readonly format: string;
   /** Adds a model. Null when close() cancelled it; rejects when it fails. */
-  open(source: ModelSource): Promise<{ id: string | number; name: string; from: "ifc" | "cache" } | null>;
+  open(source: ModelSource): Promise<{ id: string | number; name: string; from: "ifc" | "cache" | "fragments" } | null>;
   /** Empties the view, cancelling opens on their way. */
   close(): Promise<void>;
   fit(): void;
+  /** The models in the view, in the order they were opened. */
+  getModels(): { id: string | number; name: string; shown: boolean }[];
+  /** Shows a model (by its open's id) or hides it; a hidden model is not picked. */
+  setModelVisible(id: string | number, on: boolean): void;
+  /** Tints a model toward `colour` (CSS colour), each material moved `strength` (default 0.35) of the way; null untints. */
+  setModelTint(id: string | number, colour: string | null, strength?: number): Promise<void>;
+  /** Selects the element with this IFC GlobalId, as a click would. The item, or null when no shown model holds it. */
+  selectGuid(guid: string): Promise<Item | null>;
+  /** Turns the camera onto these elements. False when no shown model holds any of them. */
+  frameGuids(guids: string[]): Promise<boolean>;
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;
