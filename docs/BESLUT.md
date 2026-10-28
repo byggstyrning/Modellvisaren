@@ -266,6 +266,13 @@ drawing - and never otherwise. Before, the scene was drawn sixty times a second 
 camera moves components-front draws without the pen, and with it 50 ms after the camera rests. The canary check
 `renders-on-demand` asserts no frame is drawn in 1.5 s idle.
 
+**Full geometry, never LOD boxes** (added 2026-10-28). Fragments' default LodMode draws an item under 2 m that
+covers under ~16 px on screen as a wire box (`LodMaterial`), and decides it when the view refreshes, which on demand
+means when the camera rests. A drawing placed in a model (S2-400-6-000-12.ifc: text and hatch as small triangulated
+face sets) turned into boxes and orange-and-white noise the moment the camera stopped; the pen skips LOD meshes too.
+Every model is set to `LodMode.ALL_GEOMETRY`, which still culls what is out of view or too small to see and only
+drops the boxes. The canary check `no-lod-at-rest` walks the camera out in a small view and fails on any LOD mesh.
+
 **The light.** components' scene had an ambient light and a fixed directional one, both at 1.5: every face lit
 alike, flat grey. Now a hemisphere light (sky white, ground #8c8c8c, 1.9) and a key light (1.1) from just above
 and to the left of the camera, re-aimed on every camera move, so faces turned to the viewer stand out from those

@@ -17,6 +17,7 @@
 import * as THREE from "three";
 import * as OBC from "@thatopen/components";
 import * as OBF from "@thatopen/components-front";
+import { LodMode } from "@thatopen/fragments";
 import CameraControls from "camera-controls";
 import { capMaterial } from "./caps.js";
 import { wrapModel } from "./model.js";
@@ -117,6 +118,18 @@ export function createEngine(container, { assets, edges = true }) {
     inUpdate = false;
     drawOverlay();
   });
+  /** LOD meshes on screen (fragments' stand-ins for small items), for the bench. */
+  const lodTiles = () => {
+    let count = 0;
+    for (const [, model] of fragments.core.models.list) {
+      for (const [, tile] of model.tiles) {
+        if ("isLODGeometry" in tile.geometry && tile.visible && tile.geometry.instanceCount > 0) {
+          count++;
+        }
+      }
+    }
+    return count;
+  };
   /** Frames drawn with the edges, for the bench. */
   let edgeFrames = 0;
   let destroyed = false;
@@ -321,6 +334,14 @@ export function createEngine(container, { assets, edges = true }) {
       // change) is a picture changed: on demand, it asks for a frame.
       model.onViewUpdated.add(requestRender);
       model.useCamera(world.camera.three);
+      // FULL GEOMETRY, NEVER LOD BOXES. In DEFAULT fragments draws an item
+      // under 2 m that is under ~16 px on screen as a wire box (LodMaterial),
+      // decided when the view refreshes - when the camera rests. A drawing
+      // placed in the model (text and hatch as small face sets, S2-400-6-000-12)
+      // then turned into boxes and orange-and-white noise the moment the camera
+      // stopped, and the pen skips LOD meshes. ALL_GEOMETRY still culls what is
+      // out of view or too small to see; it only drops the boxes.
+      await model.setLodMode(LodMode.ALL_GEOMETRY);
       // The cut has to reach the worker too: it culls and RAYCASTS with the
       // planes it is given here, and without them a click lands on what is
       // cut away.
@@ -364,6 +385,7 @@ export function createEngine(container, { assets, edges = true }) {
       edgeFrames,
       overlayFrames,
       plain: plain.size,
+      lodTiles: lodTiles(),
     }),
     fit,
     /** Puts the camera at `eye` looking at `target`, at once. */

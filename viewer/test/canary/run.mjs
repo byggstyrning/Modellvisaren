@@ -253,6 +253,25 @@ try {
     return `${after - before} frame(s) with edges after a move`;
   });
 
+  await check("no-lod-at-rest", "every model in LodMode.ALL_GEOMETRY: in DEFAULT fragments swaps items for wire boxes once they are a few pixels across, and the pen skips them (BESLUT 19)", async () => {
+    // The canary's walls never get that small inside the zoom limit, so the
+    // view is made small instead: on the way out each item passes the band
+    // where DEFAULT draws it as a wire box, before it is too small to draw.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 80, height: 60 });
+    let most = 0;
+    for (const distance of [10, 20, 30, 45, 60, 75, 90]) {
+      await page.evaluate((d) => window.bench.lookAt([5 + d * 0.5, 1.5 + d * 0.4, d], [5, 1.5, 0]), distance);
+      await settle(page, 500);
+      const { lodTiles } = await page.evaluate(() => window.bench.engine.renderStats());
+      most = Math.max(most, lodTiles);
+    }
+    await page.setViewportSize(size);
+    await settle(page, 300);
+    expect(most === 0, `${most} LOD mesh(es) on screen on the way out`);
+    return "full geometry at every distance";
+  });
+
   await check("tools-in-overlay", "the cut's outline and arrow are drawn after the postproduction, also on its resting frame (BESLUT 19)", async () => {
     await page.evaluate(() => window.bench.section.choose("plan"));
     const before = await page.evaluate(() => window.bench.engine.renderStats().overlayFrames);
