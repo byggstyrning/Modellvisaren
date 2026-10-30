@@ -17,18 +17,12 @@ const PICK = icon(`<path d="M5 4l5.5 15 2.2-6.3L19 10.5z"/>`);
 const FLIP = icon(`<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5"/><path d="M16 4v16M12.5 16.5 16 20l3.5-3.5"/>`);
 /** Fit: the corners of a frame. */
 const FIT = icon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>`);
-/** Edges: a wireframe box. */
-const EDGES = icon(`<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12 4 7.5"/>`);
 
 export const MARKUP = `
 <div class="mv-stage" data-mv="stage"></div>
 <div class="mv-tool mv-section" data-mv="section" hidden>
   <span class="mv-tool-title" data-mv="section-title"></span>
-  <div class="mv-segment">
-    <button type="button" data-axis="plan">${PLAN}<span></span></button>
-    <button type="button" data-axis="x"><span></span></button>
-    <button type="button" data-axis="y"><span></span></button>
-  </div>
+  <button type="button" data-axis="plan">${PLAN}<span></span></button>
   <button type="button" data-axis="face" class="mv-tool-face">${PICK}<span></span></button>
   <div class="mv-tool-sweep">
     <input data-mv="section-slider" type="range" min="0" max="1000" value="500" />
@@ -38,7 +32,6 @@ export const MARKUP = `
 <div class="mv-rail" data-mv="rail" hidden>
   <button type="button" class="mv-rail-button" data-mv="filter-toggle" hidden>${GEAR}</button>
   <button type="button" class="mv-rail-button" data-mv="fit">${FIT}</button>
-  <button type="button" class="mv-rail-button on" data-mv="edges">${EDGES}</button>
 </div>
 <div class="mv-progress" data-mv="progress" hidden>
   <span class="mv-progress-label" data-mv="progress-label"></span>

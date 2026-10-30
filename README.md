@@ -23,7 +23,6 @@ against GitHub (below).
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F`, or the frame button on the rail, top right |
-| Edges on and off | the box button on the rail, below the frame |
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
@@ -55,12 +54,10 @@ is reported as too large; the worker is thrown away and the app carries on.
 
 ### How it looks
 
-Every element is drawn with its edges, so slabs, beams, columns and the faces of a wall read apart instead of
-running into one grey. The light comes from the sky and from just beside the camera wherever it is, so faces
-turned to you are lighter than those turned away. There is no grid: the app's own background is the ground. The
-view is drawn ON DEMAND - only when something changes, never while it stands still - so an open model costs
-nothing while you read its properties; while you orbit, the edges are left out and come back as soon as the
-camera rests (docs/BESLUT.md 19).
+The light comes from the sky and from just beside the camera wherever it is, so faces turned to you are lighter
+than those turned away. Elements are not outlined: the edge pen went in 1.0.17 (docs/BESLUT.md 21). There is no
+grid: the app's own background is the ground. The view is drawn ON DEMAND - only when something changes, never
+while it stands still - so an open model costs nothing while you read its properties (docs/BESLUT.md 19).
 
 ### The filter
 
@@ -98,8 +95,7 @@ IFC (244 MB, 409 annotations at their elements): all 409 drawn, each leader star
 
 ### The section tool
 
-One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does; *X* and *Y* cut
-across the IFC's own axes. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
+One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
 cut in that face, turned toward you, so what is in front of the face is cut away — click a façade and drag
 into the building. The cut is drawn in the model as the outline of a plane with a double arrow through it: grab
 the arrow and drag it back and forth to move the cut (the slider follows). The arrow keeps its size on screen

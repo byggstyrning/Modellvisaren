@@ -59,8 +59,6 @@ export interface ViewerOptions {
   cache?: ModelCache;
   /** Bytes per slice (default 32 MiB). */
   slice?: number;
-  /** Draw the elements' edges (default true). The viewer's rail switches them too. */
-  edges?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
   progress?: boolean;
 }

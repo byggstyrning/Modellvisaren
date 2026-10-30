@@ -13,15 +13,15 @@ test("a plan cut keeps what is below it; flipped, what is above", () => {
   assert.ok(keeps(flipped, [0, 3.1, 0]));
 });
 
-test("an X cut keeps the side below the offset", () => {
-  const cut = plane(AXES.x, 10);
+test("a cut along scene X keeps the side below the offset", () => {
+  const cut = plane([1, 0, 0], 10);
   assert.ok(keeps(cut, [9, 0, 0]));
   assert.ok(!keeps(cut, [11, 0, 0]));
 });
 
-test("a Y cut works in IFC Y, which is scene -Z", () => {
+test("a cut along scene -Z (IFC Y) keeps scene z >= -offset", () => {
   // Offset 4 along IFC Y: keeps IFC y <= 4, scene z >= -4.
-  const cut = plane(AXES.y, 4);
+  const cut = plane([0, 0, -1], 4);
   assert.ok(keeps(cut, [0, 0, -3]));
   assert.ok(!keeps(cut, [0, 0, -5]));
 });
@@ -30,7 +30,7 @@ test("ranges cover the box along any direction, with a margin", () => {
   const plan = range(AXES.plan, box);
   assert.ok(plan.min < -2 && plan.min > -2.2);
   assert.ok(plan.max > 6 && plan.max < 6.2);
-  const y = range(AXES.y, box);
+  const y = range([0, 0, -1], box);
   assert.ok(y.min < -30 && y.min > -31);
   assert.ok(y.max > 5 && y.max < 5.5);
   const diagonal = range([1, 1, 0], box);
@@ -39,7 +39,7 @@ test("ranges cover the box along any direction, with a margin", () => {
 
 test("at either end of a range the cut keeps everything or nothing", () => {
   const corners = [[-20, -2, -5], [22, 6, 30], [0, 2, 10], [22, -2, -5]];
-  for (const direction of [AXES.plan, AXES.x, AXES.y, [1, 2, -3]]) {
+  for (const direction of [AXES.plan, [1, 0, 0], [0, 0, -1], [1, 2, -3]]) {
     const { min, max } = range(direction, box);
     assert.ok(corners.every((p) => keeps(plane(direction, max), p)));
     assert.ok(corners.every((p) => !keeps(plane(direction, min), p)));

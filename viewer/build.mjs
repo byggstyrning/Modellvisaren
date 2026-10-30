@@ -48,7 +48,7 @@ const STATIC_FILES = ["index.html", "viewer.css"];
  * error to stop the build over; it is a fact to record, so the notice says
  * which package the text is missing for and where to fetch it.
  */
-const BUNDLED = ["three", "camera-controls", "@thatopen/components", "@thatopen/components-front", "@thatopen/fragments", "web-ifc"];
+const BUNDLED = ["three", "camera-controls", "@thatopen/components", "@thatopen/fragments", "web-ifc"];
 
 const LICENCE_NAMES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING"];
 

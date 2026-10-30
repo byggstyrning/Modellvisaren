@@ -88,7 +88,6 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
  *               used for opens that carry a cacheKey; see README.
  *   slice       bytes per slice a model is read in (default 32 MiB).
- *   edges       draw the elements' edges (default true); the rail's switch turns them off and on.
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -159,7 +158,7 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
-  const engine = createEngine(stage, { assets, edges: options.edges !== false });
+  const engine = createEngine(stage, { assets });
 
   /**
    * A colour from the theme's tokens (viewer.css): the accent for the cut,
@@ -175,25 +174,13 @@ export function createViewer(container, options = {}) {
   // ------------------------------------------------------------ the rail
 
   /**
-   * Top right, shown once a model is in: the filter (src/filter-panel.js), fit
-   * (what F does), and the edges on and off.
+   * Top right, shown once a model is in: the filter (src/filter-panel.js) and
+   * fit (what F does).
    */
   const rail = $("rail");
   const fitButton = $("fit");
-  const edgesButton = $("edges");
   fitButton.title = t("Visa hela modellen (F)", "Fit the model (F)");
-  let edgesOn = options.edges !== false;
-  const markEdges = () => {
-    edgesButton.classList.toggle("on", edgesOn);
-    edgesButton.title = edgesOn ? t("Dölj kanter", "Hide edges") : t("Visa kanter", "Show edges");
-  };
-  markEdges();
   fitButton.addEventListener("click", () => fit());
-  edgesButton.addEventListener("click", () => {
-    edgesOn = !edgesOn;
-    engine.setEdges(edgesOn);
-    markEdges();
-  });
 
   // ------------------------------------------------------------ progress
 
@@ -289,8 +276,7 @@ export function createViewer(container, options = {}) {
     filter.clear();
     const gone = [...models.values()];
     models.clear();
-    for (const { model, annotations, unplain } of gone) {
-      unplain?.();
+    for (const { model, annotations } of gone) {
       annotations?.dispose();
       await engine.dispose(model);
     }
@@ -500,8 +486,6 @@ export function createViewer(container, options = {}) {
     if (annotations?.annotations?.length > 0) {
       entry.annotations = drawAnnotations(annotations, model);
       engine.scene.add(entry.annotations.group);
-      // In their own colours: the edge pass would draw over them in its pen.
-      entry.unplain = engine.drawPlain(entry.annotations.group);
       // A row in the filter even when fragments drew none of them.
       const known = entry.classes.get(ANNOTATIONS);
       entry.classes.set(ANNOTATIONS, {
@@ -589,8 +573,8 @@ export function createViewer(container, options = {}) {
   // ------------------------------------------------------------------ section
 
   /**
-   * The section tool, bottom left: one cut at a time. Plan (horizontal), X or Y
-   * in the IFC's terms, or FACE: arm it, click a face in the model, and the cut
+   * The section tool, bottom left: one cut at a time. Plan (horizontal) or
+   * FACE: arm it, click a face in the model, and the cut
    * is laid on that face, facing the viewer, so what is in front of it is cut
    * away. The slider then moves the cut along its direction, the flip keeps the
    * other side. The arithmetic is src/section.js.
@@ -610,7 +594,7 @@ export function createViewer(container, options = {}) {
     const flip = $("section-flip");
     const buttons = [...tool.querySelectorAll("button[data-axis]")];
     const cut = new THREE.Plane();
-    /** The active cut's name ("plan", "x", "y", "face") or null. */
+    /** The active cut's name ("plan", "face") or null. */
     let mode = null;
     let direction = null;
     let flipped = false;
@@ -632,8 +616,6 @@ export function createViewer(container, options = {}) {
     $("section-title").textContent = t("Snitt", "Section");
     const LABELS = {
       plan: [t("Plan", "Plan"), t("Horisontellt snitt, som en planritning", "Horizontal cut, like a plan drawing")],
-      x: ["X", t("Snitt vinkelrätt mot X", "Cut across X")],
-      y: ["Y", t("Snitt vinkelrätt mot Y", "Cut across Y")],
       face: [t("Klicka yta", "Pick face"), t(
         "Klicka sedan på en yta i modellen: snittet läggs i ytan och skär bort det som är framför den",
         "Then click a face in the model: the cut is laid on that face and removes what is in front of it")],
@@ -710,6 +692,9 @@ export function createViewer(container, options = {}) {
         } else {
           arm(true);
         }
+        return;
+      }
+      if (!AXES[name]) {
         return;
       }
       arm(false);

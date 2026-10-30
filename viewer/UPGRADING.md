@@ -24,7 +24,7 @@ used freely: it is the scene the viewer draws in.
 
 | File | What |
 |---|---|
-| `src/engine/index.js` | the scene, camera, lights, renderer (components-front's, with the edges, on demand) and fragments; loading and disposing models; fitting; the cut; the overlay |
+| `src/engine/index.js` | the scene, camera, lights, renderer (components' SimpleRenderer, on demand) and fragments; loading and disposing models; fitting; the cut; the overlay |
 | `src/engine/model.js` | one model: raycast, highlight, visibility, its items' properties, its IFC classes |
 | `src/engine/props.js` | fragments' item data turned into the properties pane's JSON |
 | `src/engine/caps.js` | the section caps: a chunk spliced into three's mesh shader |
@@ -54,24 +54,20 @@ after an upgrade, this table says where to look.
 | `no-page-errors` | nothing above logged an error | - |
 | `cache-roundtrip` | a cached `.frag` (with the annotations after it) loads instead of the IFC (BESLUT 13) | `engine/index.js` (`load`), `annotations.js` (`packCache`) |
 | `renders-on-demand` | `RendererMode.MANUAL`: components draws nothing unless `needsUpdate` is set; the engine sets it on camera, resize and `model.onViewUpdated` (BESLUT 19) | `engine/index.js` (`requestRender`) |
-| `edges-at-rest` | components-front draws the pen once the camera rests; `postproduction.style` set before `enabled` is dropped (BESLUT 19) | `engine/index.js` |
-| `tools-in-overlay` | components-front draws the resting frame from a timer through `postproduction.update`, which the engine wraps to draw its overlay after it (BESLUT 19) | `engine/index.js` (`drawOverlay`) |
-| `annotations-without-pen` | `postproduction.excludedObjectsPass.addExcludedMaterial` keeps a material out of the pen (BESLUT 19) | `engine/index.js` (`drawPlain`) |
+| `tools-in-overlay` | `renderer.onAfterUpdate` fires after every frame; the engine draws its overlay there over a cleared depth buffer | `engine/index.js` (`overlay`) |
 | `lib-fragments-baked-elsewhere` | a .frag baked by fragments 3.4.3 (`test/fixtures/canary-fragments-3.4.3.frag`, operan-pulse-portal's bake) loads in the fragments we ship | `viewer.js` (`open`, `fragments`) |
 | `lib-model-visible` | a fragments model's `object.visible` hides it from the screen; picking skips it ourselves (the worker's raycast does not know) | `engine/model.js` (`setShown`), `viewer.js` (`pick`) |
 | `lib-model-tint` | `getItemsMaterialDefinition` gives each item's own colour (structured-cloned: `isColor` and r/g/b survive, methods do not); `setColor` per item; `resetHighlight([id])` touches only that item | `engine/model.js` (`setTint`, `unselect`) |
 | `lib-select-and-frame-guid` | `getLocalIdsByGuids` and `getMergedBox` | `engine/model.js` (`localIdsOf`, `boxOf`), `engine/index.js` (`frame`) |
-| `lib-offline-and-clean` (after `destroy`) | components-front's resting-frame timer is `renderer._timeout`, a private field the engine clears on destroy | `engine/index.js` (`destroy`) |
+| `lib-offline-and-clean` (after `destroy`) | `components.dispose()` lets go of everything; nothing logs an error afterwards | `engine/index.js` (`destroy`) |
 | `fit-in-zero-size-view` | a fit while the view has no size waits for one; the renderer hears of a resize before the camera does | `engine/index.js` (`fit`, `onResize`) |
+| `stage-fills-host` | `SimpleRenderer.setupLogo()` writes an inline `position: relative` on a container it finds `static`; `viewer.css` overrides it with `!important` | `viewer.css` (`.mv-stage`) |
 
 A behaviour that moved is fixed in the file named, and the check stays. A new workaround gets a check of
 its own and a row here.
 
 ## After an upgrade
 
-- **components-front 3.6.0 asks for a new peer, `potree-core`.** npm installs peers by itself; check that the
-  bundle did not grow by a point-cloud library the viewer never uses (the build's listing and
-  `REMOTE-REFERENCES.txt`), and that the canary checks still pass.
 - **A new fragments version converts every cached model once more.** The cache key carries the fragments
   version (`build.mjs` stamps it in), so an old `.frag` is never handed to a new reader (BESLUT 13).
 - **Read `app/Assets/viewer/REMOTE-REFERENCES.txt` if the upgrade says it grew.** A new address there can mean

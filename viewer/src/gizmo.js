@@ -4,12 +4,10 @@
  * and dragged to move the cut. src/viewer.js owns the cut; this draws it and
  * says whether a pointer is on the arrow.
  *
- * It goes in the engine's OVERLAY (engine.overlay), drawn after the edges, on
- * top of the model. Drawn through components-front's postproduction a
- * translucent fill came out as an opaque red-brown sheet, the outline and the
- * arrow in the pen's colour (2026-10-23). The fill is gone with it: the cut
- * faces, filled where the cut goes through material (caps.js), show where the
- * cut is; the outline shows how far it reaches.
+ * It goes in the engine's OVERLAY (engine.overlay), drawn on top of the
+ * model. It has no fill: the cut faces, filled where the cut goes through
+ * material (caps.js), show where the cut is; the outline shows how far it
+ * reaches.
  *
  * UNCLIPPED ON PURPOSE. The cut is a GLOBAL renderer clipping plane, and three
  * applies those to every material that carries the clipping shader chunks -

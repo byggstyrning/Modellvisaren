@@ -42,7 +42,6 @@ disagrees with that file about those four, the file is right and this table is s
 |---|---|---|---|---|
 | **three** (three.js) | 0.184.0 | MIT | `license` in `package.json`; `LICENSE` ships and is copied to `Assets\viewer\three.LICENSE.txt` | <https://github.com/mrdoob/three.js> |
 | **@thatopen/components** | 3.4.9 | MIT | `license` in `package.json`; **no licence text file ships with the package** | <https://github.com/ThatOpen/engine_components> |
-| **@thatopen/components-front** | 3.4.5 | MIT | `license` in `package.json`; **no licence text file ships with the package**. Its edge pass and renderer use three.js's own addons (`EffectComposer`, `OutputPass`, `CSS2DRenderer` and others under `three/examples/jsm`), which are part of three.js and under its licence | <https://github.com/ThatOpen/engine_components> |
 | **@thatopen/fragments** | 3.4.8 | MIT | `license` in `package.json`; **no licence text file ships with the package** | <https://github.com/ThatOpen/engine_fragment> |
 | **web-ifc** (`web-ifc.wasm` and its JavaScript API) | 0.0.77 | **MPL-2.0** | `license` in `package.json`; `LICENSE.md` ships and is copied to `Assets\viewer\web-ifc.LICENSE.txt` | <https://github.com/ThatOpen/engine_web-ifc> |
 

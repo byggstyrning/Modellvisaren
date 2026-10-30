@@ -117,20 +117,6 @@
   display: none;
 }
 
-/* Plan, X and Y are one choice: a segmented control, one of them lit. */
-.mv-segment {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--_mv-hover);
-}
-
-.mv-segment button {
-  height: 26px;
-  border-radius: 6px;
-}
-
 .mv-tool button:hover {
   background: var(--_mv-hover);
 }
@@ -179,9 +165,13 @@
 /* "Pick face": between pressing it and clicking a face, the button pulses
    and the model shows a crosshair, so it is plain that the next click places
    a cut rather than selecting. */
+/* Plan and "Pick face": the two ways to start a cut, outlined alike. */
+.mv-tool button[data-axis] {
+  border-color: var(--_mv-border);
+}
+
 .mv-tool button.mv-tool-face {
   margin-left: 4px;
-  border-color: var(--_mv-border);
 }
 
 .mv-tool.armed button.mv-tool-face {
@@ -209,7 +199,7 @@
    The gear top right, and its panel below it: IFC classes on and off, and a
    class narrowed down by a property's values (src/filter-panel.js). */
 
-/* The rail, top right: the filter, fit and edges, one above the other. */
+/* The rail, top right: the filter and fit, one above the other. */
 .mv-rail {
   position: absolute;
   top: 12px;
@@ -244,11 +234,7 @@
   background: var(--_mv-hover);
 }
 
-/* A switch that is on (edges) is marked quietly; the filter panel open loudly. */
-.mv-rail-button[data-mv="edges"].on {
-  color: var(--_mv-accent);
-}
-
+/* The filter panel open. */
 .mv-rail-button[data-mv="filter-toggle"].on {
   background: var(--_mv-accent);
   color: var(--_mv-on-accent);

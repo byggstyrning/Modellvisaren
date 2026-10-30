@@ -172,13 +172,12 @@ and no grid, so your page shows through: give the container the background you w
 
 ## What it draws, and what it costs
 
-- **Edges.** Every element is outlined (That Open's own edge pass), so slabs, beams and the faces of a wall
-  read apart. `edges: false` turns them off at start; the switch on the viewer's rail does it while it runs.
+- **No outlines.** Elements are drawn without an edge pass (removed in 1.0.17 with the `edges` option).
 - **On demand.** A frame is drawn when something changes - the camera, a selection, a cut, what is hidden -
-  and never otherwise: an idle viewer costs no GPU. While the camera moves the edges are left out, and they
-  are drawn 50 ms after it rests.
-- **Its own controls**: the section tool bottom left; the rail top right with the filter, fit (also `F`) and
-  the edges; and, while a model opens, its progress top centre (`progress: false` when you show it yourself).
+  and never otherwise: an idle viewer costs no GPU.
+- **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*); the rail top right with the
+  filter and fit (also `F`); and, while a model opens, its progress top centre (`progress: false` when you show
+  it yourself).
 
 ## Drawing your own things in the view
 

@@ -319,3 +319,17 @@ so they are the library's, each with a canary check:
 - `selectGuid(guid)` and `frameGuids(guids)`: fragments' `getLocalIdsByGuids` and `getMergedBox`; the camera is
   turned onto the box without resetting the zoom limits the models set (`engine.frame`, unlike `fit`).
 
+
+## 21 · No edge pen, and the section tool has Plan and Klicka yta only
+
+Decided 2026-10-30 by the user, after seeing 1.0.16: the outlines were not wanted ("delete that function"), nor
+the X and Y cuts. This takes back the edges part of 19; its light, the missing grid and the frames on demand stay.
+
+- **The pen is gone, and with it `@thatopen/components-front`.** The engine uses components' own
+  `SimpleRenderer`. Going with it: the rail's edges switch, the `edges` option, `engine.setEdges`, and
+  `engine.drawPlain` (the annotations were kept out of the pen through `excludedObjectsPass`; with no pen they
+  need nothing). The overlay stays: the cut's outline and arrow are still drawn after the frame, over a cleared
+  depth buffer, so the model never hides them. The canary checks `edges-at-rest` and `annotations-without-pen`
+  went with what they guarded; `tools-in-overlay` now checks the plain renderer's `onAfterUpdate`.
+- **The section tool: Plan and Klicka yta.** X and Y are gone from the markup and from `section.js`'s presets. A
+  face cut still goes in any direction, so the arithmetic's tests keep their X and -Z cases as literal directions.

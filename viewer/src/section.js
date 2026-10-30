@@ -8,20 +8,16 @@
  * keeps the points with d·p <= s and cuts away the rest. The slider moves s;
  * the flip keeps the other side instead.
  *
- * Axes are the SCENE's: three.js is Y-up, and web-ifc turns the IFC's Z-up
- * into that, so IFC Z is scene Y and IFC Y is scene -Z. The presets are named
- * in the IFC's terms: "plan" (a horizontal cut, keeping what is below, as a
- * plan drawing shows), "x" and "y". A cut can also come from a clicked face
+ * Directions are the SCENE's: three.js is Y-up, and web-ifc turns the IFC's
+ * Z-up into that, so IFC Z is scene Y. The one preset is "plan" (a horizontal
+ * cut, keeping what is below, as a plan drawing shows). A cut can also come from a clicked face
  * (`fromFace`): its direction is the face's normal turned toward the viewer,
  * so what is in front of the face is cut away and the face is what you see.
  */
 
-/** Preset directions. d·p <= s keeps the lower / nearer side. */
+/** Preset directions. d·p <= s keeps the lower side. */
 export const AXES = {
   plan: [0, 1, 0],
-  x: [1, 0, 0],
-  // IFC Y is scene -Z.
-  y: [0, 0, -1],
 };
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

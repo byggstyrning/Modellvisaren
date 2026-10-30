@@ -244,16 +244,7 @@ try {
     return `0 frames idle, ${moved - still} for a camera move`;
   });
 
-  await check("edges-at-rest", "components-front draws the pen once the camera rests; its style is set after enabled, or it is dropped (BESLUT 19)", async () => {
-    const before = await page.evaluate(() => window.bench.engine.renderStats().edgeFrames);
-    await page.evaluate(() => window.bench.lookAt([6, 2, 9], [5, 1.5, 0]));
-    await settle(page, 400);
-    const after = await page.evaluate(() => window.bench.engine.renderStats().edgeFrames);
-    expect(after > before, "no frame was drawn with the edges after the camera came to rest");
-    return `${after - before} frame(s) with edges after a move`;
-  });
-
-  await check("no-lod-at-rest", "every model in LodMode.ALL_GEOMETRY: in DEFAULT fragments swaps items for wire boxes once they are a few pixels across, and the pen skips them (BESLUT 19)", async () => {
+  await check("no-lod-at-rest", "every model in LodMode.ALL_GEOMETRY: in DEFAULT fragments swaps items for wire boxes once they are a few pixels across (BESLUT 19)", async () => {
     // The canary's walls never get that small inside the zoom limit, so the
     // view is made small instead: on the way out each item passes the band
     // where DEFAULT draws it as a wire box, before it is too small to draw.
@@ -272,7 +263,7 @@ try {
     return "full geometry at every distance";
   });
 
-  await check("tools-in-overlay", "the cut's outline and arrow are drawn after the postproduction, also on its resting frame (BESLUT 19)", async () => {
+  await check("tools-in-overlay", "the cut's outline and arrow are drawn in the overlay, on top of the model", async () => {
     await page.evaluate(() => window.bench.section.choose("plan"));
     const before = await page.evaluate(() => window.bench.engine.renderStats().overlayFrames);
     await page.evaluate(() => window.bench.lookAt([14, 8, 6], [4, 0, -3]));
@@ -281,12 +272,6 @@ try {
     await page.evaluate(() => window.bench.section.off());
     expect(after > before, "the overlay was not drawn with the cut on");
     return `${after - before} overlay frame(s)`;
-  });
-
-  await check("annotations-without-pen", "the annotations are kept out of the edge pass (excludedObjectsPass), or the pen draws over them (BESLUT 19)", async () => {
-    const plain = await page.evaluate(() => window.bench.engine.renderStats().plain);
-    expect(plain > 0, "no annotation material is excluded from the edge pass");
-    return `${plain} material(s) drawn in their own colours`;
   });
 
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
@@ -438,7 +423,7 @@ try {
   await check("lib-styles-scoped-and-themable", "host styles do not leak in; --mv-* tokens re-theme one viewer", async () => {
     const styles = await libPage.evaluate(() => {
       const bg = (id) => getComputedStyle(document.querySelector(`#${id} .mv-tool`)).backgroundColor;
-      const button = getComputedStyle(document.querySelector("#a .mv-tool button[data-axis='x']")).backgroundColor;
+      const button = getComputedStyle(document.querySelector("#a .mv-tool button[data-axis='plan']")).backgroundColor;
       return { a: bg("a"), b: bg("b"), button };
     });
     expect(styles.b === "rgb(1, 2, 3)", `viewer b's tool is ${styles.b}, not its token`);
