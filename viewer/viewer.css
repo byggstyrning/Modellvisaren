@@ -52,8 +52,13 @@
   display: none !important;
 }
 
+/* !important: components' renderer sets an inline `position: relative` on the
+   stage when it finds it `static`, which it does when this sheet has not
+   applied yet. Relative, the stage was as tall as the canvas and the canvas as
+   tall as the stage: the view never grew taller than it started, and the
+   bottom of the window stayed empty (2026-10-30, canary stage-fills-host). */
 .mv-stage {
-  position: absolute;
+  position: absolute !important;
   inset: 0;
 }
 

@@ -339,6 +339,40 @@ try {
   });
   await hidden.page.close();
 
+  // ------------------------------------------- the stage before viewer.css applied
+  // components' renderer puts an inline `position: relative` on a stage it finds
+  // `static`, as it does when the page's sheet has not applied yet (seen in the
+  // app's WebView2). The stage then took the canvas's height, and the view
+  // never grew taller than it started. The style below stands in for the late
+  // sheet: the stage is static while the renderer is made, then the sheet "arrives".
+  const late = await newPage({
+    before: () => {
+      const style = document.createElement("style");
+      style.id = "canary-static";
+      style.textContent = "html .mv-root .mv-stage { position: static !important; height: 300px; }";
+      // Before viewer.js runs, which is before DOMContentLoaded.
+      const place = () => document.documentElement && (document.documentElement.append(style), true);
+      if (!place()) {
+        const watch = new MutationObserver(() => place() && watch.disconnect());
+        watch.observe(document, { childList: true });
+      }
+    },
+  });
+  await check("stage-fills-host", "the view fills its host after a resize, also when the stage was static while the renderer was made", async () => {
+    await until(late.page, "opened");
+    await late.page.evaluate(() => document.getElementById("canary-static")?.remove());
+    await late.page.setViewportSize({ width: 1200, height: 900 });
+    await settle(late.page, 500);
+    const size = await late.page.evaluate(() => {
+      const canvas = document.querySelector(".mv-stage canvas");
+      return { canvas: [canvas.clientWidth, canvas.clientHeight], window: [innerWidth, innerHeight] };
+    });
+    expect(size.canvas[0] === size.window[0] && size.canvas[1] === size.window[1],
+      `canvas ${size.canvas.join(" x ")} in a ${size.window.join(" x ")} window`);
+    return `canvas ${size.canvas.join(" x ")}`;
+  });
+  await late.page.close();
+
   // ------------------------------------------------------------ the library
   // What another app gets from npm: two viewers on one host page.
   const lib = await newPage({ url: `${origin}/lib-test/library.html` });
