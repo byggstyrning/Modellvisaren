@@ -348,8 +348,8 @@ takes `keepView` and `showSpaces: false`. It goes around the selection unless th
 
 The room a box goes around is not cut, and has dashed edges (user, same day): `setUncutGuids` draws it with
 shaders that have no clipping chunks, from fragments' own geometry (`src/uncut.js`), and the host hides it in the model.
-Only its edges are in the overlay. Its fill is in the model's scene, tested against the model's depth: in the overlay it tinted every wall in front of the room,
-and the walls are to look as in the IFC (user, same day).
+Both its fill and its edges are in the model's scene, tested against the model's depth: in the overlay the fill tinted every wall in front of the room and the
+edges showed through them, and the walls are to look as in the IFC (user, same day).
 
 X, Y and Z put arrows on two sides of the box to drag it (user, same day). They only move the planes: what is selected and what
 the host shows do not change. Y is scene Z and Z scene Y, so the names agree with the IFC, where Z is up.

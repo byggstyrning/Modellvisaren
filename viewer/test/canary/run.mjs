@@ -771,7 +771,7 @@ try {
     return `the high side from ${before.extent[1][0].toFixed(2)} to ${after.extent[1][0].toFixed(2)}, nothing selected`;
   });
 
-  await check("lib-uncut", "setUncutGuids draws an element from getItemsGeometry, its fill in the model's depth and its edges in the overlay, with shaders no cut reaches, also when the element is hidden", async () => {
+  await check("lib-uncut", "setUncutGuids draws an element from getItemsGeometry, in the model's depth, with shaders no cut reaches, also when the element is hidden", async () => {
     const result = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
       const WA = "1Canary0000000000000WA";
@@ -784,7 +784,7 @@ try {
         triangles: parts[0]?.geometry.getIndex().count ?? 0,
         edges: parts[1]?.geometry.getAttribute("position").count ?? 0,
         clipped: parts.some((p) => p.material.clipping),
-        fillInDepth: parts[0]?.material.depthTest === true && parts[1]?.material.depthTest === false,
+        inDepth: parts.every((p) => p.material.depthTest),
         box: new window.lib.THREE.Box3().setFromObject(parts[0]).getSize(new window.lib.THREE.Vector3()).toArray(),
       };
       await new Promise((done) => setTimeout(done, 300));
@@ -796,7 +796,7 @@ try {
     });
     expect(result.count === 2 && result.triangles > 0 && result.edges > 0, `drawn: ${JSON.stringify(result)}`);
     expect(result.clipped === false, "a cut reaches it");
-    expect(result.fillInDepth, "the fill is drawn over what is in front of it, or the edges are hidden");
+    expect(result.inDepth, "it is drawn over what is in front of it");
     expect(Math.max(...result.box) > 1, `its box is ${result.box}`);
     expect(result.cleared === 0, `${result.cleared} parts left`);
     return `${result.triangles / 3} triangles, ${result.edges / 2} edges`;

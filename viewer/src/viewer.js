@@ -562,7 +562,7 @@ export function createViewer(container, options = {}) {
   /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
   let onlyGuids = null;
   let guidColours = [];
-  const uncut = createUncut(engine.scene, engine.overlay);
+  const uncut = createUncut(engine.scene);
   debug.uncut = uncut;
   /** What was last asked for (setUncutGuids), so the same again costs nothing. */
   let uncutKey = "";
@@ -1474,8 +1474,8 @@ export function createViewer(container, options = {}) {
     },
 
     /**
-     * Draws elements whole, whatever is cut: see-through, behind what is in front of them, with
-     * dashed edges over the model, `[{ guids, colour, edge?, opacity? }]`, from the first model holding each. Null
+     * Draws elements whole, whatever is cut: see-through with dashed edges, behind what is in
+     * front of them, `[{ guids, colour, edge?, opacity? }]`, from the first model holding each. Null
      * or an empty list takes them away. Hide the element itself with showOnlyGuids.
      */
     setUncutGuids(groups) {

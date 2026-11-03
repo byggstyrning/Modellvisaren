@@ -137,7 +137,7 @@ export interface Viewer {
   showOnlyGuids(guids: readonly string[] | null, options?: { models?: readonly (string | number)[] }): Promise<number>;
   /** Colours elements by GlobalId, drawn solid, replacing the last colours; null or [] takes them off. The selection is drawn over them. */
   setGuidColours(groups: readonly { guids: readonly string[]; colour: string; opacity?: number }[] | null, options?: { models?: readonly (string | number)[] }): Promise<void>;
-  /** Draws elements whole, whatever is cut: see-through, behind what is in front of them, with dashed edges over the model. Null takes them away. Hide the element itself with showOnlyGuids. */
+  /** Draws elements whole, whatever is cut: see-through with dashed edges, behind what is in front of them. Null takes them away. Hide the element itself with showOnlyGuids. */
   setUncutGuids(groups: readonly { guids: readonly string[]; colour: string; edge?: string; opacity?: number }[] | null): Promise<void>;
   /** What the section tool's Box goes around, by GlobalId; null: the selected element. A box that is on moves there. */
   setBoxTarget(guids: readonly string[] | null): Promise<boolean>;

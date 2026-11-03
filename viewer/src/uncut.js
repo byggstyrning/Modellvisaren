@@ -2,9 +2,10 @@
  * Elements drawn whole, whatever is cut: see-through, with dashed edges. A section box in the portal goes around a
  * room and the user drags it smaller: the walls around are cut, the room stays.
  *
- * Neither part has clipping chunks in its shader, so no cut reaches them. The fill goes in the model's scene, behind
- * what is in front of it: over the model it would tint every wall on the way, and they are to look as in the IFC. The
- * edges go in the engine's OVERLAY, as the cut's own outline does (gizmo.js), so no wall hides where the element is.
+ * Neither part has clipping chunks in its shader, so no cut reaches them. Both go in the model's scene, behind what is
+ * in front of them: the walls around are to look as in the IFC, not be seen through. Both also lie a little behind where
+ * they are, because their faces lie on the walls' faces, and a cut wall's cap is its far face (engine/caps.js), the
+ * element's near one: they would show through the cap. Where nothing is left around them, they show.
  * The element in the model itself is the host's to hide (showOnlyGuids), or it is drawn twice.
  */
 
@@ -13,6 +14,8 @@ import * as THREE from "three";
 /** The dashes, in metres along an edge. */
 const DASH = 0.28;
 const GAP = 0.18;
+/** How far behind the edges lie, in depth: lines have no polygon offset. */
+const EDGE_BEHIND = "0.0002";
 /** Faces meeting at less than this are one face: no edge between them. */
 const EDGE_DEGREES = 25;
 
@@ -26,6 +29,7 @@ const FILL = /* glsl */ `
   uniform float opacity;
   void main() {
     gl_FragColor = vec4(colour, opacity);
+    #include <colorspace_fragment>
   }
 `;
 const DASHED_VERTEX = /* glsl */ `
@@ -34,6 +38,7 @@ const DASHED_VERTEX = /* glsl */ `
   void main() {
     vAlong = along;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position.z += ${EDGE_BEHIND} * gl_Position.w;
   }
 `;
 const DASHED = /* glsl */ `
@@ -42,6 +47,7 @@ const DASHED = /* glsl */ `
   void main() {
     if (mod(vAlong, ${(DASH + GAP).toFixed(2)}) > ${DASH.toFixed(2)}) discard;
     gl_FragColor = vec4(colour, 1.0);
+    #include <colorspace_fragment>
   }
 `;
 
@@ -88,24 +94,19 @@ function edgesOf(geometry) {
   return edges;
 }
 
-/** Draws the fills in `scene` (the model's) and the edges in `overlay` (the engine's). */
-export function createUncut(scene, overlay) {
-  const fills = new THREE.Group();
-  const edges = new THREE.Group();
-  fills.visible = false;
-  edges.visible = false;
-  scene.add(fills);
-  overlay.add(edges);
+/** Draws in `scene` (the model's). */
+export function createUncut(scene) {
+  const group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
 
   function clear() {
-    for (const group of [fills, edges]) {
-      for (const child of [...group.children]) {
-        child.geometry.dispose();
-        child.material.dispose();
-        group.remove(child);
-      }
-      group.visible = false;
+    for (const child of [...group.children]) {
+      child.geometry.dispose();
+      child.material.dispose();
+      group.remove(child);
     }
+    group.visible = false;
   }
 
   return {
@@ -122,8 +123,6 @@ export function createUncut(scene, overlay) {
           depthWrite: false,
           side: THREE.DoubleSide,
           clipping: false,
-          // Its faces lie on the walls' faces, and a cut wall's cap is its far face (engine/caps.js), the room's near
-          // one: away from the camera, or it tints the cap. Where nothing is left around it, it still shows.
           polygonOffset: true,
           polygonOffsetFactor: 2,
           polygonOffsetUnits: 8,
@@ -132,19 +131,16 @@ export function createUncut(scene, overlay) {
           vertexShader: DASHED_VERTEX,
           fragmentShader: DASHED,
           uniforms: { colour: { value: new THREE.Color(edge) } },
-          depthTest: false,
           clipping: false,
         }));
         lines.renderOrder = 6;
-        fills.add(fill);
-        edges.add(lines);
+        group.add(fill, lines);
       }
-      fills.visible = items.length > 0;
-      edges.visible = items.length > 0;
+      group.visible = items.length > 0;
     },
     /** For the bench. */
     get parts() {
-      return [...fills.children, ...edges.children];
+      return group.children;
     },
   };
 }
