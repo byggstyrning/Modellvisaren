@@ -3,9 +3,10 @@
  * room and the user drags it smaller: the walls around are cut, the room stays.
  *
  * Neither part has clipping chunks in its shader, so no cut reaches them. Both go in the model's scene, behind what is
- * in front of them: the walls around are to look as in the IFC, not be seen through. Both also lie a little behind where
- * they are, because their faces lie on the walls' faces, and a cut wall's cap is its far face (engine/caps.js), the
- * element's near one: they would show through the cap. Where nothing is left around them, they show.
+ * in front of them: the walls around are to look as in the IFC, not be seen through. An element's faces lie on the walls'
+ * faces, and a cut wall's cap is its far face (engine/caps.js), the element's near one, so on those faces they would show
+ * through the cap. So the fill lies a little behind where it is, and the edges a little inside the element: off the
+ * floor and the walls, and behind any cap. Where nothing is left around them, they show.
  * The element in the model itself is the host's to hide (showOnlyGuids), or it is drawn twice.
  */
 
@@ -14,8 +15,8 @@ import * as THREE from "three";
 /** The dashes, in metres along an edge. */
 const DASH = 0.28;
 const GAP = 0.18;
-/** How far behind the edges lie, in depth: lines have no polygon offset. */
-const EDGE_BEHIND = "0.0002";
+/** How far inside the element the edges lie, along each axis, in metres. */
+const EDGE_INSIDE = 0.03;
 /** Faces meeting at less than this are one face: no edge between them. */
 const EDGE_DEGREES = 25;
 
@@ -38,7 +39,6 @@ const DASHED_VERTEX = /* glsl */ `
   void main() {
     vAlong = along;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    gl_Position.z += ${EDGE_BEHIND} * gl_Position.w;
   }
 `;
 const DASHED = /* glsl */ `
@@ -83,12 +83,23 @@ function edgesOf(geometry) {
   const edges = new THREE.EdgesGeometry(geometry, EDGE_DEGREES);
   const position = edges.getAttribute("position");
   const along = new Float32Array(position.count);
+  geometry.computeBoundingBox();
+  const centre = geometry.boundingBox.getCenter(new THREE.Vector3());
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
   for (let i = 0; i + 1 < position.count; i += 2) {
     a.fromBufferAttribute(position, i);
     b.fromBufferAttribute(position, i + 1);
     along[i + 1] = a.distanceTo(b);
+  }
+  for (let i = 0; i < position.count; i++) {
+    a.fromBufferAttribute(position, i);
+    position.setXYZ(
+      i,
+      a.x + Math.sign(centre.x - a.x) * EDGE_INSIDE,
+      a.y + Math.sign(centre.y - a.y) * EDGE_INSIDE,
+      a.z + Math.sign(centre.z - a.z) * EDGE_INSIDE,
+    );
   }
   edges.setAttribute("along", new THREE.BufferAttribute(along, 1));
   return edges;
