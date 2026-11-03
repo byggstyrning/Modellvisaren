@@ -67,6 +67,8 @@ export interface ViewerOptions {
   boxMargin?: number;
   /** How far above what it goes around its top starts, in metres (default `boxMargin`). Negative is below its top, but never lower than halfway down. */
   boxTop?: number;
+  /** How far below what it goes around its bottom lies, in metres (default `boxMargin`). */
+  boxBottom?: number;
   /** Draw the selected element in the selection colour (default true). Off when you colour it yourself: "select" still follows a click. */
   drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */

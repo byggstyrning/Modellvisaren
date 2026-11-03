@@ -830,7 +830,7 @@ export function createViewer(container, options = {}) {
       if (around.isEmpty()) {
         return false;
       }
-      const extent = extentAround({ min: around.min.toArray(), max: around.max.toArray() }, options.boxMargin ?? 1, options.boxTop);
+      const extent = extentAround({ min: around.min.toArray(), max: around.max.toArray() }, options.boxMargin ?? 1, options.boxTop, options.boxBottom);
       boxExtent.min.fromArray(extent.min);
       boxExtent.max.fromArray(extent.max);
       if (!boxOn) {

@@ -9,6 +9,7 @@ test("a section box's top can start below what it goes around, but not below its
   assert.deepEqual(extentAround(room, 1), { min: [-1, 1, -1], max: [11, 7, 5] });
   assert.deepEqual(extentAround(room, 1, -1), { min: [-1, 1, -1], max: [11, 5, 5] });
   assert.equal(extentAround(room, 1, -9).max[1], 4);
+  assert.deepEqual(extentAround(room, 2, -1, 1), { min: [-2, 1, -2], max: [12, 5, 6] });
 });
 
 test("a section box keeps its inside and the margin, and nothing further", () => {
