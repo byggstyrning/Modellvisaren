@@ -100,8 +100,8 @@ export interface Item {
 
 export interface ViewerEvents {
   ready: { format: string };
-  /** The section tool's Box was turned on or off. */
-  "section-box": { on: boolean };
+  /** The section box was turned on, moved, resized or turned off. `box` is where it is, in the scene. */
+  "section-box": { on: boolean; box: { min: [number, number, number]; max: [number, number, number] } | null };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   failed: { id?: string | number; message: string };
@@ -142,6 +142,8 @@ export interface Viewer {
   /** Puts the section box around these elements. False when no model holds any. */
   sectionBox(guids: readonly string[]): Promise<boolean>;
   clearSectionBox(): void;
+  /** The elements' boxes in the scene, by GlobalId, from every model. */
+  boxesOfGuids(guids: readonly string[]): Promise<Map<string, { min: [number, number, number]; max: [number, number, number] }>>;
   readonly sectionBoxOn: boolean;
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;

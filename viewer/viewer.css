@@ -206,6 +206,30 @@
   border-color: var(--_mv-border);
   min-width: 28px;
   justify-content: center;
+  font-weight: 600;
+}
+
+/* The usual colours of the axes: X red, Y green, Z blue, as the arrows they put on the box. */
+.mv-tool-boxaxes button[data-box-axis="0"] {
+  --mv-axis: #d9302c;
+}
+
+.mv-tool-boxaxes button[data-box-axis="2"] {
+  --mv-axis: #2a9d4b;
+}
+
+.mv-tool-boxaxes button[data-box-axis="1"] {
+  --mv-axis: #2f6fdb;
+}
+
+.mv-tool-boxaxes button {
+  color: var(--mv-axis);
+}
+
+.mv-tool-boxaxes button.on {
+  background: var(--mv-axis);
+  border-color: var(--mv-axis);
+  color: #fff;
 }
 
 .mv-tool.armed button.mv-tool-face {

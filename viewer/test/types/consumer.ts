@@ -64,7 +64,8 @@ async function models() {
   await viewer.setBoxTarget(null);
   const boxed: boolean = await viewer.sectionBox([item?.guid ?? ""]);
   viewer.clearSectionBox();
-  viewer.on("section-box", ({ on }) => console.log(on, viewer.sectionBoxOn));
+  viewer.on("section-box", ({ on, box }) => console.log(on, box?.min[0], viewer.sectionBoxOn));
+  console.log((await viewer.boxesOfGuids([item?.guid ?? ""])).size);
   await viewer.open({ url: "/c.ifc", keepView: true, showSpaces: false });
   console.log(shown, framed, found, boxed);
 }

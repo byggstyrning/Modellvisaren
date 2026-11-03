@@ -38,12 +38,23 @@ const WALL_A_FROM_ABOVE = { eye: [5, 20, -0.09], target: [5, 0, -0.1] };
 
 const results = [];
 
+/** A check that hangs fails by name, instead of holding up a release for as long as nobody looks (a run stood for 46 min). */
+const CHECK_LIMIT_MS = 120000;
+
 async function check(name, guards, body) {
   const started = Date.now();
+  let timer;
   try {
-    const detail = await body();
+    const detail = await Promise.race([
+      body(),
+      new Promise((_, stop) => {
+        timer = setTimeout(() => stop(new Error(`no answer in ${CHECK_LIMIT_MS / 1000} s`)), CHECK_LIMIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
     results.push({ name, ok: true, detail: detail ?? "", ms: Date.now() - started });
   } catch (error) {
+    clearTimeout(timer);
     results.push({ name, ok: false, detail: String(error?.message ?? error), guards, ms: Date.now() - started });
   }
 }
@@ -663,7 +674,11 @@ try {
       const planes = () => b.debug.engine.clippingPlanes().length;
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
       const events = [];
-      const stop = b.on("section-box", ({ on }) => events.push(on));
+      const boxes = [];
+      const stop = b.on("section-box", ({ on, box }) => {
+        if (events.at(-1) !== on) events.push(on);
+        boxes.push(box);
+      });
       await b.clearSelection();
       const out = { idle: button.disabled };
       await b.selectGuid(WA);
@@ -693,6 +708,8 @@ try {
       out.cleared = planes();
       await b.setBoxTarget(null);
       out.events = events;
+      out.boxReported = boxes.some((box) => box && box.min.length === 3) && boxes.at(-1) === null;
+      out.boxOf = (await b.boxesOfGuids([WA, "0000000000000000000000"])).size;
       stop();
       await b.clearSelection();
       return out;
@@ -703,6 +720,7 @@ try {
     expect(result.plan.planes === 1 && !result.plan.flag, `after Plan: ${JSON.stringify(result.plan)}`);
     expect(result.miss === false && result.cleared === 0, `unknown GUID ${result.miss}, planes left ${result.cleared}`);
     expect(result.events.join() === "true,false,true,false", `events ${result.events}`);
+    expect(result.boxReported && result.boxOf === 1, `box reported ${result.boxReported}, boxes of elements ${result.boxOf}`);
     return "on, kept through a context model, taken away by Plan, cleared";
   });
 

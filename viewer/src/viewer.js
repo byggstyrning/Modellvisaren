@@ -660,7 +660,7 @@ export function createViewer(container, options = {}) {
     const accent = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
     const gizmo = createGizmo(engine.overlay, accent());
     const boxOutline = createBoxOutline(engine.overlay, accent());
-    const boxHandles = createBoxHandles(engine.overlay, accent());
+    const boxHandles = createBoxHandles(engine.overlay);
     const axisButtons = [...tool.querySelectorAll("button[data-box-axis]")];
     /** The box as it is drawn and cut now. */
     const boxExtent = new THREE.Box3();
@@ -832,7 +832,6 @@ export function createViewer(container, options = {}) {
           engine.setCut(plane, true);
         }
         tool.classList.add("boxing");
-        emit("section-box", { on: true });
       }
       showExtent();
       engine.frame(boxExtent);
@@ -850,6 +849,7 @@ export function createViewer(container, options = {}) {
       boxHandles.place(boxExtent, boxAxis);
       boxHandles.fitToView(engine.camera, engine.canvas.clientHeight);
       engine.update();
+      emit("section-box", { on: true, box: { min: boxExtent.min.toArray(), max: boxExtent.max.toArray() } });
     }
 
     /** The arrows on `axis`'s sides, or none. Pressing the one that is on takes them away. */
@@ -888,7 +888,7 @@ export function createViewer(container, options = {}) {
       tool.classList.remove("boxing");
       refreshBox();
       engine.update();
-      emit("section-box", { on: false });
+      emit("section-box", { on: false, box: null });
     }
 
     boxButton.addEventListener("click", () => {
@@ -1065,7 +1065,6 @@ export function createViewer(container, options = {}) {
       retint() {
         gizmo.setAccent(accent());
         boxOutline.setAccent(accent());
-        boxHandles.setAccent(accent());
         engine.requestRender();
       },
       reset() {
@@ -1442,6 +1441,22 @@ export function createViewer(container, options = {}) {
     /** Puts the section box around the elements `guids`. False when no model holds any. */
     sectionBox(guids) {
       return section.boxAround(guids);
+    },
+    /** The elements' boxes in the scene, by GlobalId, from every model: `{ min, max }`, each `[x, y, z]`. */
+    async boxesOfGuids(guids) {
+      const out = new Map();
+      for (const { model } of models.values()) {
+        const ids = await model.localIdsOf(guids);
+        for (const [i, id] of ids.entries()) {
+          if (id !== null && id !== undefined && !out.has(guids[i])) {
+            const box = await model.boxOf([id]);
+            if (!box.isEmpty()) {
+              out.set(guids[i], { min: box.min.toArray(), max: box.max.toArray() });
+            }
+          }
+        }
+      }
+      return out;
     },
     /** Takes the section box away. */
     clearSectionBox() {

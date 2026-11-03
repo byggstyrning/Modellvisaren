@@ -122,7 +122,8 @@ argument limits either call to those opens, the others being left whole.
 The section tool has a *Box* beside *Plan* and *Klicka yta*: only what is inside a box around the selected element, plus
 a metre (`boxMargin`), is drawn or picked. `viewer.setBoxTarget(guids)` names what it goes around instead of the selection,
 and moves a box that is on; `viewer.sectionBox(guids)` and `viewer.clearSectionBox()` do it from the host, and
-`section-box` says `{ on }` when it changes. While a box is on, *X*, *Y* and *Z* put arrows on two of its sides, to drag
+`section-box` says `{ on, box }` when it is turned on, moved, resized or turned off, with `box` where it is in the
+scene. `viewer.boxesOfGuids(guids)` gives elements' boxes in the same frame. While a box is on, *X*, *Y* and *Z* put arrows on two of its sides, to drag
 it larger or smaller; that moves the cut and nothing else. It is one cut among the tool's: choosing another takes it away. A model
 brought in only for context opens with `{ keepView: true, showSpaces: false }`.
 

@@ -77,7 +77,8 @@ function buildArrow(material) {
  * The arrows that resize a section box: one on each of the two sides of an axis,
  * drawn over the model, keeping their size on screen as the camera moves.
  */
-export function createBoxHandles(scene, accent = "#e8735a") {
+export function createBoxHandles(scene) {
+  let accent = "#d9302c";
   const handle = flat(accent, 1, { depthTest: false });
   const arrows = [buildArrow(handle), buildArrow(handle)];
   for (const arrow of arrows) {
@@ -87,11 +88,17 @@ export function createBoxHandles(scene, accent = "#e8735a") {
   const raycaster = new THREE.Raycaster();
   const zAxis = new THREE.Vector3(0, 0, 1);
   let hovered = false;
+  /** The usual colours of the axes: IFC's X red, Y green, Z blue, and IFC's Y is the scene's Z (markup.js, viewer.css). */
+  const AXIS_COLOURS = ["#d9302c", "#2f6fdb", "#2a9d4b"];
   /** Arrows this long on screen, in CSS pixels. */
   const SCREEN_PIXELS = 90;
   return {
     /** On the sides of `box` (THREE.Box3) along `axis` (0, 1, 2), or hidden when axis is null. */
     place(box, axis) {
+      if (axis !== null) {
+        accent = AXIS_COLOURS[axis];
+        this.hot(hovered);
+      }
       for (const [side, arrow] of arrows.entries()) {
         arrow.visible = axis !== null;
         if (axis === null) {
@@ -136,10 +143,6 @@ export function createBoxHandles(scene, accent = "#e8735a") {
       if (on) {
         handle.uniforms.colour.value.lerp(new THREE.Color("#ffffff"), 0.45);
       }
-    },
-    setAccent(colour) {
-      accent = colour;
-      this.hot(hovered);
     },
   };
 }
