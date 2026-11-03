@@ -338,6 +338,14 @@ the X and Y cuts. This takes back the edges part of 19; its light, the missing g
 - **The section tool: Plan and Klicka yta.** X and Y are gone from the markup and from `section.js`'s presets. A
   face cut still goes in any direction, so the arithmetic's tests keep their X and -Z cases as literal directions.
 
+## 23 · The section box
+
+Decided 2026-11-03 (user), for the portal's Rumsdata: a tool beside Plan and Klicka yta that shows a room and a little
+outside it, with the full models around it for context. It is six renderer clipping planes (`boxPlanes`, section.js), so caps
+and picking work as for one cut, and one of the tool's cuts: choosing another takes it away. For the context, `showOnlyGuids` and
+`setGuidColours` take `models`, a group takes `opacity` so the room itself can stay see-through among real walls, and an open
+takes `keepView` and `showSpaces: false`. It goes around the selection unless the host names something (`setBoxTarget`).
+
 ## 22 · Only these elements, and these colours, by GlobalId
 
 **Added 2026-11-03: only what changes, and no frame half way.** Every selection in the portal rewrote every colour and all

@@ -15,6 +15,24 @@
  * so what is in front of the face is cut away and the face is what you see.
  */
 
+/**
+ * The six planes of a section box, as { normal, constant } with what a plane
+ * KEEPS being normal·p + constant >= 0, as three.js clips: the box
+ * ({min:[x,y,z], max:[x,y,z]}) grown by `margin` on every side.
+ */
+export function boxPlanes(box, margin = 0) {
+  const planes = [];
+  for (let axis = 0; axis < 3; axis++) {
+    const low = [0, 0, 0];
+    low[axis] = 1;
+    planes.push({ normal: low, constant: -(box.min[axis] - margin) });
+    const high = [0, 0, 0];
+    high[axis] = -1;
+    planes.push({ normal: high, constant: box.max[axis] + margin });
+  }
+  return planes;
+}
+
 /** Preset directions. d·p <= s keeps the lower side. */
 export const AXES = {
   plan: [0, 1, 0],

@@ -59,6 +59,13 @@ async function models() {
   await viewer.showOnlyGuids(null);
   await viewer.setGuidColours([{ guids: [item?.guid ?? ""], colour: "#d9822b" }]);
   await viewer.setGuidColours(null);
-  console.log(shown, framed, found);
+  await viewer.showOnlyGuids([item?.guid ?? ""], { models: ["a"] });
+  await viewer.setGuidColours([{ guids: [], colour: "red", opacity: 0.3 }], { models: ["a"] });
+  await viewer.setBoxTarget(null);
+  const boxed: boolean = await viewer.sectionBox([item?.guid ?? ""]);
+  viewer.clearSectionBox();
+  viewer.on("section-box", ({ on }) => console.log(on, viewer.sectionBoxOn));
+  await viewer.open({ url: "/c.ifc", keepView: true, showSpaces: false });
+  console.log(shown, framed, found, boxed);
 }
 void models;

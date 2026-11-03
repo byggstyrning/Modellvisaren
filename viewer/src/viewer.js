@@ -37,8 +37,8 @@
 
 import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
-import { AXES, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
-import { createGizmo } from "./gizmo.js";
+import { AXES, boxPlanes, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
+import { createBoxOutline, createGizmo } from "./gizmo.js";
 import { readSlices } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
@@ -280,6 +280,8 @@ export function createViewer(container, options = {}) {
     filter.clear();
     onlyGuids = null;
     guidColours = [];
+    onlyModels = null;
+    colourModels = null;
     const gone = [...models.values()];
     models.clear();
     for (const { model, annotations } of gone) {
@@ -358,7 +360,7 @@ export function createViewer(container, options = {}) {
       ({ loaded, annotations } = result);
       converted = result.bytes;
     }
-    if (!(await show(loaded, name, mine, annotations, id))) {
+    if (!(await show(loaded, name, mine, annotations, id, source))) {
       return null;
     }
     debug.from = from;
@@ -484,8 +486,8 @@ export function createViewer(container, options = {}) {
    * Puts a loaded model on screen beside the ones already there, and frames
    * them all. False when a close came while it was being put up.
    */
-  async function show(model, name, mine, annotations, id) {
-    models.set(model.modelId, { model, name, id });
+  async function show(model, name, mine, annotations, id, source = {}) {
+    models.set(model.modelId, { model, name, id, noSpaces: source.showSpaces === false });
     debug.stage = "converted";
     const entry = models.get(model.modelId);
     entry.classes = await classesOf(model);
@@ -509,13 +511,17 @@ export function createViewer(container, options = {}) {
     debug.stage = "updating";
     await engine.update();
     debug.stage = "fitting";
-    fit(false);
+    if (!source.keepView) {
+      fit(false);
+    }
     if (mine !== generation) {
       // Closed while it was being put up: the close has taken it down again.
       return false;
     }
     // The cut's range was the box of the models before this one: it starts over.
-    section.reset();
+    if (!source.keepView) {
+      section.reset();
+    }
     debug.stage = "opened";
     return true;
   }
@@ -553,6 +559,9 @@ export function createViewer(container, options = {}) {
   /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
   let onlyGuids = null;
   let guidColours = [];
+  /** The opens they apply to, as a list of ids; null: every model. */
+  let onlyModels = null;
+  let colourModels = null;
   /** One host call at a time: each rewrites a model's visibility or colours in several worker calls. */
   let hostWork = Promise.resolve();
   const inTurn = (work) => {
@@ -565,10 +574,10 @@ export function createViewer(container, options = {}) {
   async function applyColours(entry) {
     const { model } = entry;
     const groups = [];
-    for (const { guids, colour } of guidColours) {
+    for (const { guids, colour, opacity } of !colourModels || colourModels.includes(entry.id) ? guidColours : []) {
       const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
       if (ids.length > 0) {
-        groups.push({ ids, colour });
+        groups.push({ ids, colour, opacity });
       }
     }
     const changed = await model.paint(groups);
@@ -598,8 +607,8 @@ export function createViewer(container, options = {}) {
           entry.annotations.group.visible = annotationsOn;
           engine.requestRender();
         }
-        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
-        if (onlyGuids) {
+        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && (!showSpaces || entry.noSpaces));
+        if (onlyGuids && (!onlyModels || onlyModels.includes(entry.id))) {
           const kept = new Set(await model.localIdsOf(onlyGuids));
           for (const id of await model.drawnIds()) {
             if (!kept.has(id)) {
@@ -650,6 +659,19 @@ export function createViewer(container, options = {}) {
     let span = { min: 0, max: 1 };
     const accent = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
     const gizmo = createGizmo(engine.overlay, accent());
+    const boxOutline = createBoxOutline(engine.overlay, accent());
+    const boxButton = $("section-box");
+    const boxCut = Array.from({ length: 6 }, () => new THREE.Plane());
+    /** The section box is on. */
+    let boxOn = false;
+    /** What it goes around when the host named it (setBoxTarget); else the selected element. */
+    let boxTarget = null;
+    let selectedGuid = null;
+    const target = () => boxTarget ?? (selectedGuid ? [selectedGuid] : []);
+    const refreshBox = () => {
+      boxButton.disabled = !boxOn && target().length === 0;
+      boxButton.classList.toggle("on", boxOn);
+    };
     /** The arrow lit or not; the view draws on demand, so a frame is asked for. */
     const hot = (on) => {
       gizmo.hot(on);
@@ -672,6 +694,11 @@ export function createViewer(container, options = {}) {
       button.querySelector("span").textContent = label;
       button.title = hint;
     }
+    boxButton.querySelector("span").textContent = t("Box", "Box");
+    boxButton.title = t(
+      "Snittbox runt det valda: visar bara det som finns där och en liten bit utanför",
+      "Section box around the selection: shows only what is there and a little outside it");
+    refreshBox();
     flip.title = t("Visa andra sidan", "Show the other side");
     slider.title = t("Dra för att flytta snittet", "Drag to move the cut");
 
@@ -737,6 +764,7 @@ export function createViewer(container, options = {}) {
           arm(false);
           off();
         } else {
+          boxOff();
           arm(true);
         }
         return;
@@ -744,6 +772,7 @@ export function createViewer(container, options = {}) {
       if (!AXES[name]) {
         return;
       }
+      boxOff();
       arm(false);
       if (name === mode) {
         off();
@@ -771,6 +800,63 @@ export function createViewer(container, options = {}) {
       place("face", face.direction, face.offset);
       return true;
     }
+
+    /** The box around `guids`: the cut's six planes, the outline, and the view moved onto it. */
+    async function boxAround(guids) {
+      const around = new THREE.Box3();
+      for (const { model } of models.values()) {
+        const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+        if (ids.length > 0) {
+          around.union(await model.boxOf(ids));
+        }
+      }
+      if (around.isEmpty()) {
+        return false;
+      }
+      const margin = options.boxMargin ?? 1;
+      const planes = boxPlanes({ min: around.min.toArray(), max: around.max.toArray() }, margin);
+      planes.forEach(({ normal, constant }, i) => {
+        boxCut[i].normal.set(...normal);
+        boxCut[i].constant = constant;
+      });
+      if (!boxOn) {
+        boxOn = true;
+        arm(false);
+        off();
+        for (const plane of boxCut) {
+          engine.setCut(plane, true);
+        }
+        emit("section-box", { on: true });
+      }
+      const grown = around.clone().expandByScalar(margin);
+      boxOutline.place(grown);
+      engine.frame(grown);
+      refreshBox();
+      engine.update();
+      return true;
+    }
+
+    function boxOff() {
+      if (!boxOn) {
+        return;
+      }
+      boxOn = false;
+      for (const plane of boxCut) {
+        engine.setCut(plane, false);
+      }
+      boxOutline.hide();
+      refreshBox();
+      engine.update();
+      emit("section-box", { on: false });
+    }
+
+    boxButton.addEventListener("click", () => {
+      if (boxOn) {
+        boxOff();
+      } else {
+        boxAround(target()).catch(report);
+      }
+    });
 
     function off() {
       mode = null;
@@ -875,13 +961,29 @@ export function createViewer(container, options = {}) {
       takeClick,
       get armed() { return armed; },
       disarm: () => arm(false),
+      boxOff,
+      get boxOn() { return boxOn; },
+      /** What the box goes around from now on; a box that is on moves there. */
+      setBoxTarget(guids) {
+        boxTarget = guids ? [...guids] : null;
+        refreshBox();
+        return boxOn && target().length > 0 ? boxAround(target()) : Promise.resolve(false);
+      },
+      /** The element selected now, by GlobalId, or null. */
+      selected(guid) {
+        selectedGuid = guid;
+        refreshBox();
+      },
+      boxAround,
       /** The theme changed: the cut in the new accent. */
       retint() {
         gizmo.setAccent(accent());
+        boxOutline.setAccent(accent());
         engine.requestRender();
       },
       reset() {
         arm(false);
+        boxOff();
         off();
         tool.hidden = false;
         rail.hidden = false;
@@ -889,6 +991,7 @@ export function createViewer(container, options = {}) {
       /** No model: no cut and no tool. */
       hide() {
         arm(false);
+        boxOff();
         off();
         tool.hidden = true;
         rail.hidden = true;
@@ -921,6 +1024,7 @@ export function createViewer(container, options = {}) {
       return;
     }
     if (target === null) {
+      section.selected(null);
       await engine.update();
       emit("select", { item: null });
       return;
@@ -934,6 +1038,7 @@ export function createViewer(container, options = {}) {
       return;
     }
     item.file = models.get(target.model.modelId)?.name ?? "";
+    section.selected(item.guid || null);
     emit("select", { item });
   }
 
@@ -1202,12 +1307,14 @@ export function createViewer(container, options = {}) {
      * Draws only the elements `guids`, in every model and in models opened later;
      * the rest are hidden and not picked. An empty list draws nothing, null shows
      * everything again. The filter and the IfcSpace setting still apply on top, so
-     * a host showing rooms also sets `showSpaces`. A close() forgets it. Resolves
-     * to how many of the elements are in the models.
+     * a host showing rooms also sets `showSpaces`. `models` limits it to those opens,
+     * the others being left whole. A close() forgets it. Resolves to how many of the
+     * elements are in the models.
      */
-    showOnlyGuids(guids) {
+    showOnlyGuids(guids, { models: scope } = {}) {
       return inTurn(async () => {
         onlyGuids = guids ? [...guids] : null;
+        onlyModels = scope ? [...scope] : null;
         await applyVisibility();
         let found = 0;
         if (onlyGuids) {
@@ -1223,15 +1330,38 @@ export function createViewer(container, options = {}) {
      * Colours elements by GlobalId, replacing the last colours: `[{ guids, colour }]`
      * with any CSS colour, drawn solid. Null or an empty list takes them off, and
      * the elements go back to their own colour, or the model's tint. The selection
-     * is still drawn over them. Also for models opened later; a close() forgets it.
+     * is still drawn over them. `opacity` (0..1, default 1) makes a group see-through.
+     * `models` limits them to those opens. Also for models opened later; a close()
+     * forgets it.
      */
-    setGuidColours(groups) {
+    setGuidColours(groups, { models: scope } = {}) {
       return inTurn(async () => {
-        guidColours = (groups ?? []).map(({ guids, colour }) => ({ guids: [...guids], colour }));
+        guidColours = (groups ?? []).map(({ guids, colour, opacity }) => ({ guids: [...guids], colour, opacity }));
+        colourModels = scope ? [...scope] : null;
         for (const entry of models.values()) {
           await applyColours(entry);
         }
       });
+    },
+
+    /**
+     * What the section tool's Box goes around, by GlobalId; null: the selected
+     * element. A box that is on moves there. With nothing to go around the button
+     * is off.
+     */
+    setBoxTarget(guids) {
+      return section.setBoxTarget(guids);
+    },
+    /** Puts the section box around the elements `guids`. False when no model holds any. */
+    sectionBox(guids) {
+      return section.boxAround(guids);
+    },
+    /** Takes the section box away. */
+    clearSectionBox() {
+      section.boxOff();
+    },
+    get sectionBoxOn() {
+      return section.boxOn;
     },
 
     /** Lets go of the selection (and of a "pick face" waiting for its click). */

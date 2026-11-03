@@ -653,6 +653,59 @@ try {
     return "no frame drawn for what did not change";
   });
 
+  await check("lib-section-box", "six clipping planes around an element and its margin; the button follows the selection; another cut takes it away; a keepView open moves nothing", async () => {
+    const result = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      const root = document.querySelector("#b .mv-section");
+      const button = root.querySelector("[data-mv='section-box']");
+      const plan = root.querySelector("[data-axis='plan']");
+      const planes = () => b.debug.engine.clippingPlanes().length;
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const events = [];
+      const stop = b.on("section-box", ({ on }) => events.push(on));
+      await b.clearSelection();
+      const out = { idle: button.disabled };
+      await b.selectGuid(WA);
+      out.selected = button.disabled;
+      button.click();
+      await wait(600);
+      out.on = { planes: planes(), flag: b.sectionBoxOn, cls: button.classList.contains("on") };
+      // Until the smooth move onto the box has ended.
+      let camera = "";
+      for (let i = 0; i < 40 && camera !== b.debug.camera().position.join(); i++) {
+        camera = b.debug.camera().position.join();
+        await wait(250);
+      }
+      await b.open({ name: "context.ifc", fragments: { url: "/fixtures/canary-fragments-3.4.3.frag" }, keepView: true, showSpaces: false });
+      await wait(300);
+      out.keptView = camera === b.debug.camera().position.join();
+      out.keptBox = planes() === 6 && b.sectionBoxOn;
+      plan.click();
+      await wait(200);
+      out.plan = { planes: planes(), flag: b.sectionBoxOn };
+      plan.click();
+      await b.sectionBox([WA]);
+      await b.setBoxTarget([]);
+      out.target = button.disabled;
+      out.miss = await b.sectionBox(["0000000000000000000000"]);
+      b.clearSectionBox();
+      out.cleared = planes();
+      await b.setBoxTarget(null);
+      out.events = events;
+      stop();
+      await b.clearSelection();
+      return out;
+    });
+    expect(result.idle === true && result.selected === false, `disabled ${result.idle} with nothing selected, ${result.selected} with`);
+    expect(result.on.planes === 6 && result.on.flag && result.on.cls, `on: ${JSON.stringify(result.on)}`);
+    expect(result.keptView && result.keptBox, `keepView: camera kept ${result.keptView}, box kept ${result.keptBox}`);
+    expect(result.plan.planes === 1 && !result.plan.flag, `after Plan: ${JSON.stringify(result.plan)}`);
+    expect(result.miss === false && result.cleared === 0, `unknown GUID ${result.miss}, planes left ${result.cleared}`);
+    expect(result.events.join() === "true,false,true,false", `events ${result.events}`);
+    return "on, kept through a context model, taken away by Plan, cleared";
+  });
+
   await check("lib-draw-selection-off", "drawSelection: false: a selection gives its event and leaves the host's colour on the element", async () => {
     const result = await libPage.evaluate(async () => {
       const host = document.createElement("div");

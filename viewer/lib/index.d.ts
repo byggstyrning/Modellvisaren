@@ -35,6 +35,10 @@ export type ModelSource = (ModelData | { fragments: ModelData }) & {
   cacheKey?: string;
   /** Bytes per slice the model is read in (default 32 MiB). */
   slice?: number;
+  /** Leave the camera and a cut as they are when this model comes in, instead of framing them all. */
+  keepView?: boolean;
+  /** False: this model's IfcSpace is not drawn, whatever the viewer's `showSpaces` says. */
+  showSpaces?: boolean;
 };
 
 /** A cache for converted models, keyed by the host. */
@@ -59,6 +63,8 @@ export interface ViewerOptions {
   cache?: ModelCache;
   /** Bytes per slice (default 32 MiB). */
   slice?: number;
+  /** How far a section box reaches outside what it goes around, in metres (default 1). */
+  boxMargin?: number;
   /** Draw the selected element in the selection colour (default true). Off when you colour it yourself: "select" still follows a click. */
   drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
@@ -94,6 +100,8 @@ export interface Item {
 
 export interface ViewerEvents {
   ready: { format: string };
+  /** The section tool's Box was turned on or off. */
+  "section-box": { on: boolean };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   failed: { id?: string | number; message: string };
@@ -126,9 +134,15 @@ export interface Viewer {
    * An empty list draws nothing, null shows everything again. The filter and `showSpaces` still apply on top.
    * Resolves to how many of them are in the models.
    */
-  showOnlyGuids(guids: readonly string[] | null): Promise<number>;
+  showOnlyGuids(guids: readonly string[] | null, options?: { models?: readonly (string | number)[] }): Promise<number>;
   /** Colours elements by GlobalId, drawn solid, replacing the last colours; null or [] takes them off. The selection is drawn over them. */
-  setGuidColours(groups: readonly { guids: readonly string[]; colour: string }[] | null): Promise<void>;
+  setGuidColours(groups: readonly { guids: readonly string[]; colour: string; opacity?: number }[] | null, options?: { models?: readonly (string | number)[] }): Promise<void>;
+  /** What the section tool's Box goes around, by GlobalId; null: the selected element. A box that is on moves there. */
+  setBoxTarget(guids: readonly string[] | null): Promise<boolean>;
+  /** Puts the section box around these elements. False when no model holds any. */
+  sectionBox(guids: readonly string[]): Promise<boolean>;
+  clearSectionBox(): void;
+  readonly sectionBoxOn: boolean;
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;

@@ -50,6 +50,32 @@ function flat(colour, opacity, { depthTest = true } = {}) {
   });
 }
 
+/** A section box's outline, in `scene` (the engine's overlay), hidden until placed. */
+export function createBoxOutline(scene, accent = "#e8735a") {
+  const rim = flat(accent, 0.9, { depthTest: false });
+  const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), rim);
+  outline.renderOrder = 11;
+  outline.visible = false;
+  scene.add(outline);
+  return {
+    /** Around `box` (THREE.Box3). */
+    place(box) {
+      box.getCenter(outline.position);
+      box.getSize(outline.scale);
+      outline.visible = true;
+    },
+    hide() {
+      outline.visible = false;
+    },
+    get visible() {
+      return outline.visible;
+    },
+    setAccent(colour) {
+      rim.uniforms.colour.value.set(colour);
+    },
+  };
+}
+
 /** Builds the gizmo and adds it to `scene` (the engine's overlay), hidden. */
 export function createGizmo(scene, accent = "#e8735a") {
   let hovered = false;

@@ -1,8 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXES, fromFace, keeps, plane, range } from "../src/section.js";
+import { AXES, boxPlanes, fromFace, keeps, plane, range } from "../src/section.js";
 
 const box = { min: [-20, -2, -5], max: [22, 6, 30] };
+
+test("a section box keeps its inside and the margin, and nothing further", () => {
+  const planes = boxPlanes({ min: [0, 0, 0], max: [10, 3, 4] }, 1);
+  const inside = (p) => planes.every(({ normal, constant }) => normal[0] * p[0] + normal[1] * p[1] + normal[2] * p[2] + constant >= 0);
+  assert.equal(planes.length, 6);
+  assert.ok(inside([5, 1, 2]));
+  assert.ok(inside([-0.9, 3.9, 4.9]));
+  assert.ok(!inside([-1.1, 1, 2]));
+  assert.ok(!inside([5, 4.1, 2]));
+  assert.ok(!inside([5, 1, 5.1]));
+});
 
 test("a plan cut keeps what is below it; flipped, what is above", () => {
   const cut = plane(AXES.plan, 3);

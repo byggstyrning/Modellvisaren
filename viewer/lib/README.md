@@ -114,7 +114,18 @@ await viewer.setGuidColours([{ guids, colour: "#1f77b4" }]);   // solid colours;
 ```
 
 `showOnlyGuids` and `setGuidColours` also hold for models opened later, and a `close()` forgets them. The filter and
-`showSpaces` still apply on top, so a host showing rooms creates the viewer with `showSpaces: true`. A host that
+`showSpaces` still apply on top, so a host showing rooms creates the viewer with `showSpaces: true`. `models: [id, ...]` as a second
+argument limits either call to those opens, the others being left whole.
+
+## The section box
+
+The section tool has a *Box* beside *Plan* and *Klicka yta*: only what is inside a box around the selected element, plus
+a metre (`boxMargin`), is drawn or picked. `viewer.setBoxTarget(guids)` names what it goes around instead of the selection,
+and moves a box that is on; `viewer.sectionBox(guids)` and `viewer.clearSectionBox()` do it from the host, and
+`section-box` says `{ on }` when it changes. It is one cut among the tool's: choosing another takes it away. A model
+brought in only for context opens with `{ keepView: true, showSpaces: false }`.
+
+A host that
 shows the selection through its own colours creates it with `drawSelection: false`: a click still gives `select`, but
 draws nothing over them.
 

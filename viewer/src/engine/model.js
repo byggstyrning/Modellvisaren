@@ -62,10 +62,10 @@ export function wrapModel(model, engine) {
 
   /** What setHidden has hidden, as local ids. */
   let hiddenNow = new Set();
-  /** The host's colours (viewer.setGuidColours): localId -> THREE.Color. */
+  /** The host's colours (viewer.setGuidColours): localId -> { colour: THREE.Color, opacity }. */
   let painted = new Map();
   /** A solid colour over an item: a host's meaning, so its material's own transparency does not count. */
-  const solid = (color) => ({ color, renderedFaces: RenderedFaces.TWO, opacity: 1, transparent: false });
+  const solid = (color, opacity = 1) => ({ color, renderedFaces: RenderedFaces.TWO, opacity, transparent: opacity < 1 });
 
   /**
    * What is on `localIds` taken off, and fragments updated before anything new goes on: with a highlight straight after
@@ -81,9 +81,9 @@ export function wrapModel(model, engine) {
   async function applyPainted(localIds) {
     const byColour = new Map();
     for (const id of localIds ?? painted.keys()) {
-      const colour = painted.get(id);
-      if (colour) {
-        byColour.set(colour, [...(byColour.get(colour) ?? []), id]);
+      const look = painted.get(id);
+      if (look) {
+        byColour.set(look, [...(byColour.get(look) ?? []), id]);
       }
     }
     if (byColour.size === 0) {
@@ -91,8 +91,8 @@ export function wrapModel(model, engine) {
     }
     // Over a tint too: a highlight does not replace what is already on the item.
     await clearHighlight([...byColour.values()].flat());
-    for (const [colour, ids] of byColour) {
-      await model.highlight(ids, solid(colour));
+    for (const [look, ids] of byColour) {
+      await model.highlight(ids, solid(look.colour, look.opacity));
     }
   }
 
@@ -148,14 +148,15 @@ export function wrapModel(model, engine) {
      */
     async paint(groups) {
       const next = new Map();
-      for (const { ids, colour } of groups) {
-        const shared = cssColour(colour);
+      for (const { ids, colour, opacity = 1 } of groups) {
+        const shared = { colour: cssColour(colour), opacity };
         for (const id of ids) {
           next.set(id, shared);
         }
       }
       const left = [...painted.keys()].filter((id) => !next.has(id));
-      const changed = [...next.keys()].filter((id) => !painted.get(id)?.equals(next.get(id)));
+      const same = (a, b) => a && a.opacity === b.opacity && a.colour.equals(b.colour);
+      const changed = [...next.keys()].filter((id) => !same(painted.get(id), next.get(id)));
       painted = next;
       if (left.length > 0 || changed.length > 0) {
         await engine.whole(async () => {

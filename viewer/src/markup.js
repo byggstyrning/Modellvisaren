@@ -18,12 +18,15 @@ const FLIP = icon(`<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5"/><path d="M16 4v16M12.5
 /** Fit: the corners of a frame. */
 const FIT = icon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>`);
 
+const BOX = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14 4.7v6.6L8 14.5 2 11.3V4.7z"/><path d="M2 4.7 8 8l6-3.3M8 8v6.5"/></svg>`;
+
 export const MARKUP = `
 <div class="mv-stage" data-mv="stage"></div>
 <div class="mv-tool mv-section" data-mv="section" hidden>
   <span class="mv-tool-title" data-mv="section-title"></span>
   <button type="button" data-axis="plan">${PLAN}<span></span></button>
   <button type="button" data-axis="face" class="mv-tool-face">${PICK}<span></span></button>
+  <button type="button" data-mv="section-box" class="mv-tool-box">${BOX}<span></span></button>
   <div class="mv-tool-sweep">
     <input data-mv="section-slider" type="range" min="0" max="1000" value="500" />
     <button type="button" data-mv="section-flip" class="mv-tool-icon">${FLIP}</button>
