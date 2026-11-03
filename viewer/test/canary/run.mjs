@@ -590,7 +590,66 @@ try {
     return "the later model opened filtered and coloured";
   });
 
-  await check("lib-css-colours", "any CSS colour works: three.js alone reads `hsl(240 100% 50%)` as white, which is what shadcn's hsl(var(--x)) computes to", async () => {
+  await check("lib-repaint-reaches-the-meshes", "a new colour over a colour reaches the meshes, not only the worker (a model too small to show the fault seen on Operan's rooms, BESLUT 22)", async () => {
+    const seen = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const first = b.debug.models()[0];
+      const WA = "1Canary0000000000000WA";
+      const drawn = () => {
+        const colours = new Set();
+        first.model.object.traverse((o) => {
+          if (o.isMesh) {
+            for (const m of [].concat(o.material)) {
+              if (m.color) colours.add(m.color.getHexString());
+            }
+          }
+        });
+        return [...colours];
+      };
+      const settle = () => new Promise((done) => setTimeout(done, 500));
+      b.debug.lookAt([20, 20, 20], [0, 0, 0]);
+      await settle();
+      const out = {};
+      for (const [name, colour] of [["first", "#102030"], ["second", "#405060"], ["third", "#708090"]]) {
+        await b.setGuidColours([{ guids: [WA], colour }]);
+        await settle();
+        out[name] = drawn();
+      }
+      await b.setGuidColours(null);
+      return out;
+    });
+    expect(seen.first.includes("102030"), `first colour not on a mesh: ${seen.first}`);
+    expect(seen.second.includes("405060"), `second colour not on a mesh: ${seen.second}`);
+    expect(seen.third.includes("708090"), `third colour not on a mesh: ${seen.third}`);
+    return "each new colour on a mesh";
+  });
+
+  await check("lib-draw-selection-off", "drawSelection: false: a selection gives its event and leaves the host's colour on the element", async () => {
+    const result = await libPage.evaluate(async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:0;top:0;width:200px;height:200px";
+      document.body.appendChild(host);
+      const viewer = window.lib.createViewer(host, { assets: "/lib/assets/", drawSelection: false });
+      const events = [];
+      viewer.on("select", ({ item }) => events.push(item?.name ?? null));
+      await viewer.open({ name: "plain.ifc", fragments: { url: "/fixtures/canary-fragments-3.4.3.frag" } });
+      const { model } = viewer.debug.models()[0];
+      const [wa] = await model.localIdsOf(["1Canary0000000000000WA"]);
+      await viewer.setGuidColours([{ guids: ["1Canary0000000000000WA"], colour: "#00ff00" }]);
+      await viewer.selectGuid("1Canary0000000000000WA");
+      const selected = (await model.coloursOf([wa]))[0];
+      await viewer.clearSelection();
+      const after = (await model.coloursOf([wa]))[0];
+      await viewer.destroy();
+      host.remove();
+      return { events, selected, after };
+    });
+    expect(result.events[0] === "Wall A" && result.events[1] === null, `events ${JSON.stringify(result.events)}`);
+    expect(result.selected === "00ff00" && result.after === "00ff00", `the wall was ${result.selected}, then ${result.after}`);
+    return "the event came, the colour stayed";
+  });
+
+  await check("lib-css-colours","any CSS colour works: three.js alone reads `hsl(240 100% 50%)` as white, which is what shadcn's hsl(var(--x)) computes to", async () => {
     const colours = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
       const first = b.debug.models()[0];

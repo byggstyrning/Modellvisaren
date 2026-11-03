@@ -84,6 +84,8 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *               workers cannot load from another. Default "./".
  *   lang        "sv" (default) or "en": the tools' labels and the messages.
  *   theme       "dark" (default) or "light": the tools' default colours (viewer.css).
+ *   drawSelection  draw the selected element in the selection colour (default true);
+ *               off when the host colours it itself, "select" still follows
  *   showSpaces  draw IfcSpace (default false: a room is a solid box that hides
  *               the building and takes the clicks meant for its walls).
  *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
@@ -99,6 +101,7 @@ export function createViewer(container, options = {}) {
   const cache = options.cache ?? null;
   const defaultSlice = options.slice ?? DEFAULT_SLICE;
   let showSpaces = Boolean(options.showSpaces);
+  const drawSelection = options.drawSelection !== false;
 
   // ------------------------------------------------------------ events
 
@@ -569,7 +572,7 @@ export function createViewer(container, options = {}) {
       }
     }
     await model.paint(groups);
-    if (picked?.model === model && !picked.annotation) {
+    if (drawSelection && picked?.model === model && !picked.annotation) {
       await model.select(picked.localId, selectionColour());
     }
     await engine.update();
@@ -906,7 +909,7 @@ export function createViewer(container, options = {}) {
     const previous = picked;
     picked = target;
     const same = previous && target && previous.model === target.model && previous.localId === target.localId;
-    if (previous && !same && models.has(previous.model.modelId)) {
+    if (drawSelection && previous && !same && models.has(previous.model.modelId)) {
       await previous.model.unselect(previous.localId);
     }
     for (const entry of models.values()) {
@@ -921,8 +924,10 @@ export function createViewer(container, options = {}) {
       emit("select", { item: null });
       return;
     }
-    await target.model.select(target.localId, selectionColour());
-    await engine.update();
+    if (drawSelection) {
+      await target.model.select(target.localId, selectionColour());
+      await engine.update();
+    }
     const [item] = await target.model.items([target.localId]);
     if (picked !== target) {
       return;
@@ -1148,7 +1153,7 @@ export function createViewer(container, options = {}) {
      */
     async setModelTint(id, colour, strength) {
       await byId(id).model.setTint(colour, strength);
-      if (picked?.model === byId(id).model) {
+      if (drawSelection && picked?.model === byId(id).model) {
         await picked.model.select(picked.localId, selectionColour());
       }
       await engine.update();

@@ -114,7 +114,9 @@ await viewer.setGuidColours([{ guids, colour: "#1f77b4" }]);   // solid colours;
 ```
 
 `showOnlyGuids` and `setGuidColours` also hold for models opened later, and a `close()` forgets them. The filter and
-`showSpaces` still apply on top, so a host showing rooms creates the viewer with `showSpaces: true`.
+`showSpaces` still apply on top, so a host showing rooms creates the viewer with `showSpaces: true`. A host that
+shows the selection through its own colours creates it with `drawSelection: false`: a click still gives `select`, but
+draws nothing over them.
 
 A tint is per model and per item, so selecting and clearing an element leaves it tinted, and one model's tint
 never colours another that shares its materials.

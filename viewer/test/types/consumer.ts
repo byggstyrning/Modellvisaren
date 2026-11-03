@@ -42,6 +42,8 @@ void run;
 // @ts-expect-error a source needs one of read, file, bytes or url
 void viewer.open({ name: "nothing" });
 
+createViewer(document.body, { drawSelection: false });
+
 async function models() {
   const opened = await viewer.open({ name: "a.ifc", fragments: { url: "/frags/a.frag" }, url: "/a.ifc" });
   await viewer.open({ name: "b.ifc", fragments: { url: "/frags/b.frag" } });

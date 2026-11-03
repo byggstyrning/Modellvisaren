@@ -59,6 +59,8 @@ export interface ViewerOptions {
   cache?: ModelCache;
   /** Bytes per slice (default 32 MiB). */
   slice?: number;
+  /** Draw the selected element in the selection colour (default true). Off when you colour it yourself: "select" still follows a click. */
+  drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
   progress?: boolean;
 }

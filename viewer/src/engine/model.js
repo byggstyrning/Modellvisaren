@@ -65,6 +65,16 @@ export function wrapModel(model, engine) {
   /** A solid colour over an item: a host's meaning, so its material's own transparency does not count. */
   const solid = (color) => ({ color, renderedFaces: RenderedFaces.TWO, opacity: 1, transparent: false });
 
+  /**
+   * What is on `localIds` taken off, and fragments updated before anything new goes on: with a highlight straight after
+   * the reset its worker answers the new colour, but on a real model (A1-400's rooms, 2026-11-03) a mesh could keep
+   * the old one until it was reset and updated alone.
+   */
+  async function clearHighlight(localIds) {
+    await model.resetHighlight(localIds);
+    await engine.update();
+  }
+
   /** The host's colours on `localIds` (every painted item when omitted), one highlight call per colour. */
   async function applyPainted(localIds) {
     const byColour = new Map();
@@ -74,9 +84,12 @@ export function wrapModel(model, engine) {
         byColour.set(colour, [...(byColour.get(colour) ?? []), id]);
       }
     }
+    if (byColour.size === 0) {
+      return;
+    }
+    // Over a tint too: a highlight does not replace what is already on the item.
+    await clearHighlight([...byColour.values()].flat());
     for (const [colour, ids] of byColour) {
-      // Over a tint too: a highlight does not replace what is already on the item.
-      await model.resetHighlight(ids);
       await model.highlight(ids, solid(colour));
     }
   }
@@ -109,7 +122,7 @@ export function wrapModel(model, engine) {
     /** Draws the item `localId` as selected: in `color`, solid and from both sides. */
     async select(localId, color) {
       // A highlight does not replace what is already on the item (lib-guid-colours); unselect puts that back.
-      await model.resetHighlight([localId]);
+      await clearHighlight([localId]);
       await model.highlight([localId], solid(color));
     },
 
@@ -119,7 +132,7 @@ export function wrapModel(model, engine) {
      * of the whole model would take the others' off.
      */
     async unselect(localId) {
-      await model.resetHighlight([localId]);
+      await clearHighlight([localId]);
       await applyTint([localId]);
       await applyPainted([localId]);
     },

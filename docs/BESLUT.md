@@ -340,6 +340,15 @@ the X and Y cuts. This takes back the edges part of 19; its light, the missing g
 
 ## 22 · Only these elements, and these colours, by GlobalId
 
+**Added 2026-11-03: after a reset, fragments updates before the next highlight** (`clearHighlight`, `engine/model.js`).
+On the Operan rooms model, room 13970 stayed grey on its mesh while `getHighlight` already answered amber: the worker
+said the new colour, the meshes never got it. It came back on every run on the real page and went only with the
+update in between. The canary models are too small to show it, so `lib-repaint-reaches-the-meshes` guards the mesh
+colours but did not fail before the fix.
+
+**Added 2026-11-03: `drawSelection: false`.** A host with its own colours for what is selected had to clear the viewer's
+selection after each click, and that clearing raced the host's colours. Now it asks for none to be drawn.
+
 **Added 2026-11-03: any CSS colour** (`engine/colour.js`). `new THREE.Color("hsl(222 47% 11%)")` warns and stays white,
 and that form is what this README's own `--mv-accent: hsl(var(--primary))` computes to, so the portal's cut was drawn
 white. The browser reads the colour now, by painting a pixel, wherever a host's colour reaches three.js.
