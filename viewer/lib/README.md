@@ -125,7 +125,7 @@ and moves a box that is on; `viewer.sectionBox(guids)` and `viewer.clearSectionB
 `section-box` says `{ on, box }` when it is turned on, moved, resized or turned off, with `box` where it is in the
 scene. `viewer.boxesOfGuids(guids)` gives elements' boxes in the same frame. While a box is on, *X*, *Y* and *Z* put arrows on two of its sides, to drag
 it larger or smaller; that moves the cut and nothing else. It is one cut among the tool's: choosing another takes it away. `viewer.setUncutGuids([{ guids, colour, edge }])`
-draws elements whole whatever is cut, see-through with dashed edges: the room a box goes around, with the walls cut around it. A model
+draws elements whole whatever is cut, see-through with dashed edges: the room a box goes around, with the walls cut around it. Only the edges show through what is in front; the model keeps its own colours. A model
 brought in only for context opens with `{ keepView: true, showSpaces: false }`.
 
 A host that

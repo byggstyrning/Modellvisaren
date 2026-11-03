@@ -2,9 +2,10 @@
  * Elements drawn whole, whatever is cut: see-through, with dashed edges. A section box in the portal goes around a
  * room and the user drags it smaller: the walls around are cut, the room stays.
  *
- * They go in the engine's OVERLAY, as the cut's own outline does (gizmo.js), with shaders that have no clipping chunks,
- * so no cut reaches them, and over the model, so no wall hides them. The element in the model itself is the host's to
- * hide (showOnlyGuids), or it is drawn twice.
+ * Neither part has clipping chunks in its shader, so no cut reaches them. The fill goes in the model's scene, behind
+ * what is in front of it: over the model it would tint every wall on the way, and they are to look as in the IFC. The
+ * edges go in the engine's OVERLAY, as the cut's own outline does (gizmo.js), so no wall hides where the element is.
+ * The element in the model itself is the host's to hide (showOnlyGuids), or it is drawn twice.
  */
 
 import * as THREE from "three";
@@ -87,20 +88,24 @@ function edgesOf(geometry) {
   return edges;
 }
 
-/** Draws in `scene` (the engine's overlay). */
-export function createUncut(scene) {
-  const group = new THREE.Group();
-  group.renderOrder = 5;
-  group.visible = false;
-  scene.add(group);
+/** Draws the fills in `scene` (the model's) and the edges in `overlay` (the engine's). */
+export function createUncut(scene, overlay) {
+  const fills = new THREE.Group();
+  const edges = new THREE.Group();
+  fills.visible = false;
+  edges.visible = false;
+  scene.add(fills);
+  overlay.add(edges);
 
   function clear() {
-    for (const child of [...group.children]) {
-      child.geometry.dispose();
-      child.material.dispose();
-      group.remove(child);
+    for (const group of [fills, edges]) {
+      for (const child of [...group.children]) {
+        child.geometry.dispose();
+        child.material.dispose();
+        group.remove(child);
+      }
+      group.visible = false;
     }
-    group.visible = false;
   }
 
   return {
@@ -115,9 +120,12 @@ export function createUncut(scene) {
           uniforms: { colour: { value: new THREE.Color(colour) }, opacity: { value: opacity } },
           transparent: true,
           depthWrite: false,
-          depthTest: false,
           side: THREE.DoubleSide,
           clipping: false,
+          // Its faces lie on the walls' faces: towards the camera, or the two fight over each pixel.
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
         }));
         const lines = new THREE.LineSegments(edgesOf(geometry), new THREE.ShaderMaterial({
           vertexShader: DASHED_VERTEX,
@@ -127,13 +135,15 @@ export function createUncut(scene) {
           clipping: false,
         }));
         lines.renderOrder = 6;
-        group.add(fill, lines);
+        fills.add(fill);
+        edges.add(lines);
       }
-      group.visible = items.length > 0;
+      fills.visible = items.length > 0;
+      edges.visible = items.length > 0;
     },
     /** For the bench. */
     get parts() {
-      return group.children;
+      return [...fills.children, ...edges.children];
     },
   };
 }
