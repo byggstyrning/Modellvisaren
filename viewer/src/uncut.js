@@ -122,10 +122,11 @@ export function createUncut(scene, overlay) {
           depthWrite: false,
           side: THREE.DoubleSide,
           clipping: false,
-          // Its faces lie on the walls' faces: towards the camera, or the two fight over each pixel.
+          // Its faces lie on the walls' faces, and a cut wall's cap is its far face (engine/caps.js), the room's near
+          // one: away from the camera, or it tints the cap. Where nothing is left around it, it still shows.
           polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
+          polygonOffsetFactor: 2,
+          polygonOffsetUnits: 8,
         }));
         const lines = new THREE.LineSegments(edgesOf(geometry), new THREE.ShaderMaterial({
           vertexShader: DASHED_VERTEX,
