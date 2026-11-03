@@ -1,0 +1,465 @@
+/*
+ * The viewer's own styles. Everything is under .mv-root, the element
+ * createViewer puts in the host's container, so a host page's styles and the
+ * viewer's never meet, and two viewers can share a page.
+ *
+ * THE TOKENS are the theme: --mv-surface, --mv-border, --mv-text, --mv-muted,
+ * --mv-hover, --mv-accent, --mv-on-accent, --mv-shadow, --mv-radius, --mv-font.
+ * A host matches its own look by setting them on .mv-root or on any element
+ * around it - nothing else here needs touching:
+ *
+ *   .my-app { --mv-accent: hsl(var(--primary)); }
+ *
+ * The rules read private copies (--_mv-*) that fall back to the token's
+ * default, so the defaults never sit on .mv-root itself, where they would beat
+ * a token the host set further out. data-theme="light" | "dark" on .mv-root
+ * picks the defaults (createViewer's `theme`, setTheme). The view itself has no background: the
+ * renderer is transparent and the host's shows through.
+ */
+
+.mv-root {
+  --_mv-surface: var(--mv-surface, rgba(44, 44, 44, 0.92));
+  --_mv-border: var(--mv-border, rgba(255, 255, 255, 0.08));
+  --_mv-text: var(--mv-text, #ffffff);
+  --_mv-muted: var(--mv-muted, rgba(255, 255, 255, 0.62));
+  --_mv-hover: var(--mv-hover, rgba(255, 255, 255, 0.08));
+  --_mv-accent: var(--mv-accent, #e8735a);
+  --_mv-on-accent: var(--mv-on-accent, #000000);
+  --_mv-selection: var(--mv-selection, #2f80ff);
+  --_mv-shadow: var(--mv-shadow, 0 4px 16px rgba(0, 0, 0, 0.22));
+  --_mv-radius: var(--mv-radius, 8px);
+  --_mv-font: var(--mv-font, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  outline: none;
+}
+
+.mv-root[data-theme="light"] {
+  --_mv-surface: var(--mv-surface, rgba(251, 251, 251, 0.94));
+  --_mv-border: var(--mv-border, rgba(0, 0, 0, 0.1));
+  --_mv-text: var(--mv-text, #1a1a1a);
+  --_mv-muted: var(--mv-muted, rgba(0, 0, 0, 0.6));
+  --_mv-hover: var(--mv-hover, rgba(0, 0, 0, 0.05));
+  --_mv-accent: var(--mv-accent, #c24e35);
+  --_mv-on-accent: var(--mv-on-accent, #ffffff);
+}
+
+.mv-root [hidden] {
+  display: none !important;
+}
+
+/* !important: components' renderer sets an inline `position: relative` on the
+   stage when it finds it `static`, which it does when this sheet has not
+   applied yet. Relative, the stage was as tall as the canvas and the canvas as
+   tall as the stage: the view never grew taller than it started, and the
+   bottom of the window stayed empty (2026-10-30, canary stage-fills-host). */
+.mv-stage {
+  position: absolute !important;
+  inset: 0;
+}
+
+.mv-stage canvas {
+  display: block;
+  outline: none;
+}
+
+/* ------------------------------------------------------------ the section tool
+   Bottom left, over the model. */
+
+.mv-tool {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--_mv-radius);
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  box-shadow: var(--_mv-shadow);
+  color: var(--_mv-text);
+  font: 13px/1 var(--_mv-font);
+}
+
+.mv-tool-title {
+  color: var(--_mv-muted);
+  margin: 0 6px 0 2px;
+}
+
+.mv-tool button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mv-tool button svg {
+  flex: none;
+  opacity: 0.85;
+}
+
+.mv-tool button span:empty {
+  display: none;
+}
+
+.mv-tool button:hover {
+  background: var(--_mv-hover);
+}
+
+.mv-tool button.on {
+  background: var(--_mv-accent);
+  color: var(--_mv-on-accent);
+}
+
+/* The slider and the flip only mean something while a cut is on. */
+.mv-tool-sweep {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--_mv-border);
+}
+
+.mv-tool.active .mv-tool-sweep {
+  display: flex;
+}
+
+.mv-tool-sweep input[type="range"] {
+  width: 220px;
+  accent-color: var(--_mv-accent);
+}
+
+/* No metre reading beside the slider: the loader moves the model to the
+   origin (COORDINATE_TO_ORIGIN), so any number here would be the viewer's own
+   frame, not the project's levels, and would read as an elevation. */
+
+.mv-tool button.mv-tool-icon {
+  min-width: 28px;
+  font-size: 15px;
+}
+
+/* That Open's logo, which components puts bottom left with inline styles.
+   Kept, as they ask, but moved to the bottom right: bottom left is the
+   section tool's. */
+.mv-root [data-thatopen-logo] {
+  left: auto !important;
+  right: 0.75rem;
+}
+
+/* "Pick face": between pressing it and clicking a face, the button pulses
+   and the model shows a crosshair, so it is plain that the next click places
+   a cut rather than selecting. */
+/* Plan and "Pick face": the two ways to start a cut, outlined alike. */
+.mv-tool button[data-axis] {
+  border-color: var(--_mv-border);
+}
+
+.mv-tool button.mv-tool-face {
+  margin-left: 4px;
+}
+
+.mv-tool button.mv-tool-box {
+  border-color: var(--_mv-border);
+  margin-left: 4px;
+}
+
+.mv-tool button.mv-tool-box:disabled {
+  opacity: 0.45;
+  cursor: default;
+  background: none;
+}
+
+.mv-tool.armed button.mv-tool-face {
+  animation: mv-armed 1.1s ease-in-out infinite;
+}
+
+@keyframes mv-armed {
+  50% { opacity: 0.55; }
+}
+
+.mv-stage.picking-face canvas {
+  cursor: crosshair;
+}
+
+/* The section arrow: a grab hand over it, a grabbing one while dragging. */
+.mv-stage.over-cut canvas {
+  cursor: grab;
+}
+
+.mv-stage.dragging-cut canvas {
+  cursor: grabbing;
+}
+
+/* ---------------------------------------------------------------- the filter
+   The gear top right, and its panel below it: IFC classes on and off, and a
+   class narrowed down by a property's values (src/filter-panel.js). */
+
+/* The rail, top right: the filter and fit, one above the other. */
+.mv-rail {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--_mv-radius);
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  box-shadow: var(--_mv-shadow);
+}
+
+.mv-rail-button {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--_mv-text);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mv-rail-button:hover {
+  background: var(--_mv-hover);
+}
+
+/* The filter panel open. */
+.mv-rail-button[data-mv="filter-toggle"].on {
+  background: var(--_mv-accent);
+  color: var(--_mv-on-accent);
+}
+
+.mv-rail-button:focus-visible,
+.mv-tool button:focus-visible {
+  outline: 2px solid var(--_mv-accent);
+  outline-offset: 1px;
+}
+
+.mv-panel {
+  position: absolute;
+  top: 12px;
+  right: 60px;
+  width: 320px;
+  max-width: calc(100% - 72px);
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--_mv-radius);
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  box-shadow: var(--_mv-shadow);
+  color: var(--_mv-text);
+  font: 13px/1.3 var(--_mv-font);
+}
+
+.mv-panel button {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--_mv-border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mv-panel button:hover {
+  background: var(--_mv-hover);
+}
+
+.mv-panel-head,
+.mv-panel-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mv-panel-title {
+  font-weight: 600;
+}
+
+.mv-panel-subhead {
+  color: var(--_mv-muted);
+  margin-bottom: 4px;
+}
+
+.mv-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--_mv-border);
+}
+
+/* The class list takes at most a third of the panel; the values the rest. */
+.mv-panel-section:first-of-type {
+  flex: 0 1 auto;
+  max-height: 33vh;
+}
+
+.mv-panel-section:last-of-type {
+  flex: 1 1 auto;
+}
+
+.mv-panel select {
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--_mv-border);
+  border-radius: 4px;
+  background: var(--_mv-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.mv-panel select option,
+.mv-panel select optgroup {
+  background: var(--_mv-surface);
+  color: var(--_mv-text);
+}
+
+.mv-filter-list {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.mv-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mv-filter-row:hover {
+  background: var(--_mv-hover);
+}
+
+.mv-filter-row input {
+  margin: 0;
+  accent-color: var(--_mv-accent);
+}
+
+.mv-filter-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mv-filter-missing {
+  font-style: italic;
+  color: var(--_mv-muted);
+}
+
+.mv-filter-count {
+  color: var(--_mv-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-filter-status {
+  color: var(--_mv-muted);
+  min-height: 1em;
+}
+
+.mv-filter-status:empty {
+  display: none;
+}
+
+.mv-filter-locked {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A filter is on: a dot on the gear, so a half-empty model is not a mystery
+   with the panel closed. */
+.mv-rail-button.mv-filtering::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--_mv-accent);
+}
+
+.mv-rail-button.on.mv-filtering::after {
+  background: var(--_mv-on-accent);
+}
+
+/* ---------------------------------------------------------------- progress
+   A model on its way in: what is happening and how far, top centre. Only when
+   the host leaves it to the viewer (createViewer's `progress`). */
+
+.mv-progress {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 140px);
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  box-shadow: var(--_mv-shadow);
+  color: var(--_mv-text);
+  font: 12px/1 var(--_mv-font);
+  pointer-events: none;
+}
+
+.mv-progress-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-progress-track {
+  flex: none;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--_mv-hover);
+  overflow: hidden;
+}
+
+.mv-progress-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--_mv-accent);
+  transition: width 200ms ease;
+}
