@@ -11,10 +11,8 @@ Every push to `main` that changes the app is followed, in the same turn and with
 It runs the viewer's tests and the updater check, bumps `version.txt`, tags, builds, signs, publishes on
 `byggstyrning/Modellvisaren` (private), mirrors the zip and the signed package to the update channel
 (`VilhelmH-git/Modellvisaren-releases`, private since 2026-10-21 — what the installed apps ask for their next
-version, through the GitHub App) and
-copies the zip into the shared OneDrive folder `Modellvisaren` as `Modellvisaren-latest.zip` (README,
-*Releasing*; docs/BESLUT.md 7 and 8). Installed apps update from the channel and new machines install from the
-folder, so a change that is pushed but not released has not reached anyone.
+version, through the GitHub App) (README, *Releasing*; docs/BESLUT.md 7 and 8). Installed apps update from the
+channel, so a change that is pushed but not released has not reached anyone.
 
 - **What counts as changing the app:** anything under `app/`, `viewer/` or `packaging/`, and `version.txt`. A
   push that only touches docs (`README.md`, `THIRD-PARTY-NOTICES.md`, `docs/`), `tools/` or `.claude/` does not
@@ -30,7 +28,7 @@ folder, so a change that is pushed but not released has not reached anyone.
 - **Where the key is:** ONE key, created on the machine named `MSI` on 2026-10-01, thumbprint
   `FC27BE3FDCC144500F116CBF4F869EAAAFA05F51` (valid to 2031-10-01). A further machine gets it as a `.pfx` (Export-PfxCertificate there,
   Import-PfxCertificate into `Cert:\CurrentUser\My` here); the user types the password — a session never
-  does — and the `.pfx` is deleted afterwards, never committed, never put in the shared folder. **Copied to
+  does — and the `.pfx` is deleted afterwards, never committed, never shared. **Copied to
   `DATOR` on 2026-10-23** (AES256 `.pfx` through personal OneDrive, deleted after the import), so either machine
   can release; 1.0.12 was cut on DATOR.
 - **Never pass `-NewCertificate` or `-CreateCertificate` on your own.** `-CreateCertificate` was for the first
@@ -49,5 +47,5 @@ folder, so a change that is pushed but not released has not reached anyone.
   18). Apps install it with `npm install "github:byggstyrning/Modellvisaren#viewer-v<version>"`. A published
   tag is never moved or replaced. NOT GitHub Packages: the organisation is refused there for billing (403,
   2026-10-23).
-- **Report** the version released, that the update channel got it, that the library was published and that the
-  shared folder was updated — or exactly why not.
+- **Report** the version released, that the update channel got it and that the library was published — or
+  exactly why not.

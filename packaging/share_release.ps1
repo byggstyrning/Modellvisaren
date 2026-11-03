@@ -5,9 +5,9 @@
     Modellvisaren-latest.zip.
 
 .DESCRIPTION
-    Ported from Koordinatverktyget's packaging/share_release.ps1, and ON by
-    default, the same as there: new_release.ps1 calls it as soon as the
-    release is published on GitHub, unless it is given -NoShare. Installed
+    Ported from Koordinatverktyget's packaging/share_release.ps1. new_release.ps1
+    calls it only when given -ShareFolder (docs/BESLUT.md 8); run by hand it
+    fills the folder for one release. Installed
     apps update themselves from the private update channel (read through
     the GitHub App); this folder is how
     a colleague without a GitHub login gets the zip for a first install. Run

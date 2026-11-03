@@ -61,7 +61,8 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ("byggstyrning-viewer-" + [guid]::N
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     # Windows' own tar (bsdtar) reads the .tgz npm pack makes; it lands in package\.
-    & tar -xzf $Tgz -C $work
+    # By its full path: Git's tar, first on PATH under Git Bash, takes C:\ for a remote host.
+    & (Join-Path $env:SystemRoot "System32\tar.exe") -xzf $Tgz -C $work
     if ($LASTEXITCODE -ne 0) { throw "tar could not unpack $Tgz." }
     $package = Join-Path $work "package"
     $manifest = Get-Content -Raw (Join-Path $package "package.json") | ConvertFrom-Json

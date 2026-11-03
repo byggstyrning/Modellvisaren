@@ -161,7 +161,6 @@ Koordinatverktyget:
 .\packaging\new_release.ps1 -Version 1.0.0 -CreateCertificate   # the first release only (the source is at 0.1.0)
 .\packaging\new_release.ps1                                     # patch bump: 1.0.0 -> 1.0.1
 .\packaging\new_release.ps1 -Bump minor -Notes .\whats-new.md
-.\packaging\new_release.ps1 -NoShare                            # GitHub only, nothing into the shared folder
 .\packaging\new_release.ps1 -DryRun                             # say what it would do, and whether this machine can
 .\packaging\new_release.ps1 -Rehearse                           # every check and build; nothing committed or published
 ```
@@ -178,7 +177,6 @@ carries a personal update key (`Assets\update-token.txt`) and that the signed on
 |---|---|
 | `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the library's `byggstyrning-viewer-<version>.tgz`; and the tag `viewer-v<version>`, the library that apps install (below) |
 | `VilhelmH-git/Modellvisaren-releases` (private, read through the GitHub App) | the zip and the **signed** package — the update channel the installed apps ask (they take the `.msix` only) |
-| the OneDrive folder `Modellvisaren` (`$env:OneDriveCommercial\Modellvisaren`) | `Modellvisaren-latest.zip`, plus the versioned zip (newest five kept) |
 
 ### The viewer in other apps
 
@@ -199,14 +197,12 @@ that holds the scanned `.tgz`'s files at its root (`packaging/publish_library.ps
 Apps install it with `npm install "github:byggstyrning/Modellvisaren#viewer-v<version>"`. It is not on GitHub
 Packages, which refuses the organisation for billing (docs/BESLUT.md 18).
 
-The shared-folder copy is on by default; `-NoShare` skips it and `-ShareFolder` points it elsewhere.
-`.\packaging\share_release.ps1` fills the folder on its own, for a machine that did not cut the release.
+A release is on GitHub only. `-ShareFolder <folder>` also copies the zip into a folder (docs/BESLUT.md 8).
 Every release spends a version number: two builds with the same version cannot both be installed.
 
 ## Installing
 
-Unpack the **whole** `Modellvisaren-<version>-sidladdning.zip` (or `Modellvisaren-latest.zip` from the shared
-folder) and double-click `Install.cmd`. Windows asks once for administrator rights: the package is signed with
+Unpack the **whole** `Modellvisaren-<version>-sidladdning.zip` (from a release in the update channel) and double-click `Install.cmd`. Windows asks once for administrator rights: the package is signed with
 a self-signed certificate, which has to be trusted on the machine before Windows installs it. That is once per
 machine. The app is then in the Start menu as *Modellvisaren*.
 
@@ -226,7 +222,7 @@ with the same key, or the package installs on no machine that already trusts the
 is refused. The release script checks this before and after signing.
 
 The key moves between machines as a `.pfx`, protected by a password the user types. The `.pfx` is deleted on
-both machines once imported, and is never committed (`*.pfx` is gitignored) or put in the shared folder:
+both machines once imported, and is never committed (`*.pfx` is gitignored) or shared:
 
 ```powershell
 # on the machine that has it

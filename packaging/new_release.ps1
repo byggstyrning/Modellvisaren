@@ -2,7 +2,7 @@
 .SYNOPSIS
     Cuts a release: tests, bumps the version, tags, pushes, builds here,
     publishes the two files on GitHub, mirrors them to the update channel and
-    copies the zip into the shared OneDrive folder.
+    copies the zip into a folder when given -ShareFolder.
 
 .DESCRIPTION
     Adapted step for step from Koordinatverktyget's packaging/new_release.ps1,
@@ -78,11 +78,10 @@
          tag viewer-v<version> in this repository, from which apps npm
          install @byggstyrning/viewer. A failure does not sink the release;
          the command to run is printed.
-     11. share_release.ps1 copies the zip into the shared OneDrive folder,
-         under its own name and as Modellvisaren-latest.zip, the newest five
-         kept - on by default, the same as Koordinatverktyget. -NoShare skips
-         it, -ShareFolder points it elsewhere. After GitHub, never before:
-         the folder is a copy of what is published.
+     11. With -ShareFolder, share_release.ps1 copies the zip there, under its
+         own name and as Modellvisaren-latest.zip, the newest five kept. Off
+         by default since 2026-11-03 (docs/BESLUT.md 8). After GitHub, never
+         before: the folder is a copy of what is published.
 
     THE SIGNING KEY. build_msix.ps1 -Sign signs with the CN=Modellvisaren
     certificate in CurrentUser\My. A release signed with another key than
@@ -141,13 +140,8 @@
     Skip the bump, the commit and the tag: build and publish the version
     version.txt already says, whose tag must be on origin.
 
-.PARAMETER NoShare
-    Publish on GitHub only; do not copy the zip into the shared folder.
-    share_release.ps1 -Zip <the zip> does it later.
-
 .PARAMETER ShareFolder
-    Where the zip is copied for colleagues. Default: share_release.ps1's own,
-    $env:OneDriveCommercial\Modellvisaren.
+    Also copy the zip into this folder. Without it the release is on GitHub only.
 
 .PARAMETER CreateCertificate
     Only for the very first release: the signing build creates the
@@ -180,7 +174,6 @@
     .\packaging\new_release.ps1 -Version 1.0.0 -CreateCertificate
     .\packaging\new_release.ps1
     .\packaging\new_release.ps1 -Bump minor -Notes .\whats-new.md
-    .\packaging\new_release.ps1 -NoShare
     .\packaging\new_release.ps1 -OnlyPublish
     .\packaging\new_release.ps1 -DryRun
     .\packaging\new_release.ps1 -Rehearse
@@ -192,7 +185,6 @@ param(
     [string]$Version,
     [string]$Notes,
     [switch]$OnlyPublish,
-    [switch]$NoShare,
     [string]$ShareFolder,
     [switch]$CreateCertificate,
     [switch]$NewCertificate,
@@ -217,7 +209,6 @@ $publisher = "CN=Modellvisaren"
 $channel = "VilhelmH-git/Modellvisaren-releases"
 
 if ($Rehearse -and $OnlyPublish) { throw "-Rehearse and -OnlyPublish do not go together: a rehearsal publishes nothing." }
-if ($NoShare -and $ShareFolder) { throw "-NoShare and -ShareFolder do not go together: the one says where to copy the zip, the other not to." }
 
 function Invoke-Git {
     param([string[]]$Arguments, [switch]$Quiet)
@@ -625,21 +616,8 @@ if ($DryRun) {
             Write-Host "   mirrored $tag to $channel with the zip and the signed package - the in-app update channel"
         }
         Write-Host "   published @byggstyrning/viewer $next as the tag viewer-v$next (packaging\publish_library.ps1, from the .tgz)"
-        if ($NoShare) {
-            Write-Host "   not copied into the shared folder (-NoShare)"
-        }
-        else {
-            # The same default as share_release.ps1, which does the copying.
-            $folder = if ($ShareFolder) { $ShareFolder }
-                      elseif ($env:OneDriveCommercial) { Join-Path $env:OneDriveCommercial "Modellvisaren" }
-                      else { $null }
-            if (-not $folder) {
-                Write-Host "   FAILED at the shared folder: no business OneDrive on this machine and no -ShareFolder (the release on GitHub would stand)" -ForegroundColor Yellow
-            }
-            else {
-                $created = if (Test-Path -LiteralPath $folder) { "" } else { " - creating the folder first: it does not exist yet, and is shared with nobody until someone shares it" }
-                Write-Host "   copied the zip into $folder as Modellvisaren-latest.zip and Modellvisaren-$next-sidladdning.zip, the newest five versioned copies kept$created"
-            }
+        if ($ShareFolder) {
+            Write-Host "   copied the zip into $ShareFolder as Modellvisaren-latest.zip and Modellvisaren-$next-sidladdning.zip, the newest five versioned copies kept"
         }
     }
     exit 0
@@ -962,24 +940,19 @@ if ($CreateCertificate) {
 
 # ----------------------------------------------------------- the shared folder
 
-if ($NoShare) {
-    Write-Host ""
-    Write-Host "Not copied into the shared folder (-NoShare). Later: .\packaging\share_release.ps1 -Zip `"$($zip.FullName)`"" -ForegroundColor Yellow
-}
-else {
+if ($ShareFolder) {
     # After GitHub, never before: the folder is a copy of what is published, and
     # a colleague must never hold a version that has no release behind it. If
     # this step fails the release still stands, and the message says what to
     # run once the folder is reachable again.
     try {
         Invoke-Step "Copying into the shared folder" {
-            $shareArgs = @{ Zip = $zip.FullName }
-            if ($ShareFolder) { $shareArgs.TargetFolder = $ShareFolder }
+            $shareArgs = @{ Zip = $zip.FullName; TargetFolder = $ShareFolder }
             & (Join-Path $PSScriptRoot "share_release.ps1") @shareArgs
         }
     }
     catch {
-        throw "$tag is published on GitHub, but the copy into the shared folder failed: $($_.Exception.Message)`nWhen that is fixed: .\packaging\share_release.ps1 -Zip `"$($zip.FullName)`""
+        throw "$tag is published on GitHub, but the copy into the shared folder failed: $($_.Exception.Message)`nWhen that is fixed: .\packaging\share_release.ps1 -Zip `"$($zip.FullName)`" -TargetFolder `"$ShareFolder`""
     }
 }
 

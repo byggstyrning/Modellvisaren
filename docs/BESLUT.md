@@ -72,6 +72,10 @@ Like Koordinatverktyget, every release copies the zip into the OneDrive folder `
 (`$env:OneDriveCommercial\Modellvisaren`) as `Modellvisaren-latest.zip`, newest five versioned copies kept.
 New machines install from there. `-NoShare` skips it for one release.
 
+**Revisited 2026-11-03 (user): no copy in OneDrive any more.** The folder was taken away and a release no longer
+makes it: the zip is on the GitHub release and on the update channel. `-NoShare` is gone; `-ShareFolder <folder>`
+copies the zip somewhere for a release that needs it.
+
 ## 9 · Sections are one renderer clipping plane, placed by preset or by a clicked face
 
 One cut at a time, as a three.js renderer clipping plane, also handed to the model's fragments worker
