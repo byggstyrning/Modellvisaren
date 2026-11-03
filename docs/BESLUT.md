@@ -351,6 +351,9 @@ shaders that have no clipping chunks, from fragments' own geometry (`src/uncut.j
 Both its fill and its edges are in the model's scene, tested against the model's depth: in the overlay the fill tinted every wall in front of the room and the
 edges showed through them, and the walls are to look as in the IFC (user, same day).
 
+A cap can have one colour (`capColour`, user, same day): each element's own, darker, read as looking into hollow walls where
+elements meet, since a cap is the far face. The portal uses it; Modellvisaren keeps the elements' colours.
+
 X, Y and Z each put arrows on two sides of the box to drag it, any of them at once (user, same day). They only move the planes: what is selected and what
 the host shows do not change. Y is scene Z and Z scene Y, so the names agree with the IFC, where Z is up.
 

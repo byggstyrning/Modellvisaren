@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MeshLambertMaterial, MeshBasicMaterial, DoubleSide, FrontSide, ShaderLib } from "three";
+import { Color, MeshLambertMaterial, MeshBasicMaterial, DoubleSide, FrontSide, ShaderLib } from "three";
 import { capMaterial, cappable, withCap } from "../src/engine/caps.js";
 
 test("the cap goes into three's own Lambert shader, ahead of the output", () => {
@@ -21,6 +21,21 @@ test("opaque Lambert materials get a cap and become double-sided", () => {
   assert.equal(material.side, DoubleSide);
   assert.equal(material.customProgramCacheKey(), "section-cap");
   assert.equal(capMaterial(material, DoubleSide), false, "only once");
+});
+
+test("a colour of its own replaces the element's, in a program of its own", () => {
+  const colour = new Color(0.25, 0.5, 0.75);
+  const shader = withCap(ShaderLib.lambert.fragmentShader, colour);
+  assert.match(shader, /outgoingLight = vec3\( 0\.2500, 0\.5000, 0\.7500 \)/);
+  assert.doesNotMatch(shader, /diffuseColor\.rgb \* 0\.62/);
+  const own = new MeshLambertMaterial();
+  const painted = new MeshLambertMaterial();
+  capMaterial(own, DoubleSide);
+  capMaterial(painted, DoubleSide, colour);
+  assert.notEqual(own.customProgramCacheKey(), painted.customProgramCacheKey());
+  const compiled = { fragmentShader: ShaderLib.lambert.fragmentShader };
+  painted.onBeforeCompile(compiled);
+  assert.match(compiled.fragmentShader, /vec3\( 0\.2500/);
 });
 
 test("glazing and other materials are left alone", () => {

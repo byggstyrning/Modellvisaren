@@ -163,7 +163,7 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
-  const engine = createEngine(stage, { assets });
+  const engine = createEngine(stage, { assets, capColour: options.capColour ? cssColour(options.capColour) : null });
 
   /**
    * A colour from the theme's tokens (viewer.css): the accent for the cut,

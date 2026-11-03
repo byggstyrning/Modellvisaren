@@ -29,7 +29,7 @@ import { wrapModel } from "./model.js";
  * or autoSetWasm, which fetch them from unpkg.com, and the viewer is offline
  * by design (BESLUT 5).
  */
-export function createEngine(container, { assets }) {
+export function createEngine(container, { assets, capColour = null }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
@@ -172,7 +172,7 @@ export function createEngine(container, { assets }) {
   // it before the first model loads catches them all.
   let capped = 0;
   fragments.core.models.materials.list.onItemSet.add(({ value }) => {
-    capped += capMaterial(value, THREE.DoubleSide) ? 1 : 0;
+    capped += capMaterial(value, THREE.DoubleSide, capColour) ? 1 : 0;
   });
 
   // IfcLoader does not convert any more (./convert.js does, in a worker), but
