@@ -109,7 +109,12 @@ viewer.setModelVisible(id, false);          // hidden, and not picked while hidd
 await viewer.setModelTint(id, "#d9822b");   // each material moved 35 % toward the colour; null untints
 await viewer.selectGuid(globalId);          // selects it as a click would ("select" follows); the item, or null
 await viewer.frameGuids([globalId]);        // turns the camera onto them; false when no model shown has any
+await viewer.showOnlyGuids(guids);          // only these are drawn and picked; [] draws nothing, null shows all
+await viewer.setGuidColours([{ guids, colour: "#1f77b4" }]);   // solid colours; null takes them off
 ```
+
+`showOnlyGuids` and `setGuidColours` also hold for models opened later, and a `close()` forgets them. The filter and
+`showSpaces` still apply on top, so a host showing rooms creates the viewer with `showSpaces: true`.
 
 A tint is per model and per item, so selecting and clearing an element leaves it tinted, and one model's tint
 never colours another that shares its materials.

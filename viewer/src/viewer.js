@@ -274,6 +274,8 @@ export function createViewer(container, options = {}) {
     picked = null;
     section.off();
     filter.clear();
+    onlyGuids = null;
+    guidColours = [];
     const gone = [...models.values()];
     models.clear();
     for (const { model, annotations } of gone) {
@@ -496,7 +498,10 @@ export function createViewer(container, options = {}) {
     }
     debug.annotations = annotations ?? null;
     filter.refresh();
-    await applyVisibility(model);
+    await inTurn(async () => {
+      await applyVisibility(model);
+      await applyColours(entry);
+    });
     debug.stage = "updating";
     await engine.update();
     debug.stage = "fitting";
@@ -541,9 +546,38 @@ export function createViewer(container, options = {}) {
   });
   debug.filter = filter;
 
+  /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
+  let onlyGuids = null;
+  let guidColours = [];
+  /** One host call at a time: each rewrites a model's visibility or colours in several worker calls. */
+  let hostWork = Promise.resolve();
+  const inTurn = (work) => {
+    const task = hostWork.then(work);
+    hostWork = task.catch(() => {});
+    return task;
+  };
+
+  /** The host's colours on a model, by GlobalId; a selected item stays drawn as selected. */
+  async function applyColours(entry) {
+    const { model } = entry;
+    const groups = [];
+    for (const { guids, colour } of guidColours) {
+      const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+      if (ids.length > 0) {
+        groups.push({ ids, colour });
+      }
+    }
+    await model.paint(groups);
+    if (picked?.model === model && !picked.annotation) {
+      await model.select(picked.localId, selectionColour());
+    }
+    await engine.update();
+  }
+
   /**
    * Puts what is hidden on screen, in one model or in every model: the IfcSpaces
-   * unless the setting shows them, and whatever the filter hides. Hidden
+   * unless the setting shows them, whatever the filter hides, and what the host
+   * did not name in showOnlyGuids. Hidden
    * elements are not picked either; one that is selected when it is hidden is
    * let go. Never fails a model: one that will not answer is drawn whole.
    */
@@ -559,6 +593,14 @@ export function createViewer(container, options = {}) {
           entry.annotations.group.visible = filter.shows(ANNOTATIONS) && entry.model.shown;
         }
         const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
+        if (onlyGuids) {
+          const kept = new Set(await model.localIdsOf(onlyGuids));
+          for (const id of await model.drawnIds()) {
+            if (!kept.has(id)) {
+              hidden.add(id);
+            }
+          }
+        }
         await model.setHidden(hidden);
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
@@ -1148,6 +1190,43 @@ export function createViewer(container, options = {}) {
       engine.frame(box);
       return true;
     },
+
+    /**
+     * Draws only the elements `guids`, in every model and in models opened later;
+     * the rest are hidden and not picked. An empty list draws nothing, null shows
+     * everything again. The filter and the IfcSpace setting still apply on top, so
+     * a host showing rooms also sets `showSpaces`. A close() forgets it. Resolves
+     * to how many of the elements are in the models.
+     */
+    showOnlyGuids(guids) {
+      return inTurn(async () => {
+        onlyGuids = guids ? [...guids] : null;
+        await applyVisibility();
+        let found = 0;
+        if (onlyGuids) {
+          for (const { model } of models.values()) {
+            found += (await model.localIdsOf(onlyGuids)).filter((id) => id !== null && id !== undefined).length;
+          }
+        }
+        return found;
+      });
+    },
+
+    /**
+     * Colours elements by GlobalId, replacing the last colours: `[{ guids, colour }]`
+     * with any CSS colour, drawn solid. Null or an empty list takes them off, and
+     * the elements go back to their own colour, or the model's tint. The selection
+     * is still drawn over them. Also for models opened later; a close() forgets it.
+     */
+    setGuidColours(groups) {
+      return inTurn(async () => {
+        guidColours = (groups ?? []).map(({ guids, colour }) => ({ guids: [...guids], colour }));
+        for (const entry of models.values()) {
+          await applyColours(entry);
+        }
+      });
+    },
+
     /** Lets go of the selection (and of a "pick face" waiting for its click). */
     clearSelection() {
       section.disarm();

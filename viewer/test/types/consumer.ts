@@ -53,6 +53,10 @@ async function models() {
   const shown: boolean[] = viewer.getModels().map((m) => m.shown);
   const item = await viewer.selectGuid("1Canary0000000000000WA");
   const framed: boolean = await viewer.frameGuids([item?.guid ?? ""]);
-  console.log(shown, framed);
+  const found: number = await viewer.showOnlyGuids([item?.guid ?? ""]);
+  await viewer.showOnlyGuids(null);
+  await viewer.setGuidColours([{ guids: [item?.guid ?? ""], colour: "#d9822b" }]);
+  await viewer.setGuidColours(null);
+  console.log(shown, framed, found);
 }
 void models;

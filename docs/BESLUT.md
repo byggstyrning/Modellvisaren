@@ -333,3 +333,20 @@ the X and Y cuts. This takes back the edges part of 19; its light, the missing g
   went with what they guarded; `tools-in-overlay` now checks the plain renderer's `onAfterUpdate`.
 - **The section tool: Plan and Klicka yta.** X and Y are gone from the markup and from `section.js`'s presets. A
   face cut still goes in any direction, so the arithmetic's tests keep their X and -Z cases as literal directions.
+
+## 22 · Only these elements, and these colours, by GlobalId
+
+Decided 2026-11-03, for operan-pulse-portal's Rumsdata 3D view, the first page moved onto the library. It shows a
+model's elements only as far as a table lists them, in the colours the sheet gives them, so the page can never
+state more than its data does.
+
+- `showOnlyGuids(guids)` hides the rest through the same `setHidden` as the filter (`applyVisibility`), so the filter,
+  the IfcSpace setting and the host's list add up, and what is hidden is not picked. An empty list draws nothing.
+  It does not mean "no restriction": the portal's own viewer gave the whole model back when an isolation had no hits,
+  and a page then had to cover that with an overlay. Null is what shows everything.
+- `setGuidColours(groups)` paints through fragments' `highlight`, solid, as a selection is drawn, and not through
+  `setColor` as a tint is: a colour here is the host's statement about the element, so an IfcSpace's translucent
+  material must not water it down. `resetHighlight` also takes a tint off, so whatever lets go of an item redraws
+  tint, then colour. The selection is drawn last.
+- Both are kept by GlobalId, not local id, so they hold for models opened later, and a `close()` forgets them, as it
+  forgets the filter. Calls run one at a time: each is several worker calls on the same model.

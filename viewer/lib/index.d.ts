@@ -119,6 +119,14 @@ export interface Viewer {
   selectGuid(guid: string): Promise<Item | null>;
   /** Turns the camera onto these elements. False when no shown model holds any of them. */
   frameGuids(guids: string[]): Promise<boolean>;
+  /**
+   * Draws only these elements, in every model and in models opened later; the rest are hidden and not picked.
+   * An empty list draws nothing, null shows everything again. The filter and `showSpaces` still apply on top.
+   * Resolves to how many of them are in the models.
+   */
+  showOnlyGuids(guids: readonly string[] | null): Promise<number>;
+  /** Colours elements by GlobalId, drawn solid, replacing the last colours; null or [] takes them off. The selection is drawn over them. */
+  setGuidColours(groups: readonly { guids: readonly string[]; colour: string }[] | null): Promise<void>;
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;

@@ -59,6 +59,27 @@ export function wrapModel(model, engine) {
     }
   }
 
+  /** The host's colours (viewer.setGuidColours): localId -> THREE.Color. */
+  let painted = new Map();
+  /** A solid colour over an item: a host's meaning, so its material's own transparency does not count. */
+  const solid = (color) => ({ color, renderedFaces: RenderedFaces.TWO, opacity: 1, transparent: false });
+
+  /** The host's colours on `localIds` (every painted item when omitted), one highlight call per colour. */
+  async function applyPainted(localIds) {
+    const byColour = new Map();
+    for (const id of localIds ?? painted.keys()) {
+      const colour = painted.get(id);
+      if (colour) {
+        byColour.set(colour, [...(byColour.get(colour) ?? []), id]);
+      }
+    }
+    for (const [colour, ids] of byColour) {
+      // Over a tint too: a highlight does not replace what is already on the item.
+      await model.resetHighlight(ids);
+      await model.highlight(ids, solid(colour));
+    }
+  }
+
   return {
     /** Unique per open: the same file may be open twice from two folders. */
     modelId: model.modelId,
@@ -86,22 +107,41 @@ export function wrapModel(model, engine) {
 
     /** Draws the item `localId` as selected: in `color`, solid and from both sides. */
     async select(localId, color) {
-      await model.highlight([localId], {
-        color,
-        renderedFaces: RenderedFaces.TWO,
-        opacity: 1,
-        transparent: false,
-      });
+      // A highlight does not replace what is already on the item (lib-guid-colours); unselect puts that back.
+      await model.resetHighlight([localId]);
+      await model.highlight([localId], solid(color));
     },
 
     /**
-     * The item `localId` drawn as it was before it was selected - tinted, when
-     * the model is. Only that item: a reset of the whole model would take the
-     * tint off everything.
+     * The item `localId` drawn as it was before it was selected - tinted when
+     * the model is, in the host's colour when it has one. Only that item: a reset
+     * of the whole model would take the others' off.
      */
     async unselect(localId) {
       await model.resetHighlight([localId]);
       await applyTint([localId]);
+      await applyPainted([localId]);
+    },
+
+    /**
+     * The host's colours, replacing the last ones: `[{ ids, colour }]`, a colour
+     * being any THREE.Color input. What they leave goes back to its own colour,
+     * or to the tint.
+     */
+    async paint(groups) {
+      const before = [...painted.keys()];
+      if (before.length > 0) {
+        await model.resetHighlight(before);
+        await applyTint(before);
+      }
+      painted = new Map();
+      for (const { ids, colour } of groups) {
+        const shared = new THREE.Color(colour);
+        for (const id of ids) {
+          painted.set(id, shared);
+        }
+      }
+      await applyPainted();
     },
 
     /** Shows the whole model, or hides it (and it is not picked while hidden). */
@@ -119,6 +159,15 @@ export function wrapModel(model, engine) {
       }
       tint = colour === null || colour === undefined ? null : { colour: new THREE.Color(colour), strength };
       await applyTint();
+      await applyPainted();
+    },
+
+    /** The items with geometry. */
+    drawnIds,
+
+    /** Which of `localIds` are shown, in their order, for the bench. */
+    visibleOf(localIds) {
+      return model.getVisible(localIds);
     },
 
     /** The colours the items `localIds` are drawn in now, for the bench. */

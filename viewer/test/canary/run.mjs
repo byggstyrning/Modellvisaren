@@ -516,6 +516,80 @@ try {
     return "Wall B selected and framed; an unknown GUID frames nothing";
   });
 
+  await check("lib-show-only-guids", "showOnlyGuids hides the rest from view and from picking (setVisible); an empty list draws nothing; a selected element it hides is let go", async () => {
+    const result = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const first = b.debug.models()[0];
+      const [wa, wb] = await first.model.localIdsOf(["1Canary0000000000000WA", "1Canary0000000000000WB"]);
+      const seen = async () => first.model.visibleOf([wa, wb]);
+      await b.selectGuid("1Canary0000000000000WB");
+      const before = window.lib.log.length;
+      const found = await b.showOnlyGuids(["1Canary0000000000000WA", "0000000000000000000000"]);
+      const only = await seen();
+      const letGo = window.lib.log.slice(before).some((e) => e.viewer === "b" && e.type === "select" && e.item === null);
+      await b.showOnlyGuids([]);
+      const none = await seen();
+      await b.showOnlyGuids(null);
+      const all = await seen();
+      return { found, models: b.getModels().length, only, none, all, letGo };
+    });
+    expect(result.found === result.models, `found ${result.found} in ${result.models} models`);
+    expect(result.only[0] === true && result.only[1] === false, `only Wall A: ${result.only}`);
+    expect(result.none.every((v) => v === false), `an empty list left ${result.none}`);
+    expect(result.all.every((v) => v === true), `null left ${result.all}`);
+    expect(result.letGo, "the selected wall was hidden but not let go");
+    return "Wall A alone, then nothing, then all; the selected Wall B let go";
+  });
+
+  await check("lib-guid-colours", "setGuidColours paints by GlobalId (highlight) and a selection or a later list does not lose it or the tint", async () => {
+    const colours = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const first = b.debug.models()[0];
+      const [wa, wb] = await first.model.localIdsOf(["1Canary0000000000000WA", "1Canary0000000000000WB"]);
+      const of = async (id) => (await first.model.coloursOf([id]))[0];
+      const own = await of(wa);
+      await b.setGuidColours([{ guids: ["1Canary0000000000000WA"], colour: "#00ff00" }, { guids: ["1Canary0000000000000WB"], colour: "#0000ff" }]);
+      const painted = [await of(wa), await of(wb)];
+      await b.selectGuid("1Canary0000000000000WA");
+      const selected = await of(wa);
+      await b.clearSelection();
+      const afterSelection = await of(wa);
+      await b.setModelTint(b.getModels()[0].id, "#ff0000");
+      const underTint = await of(wa);
+      await b.setGuidColours(null);
+      const tinted = await of(wa);
+      await b.setModelTint(b.getModels()[0].id, null);
+      const cleared = await of(wa);
+      return { own, painted, selected, afterSelection, underTint, tinted, cleared };
+    });
+    expect(colours.painted[0] === "00ff00" && colours.painted[1] === "0000ff", `painted ${colours.painted}`);
+    expect(colours.selected !== "00ff00", "the selection is not drawn over the colour");
+    expect(colours.afterSelection === "00ff00", `a selection left ${colours.afterSelection}`);
+    expect(colours.underTint === "00ff00", `a tint left ${colours.underTint}`);
+    expect(colours.tinted && colours.tinted !== "00ff00", `taking the colours off left ${colours.tinted}, not the tint`);
+    expect(colours.cleared === colours.own, `the wall ended as ${colours.cleared}, it began as ${colours.own}`);
+    return "painted, kept through a selection and a tint, and back to its own colour";
+  });
+
+  await check("lib-guid-state-for-later-models", "showOnlyGuids and setGuidColours hold for a model opened after them", async () => {
+    const result = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      await b.showOnlyGuids(["1Canary0000000000000WA"]);
+      await b.setGuidColours([{ guids: ["1Canary0000000000000WA"], colour: "#00ff00" }]);
+      await b.open({ name: "later.ifc", fragments: { url: "/fixtures/canary-fragments-3.4.3.frag" } });
+      const later = b.debug.models().at(-1);
+      const [wa, wb] = await later.model.localIdsOf(["1Canary0000000000000WA", "1Canary0000000000000WB"]);
+      const shown = await later.model.visibleOf([wa, wb]);
+      const colour = (await later.model.coloursOf([wa]))[0];
+      await b.showOnlyGuids(null);
+      await b.setGuidColours(null);
+      return { shown, colour };
+    });
+    expect(result.shown[0] === true && result.shown[1] === false, `in the later model: ${result.shown}`);
+    expect(result.colour === "00ff00", `its Wall A is ${result.colour}`);
+    return "the later model opened filtered and coloured";
+  });
+
   await check("lib-destroy", "destroy() takes one viewer away and leaves the other working", async () => {
     await libPage.evaluate(() => window.lib.viewers.a.destroy());
     const left = await libPage.evaluate(() => document.getElementById("a").childElementCount);
