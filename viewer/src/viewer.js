@@ -37,7 +37,7 @@
 
 import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
-import { AXES, boxPlanes, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
+import { AXES, boxPlanes, extentAround, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createBoxHandles, createBoxOutline, createGizmo } from "./gizmo.js";
 import { createUncut, mergeParts } from "./uncut.js";
 import { readSlices } from "./slices.js";
@@ -830,7 +830,9 @@ export function createViewer(container, options = {}) {
       if (around.isEmpty()) {
         return false;
       }
-      boxExtent.copy(around).expandByScalar(options.boxMargin ?? 1);
+      const extent = extentAround({ min: around.min.toArray(), max: around.max.toArray() }, options.boxMargin ?? 1, options.boxTop);
+      boxExtent.min.fromArray(extent.min);
+      boxExtent.max.fromArray(extent.max);
       if (!boxOn) {
         boxOn = true;
         arm(false);

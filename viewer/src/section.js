@@ -20,6 +20,17 @@
  * KEEPS being normal·p + constant >= 0, as three.js clips: the box
  * ({min:[x,y,z], max:[x,y,z]}) grown by `margin` on every side.
  */
+/**
+ * A section box around `around`: `margin` outside it, and `top` above it (default `margin`). A negative `top` is below
+ * its top, but never lower than halfway down it, so something of it is left in the box.
+ */
+export function extentAround(around, margin, top = margin) {
+  const min = around.min.map((v) => v - margin);
+  const max = around.max.map((v) => v + margin);
+  max[1] = Math.max(around.max[1] + top, (around.min[1] + around.max[1]) / 2);
+  return { min, max };
+}
+
 export function boxPlanes(box, margin = 0) {
   const planes = [];
   for (let axis = 0; axis < 3; axis++) {

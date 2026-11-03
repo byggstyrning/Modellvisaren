@@ -1,8 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXES, boxPlanes, fromFace, keeps, plane, range } from "../src/section.js";
+import { AXES, boxPlanes, extentAround, fromFace, keeps, plane, range } from "../src/section.js";
 
 const box = { min: [-20, -2, -5], max: [22, 6, 30] };
+
+test("a section box's top can start below what it goes around, but not below its middle", () => {
+  const room = { min: [0, 2, 0], max: [10, 6, 4] };
+  assert.deepEqual(extentAround(room, 1), { min: [-1, 1, -1], max: [11, 7, 5] });
+  assert.deepEqual(extentAround(room, 1, -1), { min: [-1, 1, -1], max: [11, 5, 5] });
+  assert.equal(extentAround(room, 1, -9).max[1], 4);
+});
 
 test("a section box keeps its inside and the margin, and nothing further", () => {
   const planes = boxPlanes({ min: [0, 0, 0], max: [10, 3, 4] }, 1);
