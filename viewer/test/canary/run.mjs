@@ -771,6 +771,35 @@ try {
     return `the high side from ${before.extent[1][0].toFixed(2)} to ${after.extent[1][0].toFixed(2)}, nothing selected`;
   });
 
+  await check("lib-uncut", "setUncutGuids draws an element from getItemsGeometry in the overlay, with shaders no cut reaches, also when the element is hidden", async () => {
+    const result = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      await b.sectionBox([WA]);
+      await b.showOnlyGuids([]);
+      await b.setUncutGuids([{ guids: [WA], colour: "#f59e0b", edge: "#b45309" }]);
+      const { parts } = b.debug.uncut;
+      const out = {
+        count: parts.length,
+        triangles: parts[0]?.geometry.getIndex().count ?? 0,
+        edges: parts[1]?.geometry.getAttribute("position").count ?? 0,
+        clipped: parts.some((p) => p.material.clipping),
+        box: new window.lib.THREE.Box3().setFromObject(parts[0]).getSize(new window.lib.THREE.Vector3()).toArray(),
+      };
+      await new Promise((done) => setTimeout(done, 300));
+      await b.setUncutGuids(null);
+      out.cleared = b.debug.uncut.parts.length;
+      await b.showOnlyGuids(null);
+      b.clearSectionBox();
+      return out;
+    });
+    expect(result.count === 2 && result.triangles > 0 && result.edges > 0, `drawn: ${JSON.stringify(result)}`);
+    expect(result.clipped === false, "a cut reaches it");
+    expect(Math.max(...result.box) > 1, `its box is ${result.box}`);
+    expect(result.cleared === 0, `${result.cleared} parts left`);
+    return `${result.triangles / 3} triangles, ${result.edges / 2} edges`;
+  });
+
   await check("lib-draw-selection-off", "drawSelection: false: a selection gives its event and leaves the host's colour on the element", async () => {
     const result = await libPage.evaluate(async () => {
       const host = document.createElement("div");

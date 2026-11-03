@@ -39,6 +39,7 @@ import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
 import { AXES, boxPlanes, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createBoxHandles, createBoxOutline, createGizmo } from "./gizmo.js";
+import { createUncut, mergeParts } from "./uncut.js";
 import { readSlices } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
@@ -282,6 +283,8 @@ export function createViewer(container, options = {}) {
     guidColours = [];
     onlyModels = null;
     colourModels = null;
+    uncut.clear();
+    uncutKey = "";
     const gone = [...models.values()];
     models.clear();
     for (const { model, annotations } of gone) {
@@ -559,6 +562,10 @@ export function createViewer(container, options = {}) {
   /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
   let onlyGuids = null;
   let guidColours = [];
+  const uncut = createUncut(engine.overlay);
+  debug.uncut = uncut;
+  /** What was last asked for (setUncutGuids), so the same again costs nothing. */
+  let uncutKey = "";
   /** The opens they apply to, as a list of ids; null: every model. */
   let onlyModels = null;
   let colourModels = null;
@@ -1464,6 +1471,37 @@ export function createViewer(container, options = {}) {
     },
     get sectionBoxOn() {
       return section.boxOn;
+    },
+
+    /**
+     * Draws elements whole, whatever is cut, and over the model: see-through with dashed
+     * edges, `[{ guids, colour, edge?, opacity? }]`, from the first model holding each. Null
+     * or an empty list takes them away. Hide the element itself with showOnlyGuids.
+     */
+    setUncutGuids(groups) {
+      const list = groups ?? [];
+      const key = JSON.stringify(list);
+      if (key === uncutKey) {
+        return Promise.resolve();
+      }
+      uncutKey = key;
+      return inTurn(async () => {
+        const items = [];
+        for (const { guids, colour, edge, opacity = 0.25 } of list) {
+          for (const { model } of models.values()) {
+            const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+            if (ids.length > 0) {
+              const { parts, world } = await model.geometryOf(ids);
+              items.push({ geometry: mergeParts(parts, world), colour, edge: edge ?? colour, opacity });
+              break;
+            }
+          }
+        }
+        if (key === uncutKey) {
+          uncut.show(items);
+          engine.requestRender();
+        }
+      });
     },
 
     /** Lets go of the selection (and of a "pick face" waiting for its click). */

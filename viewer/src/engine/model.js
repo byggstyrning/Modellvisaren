@@ -211,6 +211,12 @@ export function wrapModel(model, engine) {
       return model.getLocalIdsByGuids(guids);
     },
 
+    /** The items' meshes (fragments' MeshData), one flat list, and the model's place in the scene. */
+    async geometryOf(localIds) {
+      model.object.updateMatrixWorld(true);
+      return { parts: (await model.getItemsGeometry(localIds)).flat(), world: model.object.matrixWorld };
+    },
+
     /** The box around the items `localIds`, in the scene. */
     boxOf(localIds) {
       return model.getMergedBox(localIds);

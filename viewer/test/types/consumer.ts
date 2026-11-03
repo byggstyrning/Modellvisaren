@@ -64,6 +64,7 @@ async function models() {
   await viewer.setBoxTarget(null);
   const boxed: boolean = await viewer.sectionBox([item?.guid ?? ""]);
   viewer.clearSectionBox();
+  await viewer.setUncutGuids([{ guids: [item?.guid ?? ""], colour: "#f59e0b", edge: "#b45309", opacity: 0.2 }]);
   viewer.on("section-box", ({ on, box }) => console.log(on, box?.min[0], viewer.sectionBoxOn));
   console.log((await viewer.boxesOfGuids([item?.guid ?? ""])).size);
   await viewer.open({ url: "/c.ifc", keepView: true, showSpaces: false });

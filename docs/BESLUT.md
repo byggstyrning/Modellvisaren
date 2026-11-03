@@ -346,6 +346,9 @@ and picking work as for one cut, and one of the tool's cuts: choosing another ta
 `setGuidColours` take `models`, a group takes `opacity` so the room itself can stay see-through among real walls, and an open
 takes `keepView` and `showSpaces: false`. It goes around the selection unless the host names something (`setBoxTarget`).
 
+The room a box goes around is not cut, and has dashed edges (user, same day): `setUncutGuids` draws it in the overlay, with
+shaders that have no clipping chunks, from fragments' own geometry (`src/uncut.js`), and the host hides it in the model.
+
 X, Y and Z put arrows on two sides of the box to drag it (user, same day). They only move the planes: what is selected and what
 the host shows do not change. Y is scene Z and Z scene Y, so the names agree with the IFC, where Z is up.
 
