@@ -590,6 +590,31 @@ try {
     return "the later model opened filtered and coloured";
   });
 
+  await check("lib-css-colours", "any CSS colour works: three.js alone reads `hsl(240 100% 50%)` as white, which is what shadcn's hsl(var(--x)) computes to", async () => {
+    const colours = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const first = b.debug.models()[0];
+      const [wa] = await first.model.localIdsOf(["1Canary0000000000000WA"]);
+      const of = async () => (await first.model.coloursOf([wa]))[0];
+      const host = document.getElementById("b");
+      await b.setGuidColours([{ guids: ["1Canary0000000000000WA"], colour: "hsl(120 100% 50%)" }]);
+      const painted = await of();
+      await b.setGuidColours([{ guids: ["1Canary0000000000000WA"], colour: "oklch(62.8% 0.2577 29.23)" }]);
+      const modern = await of();
+      await b.setGuidColours(null);
+      host.style.setProperty("--mv-selection", "hsl(240 100% 50%)");
+      await b.selectGuid("1Canary0000000000000WA");
+      const selected = await of();
+      await b.clearSelection();
+      host.style.removeProperty("--mv-selection");
+      return { painted, modern, selected };
+    });
+    expect(colours.painted === "00ff00", `hsl with spaces painted ${colours.painted}`);
+    expect(/^f[ef]0{4}$/.test(colours.modern) || /^f[ef]0[0-9a-f]{3}$/.test(colours.modern), `oklch red painted ${colours.modern}`);
+    expect(colours.selected === "0000ff", `--mv-selection in hsl with spaces selected in ${colours.selected}`);
+    return `hsl #${colours.painted}, oklch #${colours.modern}, token #${colours.selected}`;
+  });
+
   await check("lib-destroy", "destroy() takes one viewer away and leaves the other working", async () => {
     await libPage.evaluate(() => window.lib.viewers.a.destroy());
     const left = await libPage.evaluate(() => document.getElementById("a").childElementCount);

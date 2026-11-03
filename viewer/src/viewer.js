@@ -42,6 +42,7 @@ import { createGizmo } from "./gizmo.js";
 import { readSlices } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
+import { cssColour } from "./engine/colour.js";
 import { createFilterPanel } from "./filter-panel.js";
 import { packCache, unpackCache } from "./annotations.js";
 import { drawAnnotations } from "./annotation-view.js";
@@ -167,7 +168,7 @@ export function createViewer(container, options = {}) {
    */
   const token = (name, fallback) => {
     const value = getComputedStyle(root).getPropertyValue(name).trim();
-    return new THREE.Color(value || fallback);
+    return cssColour(value || fallback, fallback);
   };
   const selectionColour = () => token("--_mv-selection", "#2f80ff");
 

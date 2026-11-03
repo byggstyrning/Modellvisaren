@@ -11,6 +11,7 @@
 
 import * as THREE from "three";
 import { RenderedFaces } from "@thatopen/fragments";
+import { cssColour } from "./colour.js";
 import { ITEM_QUERY, describe } from "./props.js";
 import { drawnClasses } from "../filter.js";
 
@@ -136,7 +137,7 @@ export function wrapModel(model, engine) {
       }
       painted = new Map();
       for (const { ids, colour } of groups) {
-        const shared = new THREE.Color(colour);
+        const shared = cssColour(colour);
         for (const id of ids) {
           painted.set(id, shared);
         }
@@ -157,7 +158,7 @@ export function wrapModel(model, engine) {
       if (tint) {
         await model.resetColor(await drawnIds());
       }
-      tint = colour === null || colour === undefined ? null : { colour: new THREE.Color(colour), strength };
+      tint = colour === null || colour === undefined ? null : { colour: cssColour(colour), strength };
       await applyTint();
       await applyPainted();
     },

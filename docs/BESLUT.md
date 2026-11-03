@@ -340,6 +340,10 @@ the X and Y cuts. This takes back the edges part of 19; its light, the missing g
 
 ## 22 · Only these elements, and these colours, by GlobalId
 
+**Added 2026-11-03: any CSS colour** (`engine/colour.js`). `new THREE.Color("hsl(222 47% 11%)")` warns and stays white,
+and that form is what this README's own `--mv-accent: hsl(var(--primary))` computes to, so the portal's cut was drawn
+white. The browser reads the colour now, by painting a pixel, wherever a host's colour reaches three.js.
+
 Decided 2026-11-03, for operan-pulse-portal's Rumsdata 3D view, the first page moved onto the library. It shows a
 model's elements only as far as a table lists them, in the colours the sheet gives them, so the page can never
 state more than its data does.

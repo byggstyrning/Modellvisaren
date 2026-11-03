@@ -235,7 +235,8 @@ export function createEngine(container, { assets }) {
      */
     async load(bytes, modelId) {
       fragments.core.settings.autoCoordinate = true;
-      const model = await fragments.core.load(bytes.slice(), { modelId });
+      // The camera from the start: fragments warns of a model drawn before it has one, and does not cull it until then.
+      const model = await fragments.core.load(bytes.slice(), { modelId, camera: world.camera.three });
       // Fragments MOVES a second model into the first one's coordinates; its
       // box is read through matrixWorld, which no render has updated yet.
       model.object.updateMatrixWorld(true);
