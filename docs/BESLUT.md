@@ -351,9 +351,9 @@ shaders that have no clipping chunks, from fragments' own geometry (`src/uncut.j
 Both its fill and its edges are in the model's scene, tested against the model's depth: in the overlay the fill tinted every wall in front of the room and the
 edges showed through them, and the walls are to look as in the IFC (user, same day).
 
-A cap can have one colour (`capColour`): each element's own, darker, reads as looking into hollow walls where elements meet,
-since a cap is the far face. Tried in the portal in grey and rejected (user, same day): touching elements still fight over the
-pixels in brown hatching, and the flat colour does not lie on the cut. Nothing uses it now; only real cut surfaces would solve this.
+A cap stays what it is, the far face in the element's own colour, darker, though walls can read as hollow where elements meet.
+One colour on the caps, real flat faces on the box from a stencil count, and each element's cross-section as a lid behind a Solid
+button were all built and tried in the portal, and the user dropped all three (same day). None is in the code.
 
 X, Y and Z each put arrows on two sides of the box to drag it, any of them at once (user, same day). They only move the planes: what is selected and what
 the host shows do not change. Y is scene Z and Z scene Y, so the names agree with the IFC, where Z is up.

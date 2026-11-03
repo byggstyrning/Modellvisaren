@@ -63,8 +63,6 @@ export interface ViewerOptions {
   cache?: ModelCache;
   /** Bytes per slice (default 32 MiB). */
   slice?: number;
-  /** The colour of what a cut goes through, any CSS colour; one colour reads as one solid section. Default: each element's own, darker. */
-  capColour?: string;
   /** How far a section box reaches outside what it goes around, in metres (default 1). */
   boxMargin?: number;
   /** How far above what it goes around its top starts, in metres (default `boxMargin`). Negative is below its top, but never lower than halfway down. */

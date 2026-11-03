@@ -22,29 +22,28 @@
  * every window.
  */
 
-/**
- * How dark the cut face is against the element's own colour, without a colour of its own. Elements then differ where
- * they meet, at different depths, which can read as looking into the wall; one colour reads as one solid section.
- */
+/** How dark the cut face is against the element's own colour. */
 export const CAP_SHADE = 0.62;
 
 /** The line the cap replaces: where the lit colour becomes the output. */
 const ANCHOR = "#include <opaque_fragment>";
 
-/** `colour` (a THREE.Color) in GLSL, or the element's own colour shaded. */
-const capLight = (colour) => (colour
-  ? `vec3( ${colour.r.toFixed(4)}, ${colour.g.toFixed(4)}, ${colour.b.toFixed(4)} )`
-  : `diffuseColor.rgb * ${CAP_SHADE.toFixed(2)}`);
+/** The cap, ahead of the anchor: back faces take the shaded, unlit colour. */
+export const CAP_CHUNK = `#if NUM_CLIPPING_PLANES > 0
+	if ( ! gl_FrontFacing ) outgoingLight = diffuseColor.rgb * ${CAP_SHADE.toFixed(2)};
+#endif
+${ANCHOR}`;
 
-/** A fragment shader with the cap in it: back faces take the unlit colour. Throws if three.js moved the anchor. */
-export function withCap(fragmentShader, colour = null) {
+/** A fragment shader with the cap in it. Throws if three.js moved the anchor. */
+export function withCap(fragmentShader) {
   if (!fragmentShader.includes(ANCHOR)) {
     throw new Error("section caps: the fragment shader has no opaque_fragment");
   }
-  return fragmentShader.replace(ANCHOR, `#if NUM_CLIPPING_PLANES > 0
-	if ( ! gl_FrontFacing ) outgoingLight = ${capLight(colour)};
-#endif
-${ANCHOR}`);
+  return fragmentShader.replace(ANCHOR, CAP_CHUNK);
+}
+
+function onBeforeCompile(shader) {
+  shader.fragmentShader = withCap(shader.fragmentShader);
 }
 
 /** Whether `material` gets a cap: an opaque, lit mesh material. */
@@ -54,20 +53,17 @@ export function cappable(material) {
 
 /**
  * Gives `material` its cap. Its back faces are drawn from now on (they are
- * what the cap is painted on), so it becomes double-sided. `colour` (a THREE.Color) is the cut face's, or null for the
- * element's own, shaded.
+ * what the cap is painted on), so it becomes double-sided.
  */
-export function capMaterial(material, DoubleSide, colour = null) {
+export function capMaterial(material, DoubleSide) {
   if (!cappable(material) || material.userData.sectionCap) {
     return false;
   }
   material.side = DoubleSide;
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = withCap(shader.fragmentShader, colour);
-  };
+  material.onBeforeCompile = onBeforeCompile;
   // One program for every capped material of the same kind, not one per
   // material; the chunk is the same for all.
-  material.customProgramCacheKey = () => (colour ? `section-cap ${capLight(colour)}` : "section-cap");
+  material.customProgramCacheKey = () => "section-cap";
   material.userData.sectionCap = true;
   material.needsUpdate = true;
   return true;
