@@ -38,7 +38,7 @@
 import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
 import { AXES, boxPlanes, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
-import { createBoxOutline, createGizmo } from "./gizmo.js";
+import { createBoxHandles, createBoxOutline, createGizmo } from "./gizmo.js";
 import { readSlices } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
@@ -660,6 +660,16 @@ export function createViewer(container, options = {}) {
     const accent = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
     const gizmo = createGizmo(engine.overlay, accent());
     const boxOutline = createBoxOutline(engine.overlay, accent());
+    const boxHandles = createBoxHandles(engine.overlay, accent());
+    const axisButtons = [...tool.querySelectorAll("button[data-box-axis]")];
+    /** The box as it is drawn and cut now. */
+    const boxExtent = new THREE.Box3();
+    /** The axis (0, 1, 2) whose sides have arrows, or null. */
+    let boxAxis = null;
+    /** While an arrow is being dragged: `{ side, y, from }`. */
+    let boxDrag = null;
+    /** A box is never thinner than this, in metres. */
+    const BOX_THINNEST = 0.1;
     const boxButton = $("section-box");
     const boxCut = Array.from({ length: 6 }, () => new THREE.Plane());
     /** The section box is on. */
@@ -813,12 +823,7 @@ export function createViewer(container, options = {}) {
       if (around.isEmpty()) {
         return false;
       }
-      const margin = options.boxMargin ?? 1;
-      const planes = boxPlanes({ min: around.min.toArray(), max: around.max.toArray() }, margin);
-      planes.forEach(({ normal, constant }, i) => {
-        boxCut[i].normal.set(...normal);
-        boxCut[i].constant = constant;
-      });
+      boxExtent.copy(around).expandByScalar(options.boxMargin ?? 1);
       if (!boxOn) {
         boxOn = true;
         arm(false);
@@ -826,14 +831,44 @@ export function createViewer(container, options = {}) {
         for (const plane of boxCut) {
           engine.setCut(plane, true);
         }
+        tool.classList.add("boxing");
         emit("section-box", { on: true });
       }
-      const grown = around.clone().expandByScalar(margin);
-      boxOutline.place(grown);
-      engine.frame(grown);
+      showExtent();
+      engine.frame(boxExtent);
       refreshBox();
-      engine.update();
       return true;
+    }
+
+    /** The cut, the outline and the arrows where `boxExtent` says. */
+    function showExtent() {
+      boxPlanes({ min: boxExtent.min.toArray(), max: boxExtent.max.toArray() }).forEach(({ normal, constant }, i) => {
+        boxCut[i].normal.set(...normal);
+        boxCut[i].constant = constant;
+      });
+      boxOutline.place(boxExtent);
+      boxHandles.place(boxExtent, boxAxis);
+      boxHandles.fitToView(engine.camera, engine.canvas.clientHeight);
+      engine.update();
+    }
+
+    /** The arrows on `axis`'s sides, or none. Pressing the one that is on takes them away. */
+    function chooseAxis(axis) {
+      boxAxis = axis === boxAxis ? null : axis;
+      for (const button of axisButtons) {
+        button.classList.toggle("on", Number(button.dataset.boxAxis) === boxAxis);
+      }
+      showExtent();
+    }
+
+    /** One side of the box to `at`, along the axis with arrows, never past the other side. */
+    function moveSide(side, at) {
+      if (side === 0) {
+        boxExtent.min.setComponent(boxAxis, Math.min(at, boxExtent.max.getComponent(boxAxis) - BOX_THINNEST));
+      } else {
+        boxExtent.max.setComponent(boxAxis, Math.max(at, boxExtent.min.getComponent(boxAxis) + BOX_THINNEST));
+      }
+      showExtent();
     }
 
     function boxOff() {
@@ -845,6 +880,12 @@ export function createViewer(container, options = {}) {
         engine.setCut(plane, false);
       }
       boxOutline.hide();
+      boxAxis = null;
+      boxHandles.place(boxExtent, null);
+      for (const button of axisButtons) {
+        button.classList.remove("on");
+      }
+      tool.classList.remove("boxing");
       refreshBox();
       engine.update();
       emit("section-box", { on: false });
@@ -857,6 +898,10 @@ export function createViewer(container, options = {}) {
         boxAround(target()).catch(report);
       }
     });
+    for (const button of axisButtons) {
+      button.title = t("Pilar på boxens sidor: dra för att ändra dess storlek", "Arrows on the box's sides: drag to resize it");
+      button.addEventListener("click", () => chooseAxis(Number(button.dataset.boxAxis)));
+    }
 
     function off() {
       mode = null;
@@ -885,7 +930,10 @@ export function createViewer(container, options = {}) {
     // camera-controls never starts an orbit and no click selects anything.
     const { canvas } = engine;
     // The arrow keeps its size on screen as the camera moves (gizmo.fitToView).
-    engine.onCameraMove(() => gizmo.fitToView(engine.camera, canvas.clientHeight));
+    engine.onCameraMove(() => {
+      gizmo.fitToView(engine.camera, canvas.clientHeight);
+      boxHandles.fitToView(engine.camera, canvas.clientHeight);
+    });
     const ndcOf = (event) => {
       const box = canvas.getBoundingClientRect();
       return new THREE.Vector2(
@@ -900,6 +948,17 @@ export function createViewer(container, options = {}) {
     };
 
     window.addEventListener("pointerdown", (event) => {
+      const side = event.button === 0 && stage.contains(event.target) ? boxHandles.hit(ndcOf(event), engine.camera) : null;
+      if (side !== null) {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        boxDrag = { side, y: event.clientY, from: (side === 0 ? boxExtent.min : boxExtent.max).getComponent(boxAxis) };
+        engine.setCameraEnabled(false);
+        boxHandles.hot(true);
+        engine.requestRender();
+        stage.classList.add("dragging-cut");
+        return;
+      }
       if (event.button !== 0 || !direction || !stage.contains(event.target)
           || !gizmo.onArrow(ndcOf(event), engine.camera)) {
         return;
@@ -913,6 +972,22 @@ export function createViewer(container, options = {}) {
     }, { capture: true, signal });
 
     window.addEventListener("pointermove", (event) => {
+      if (boxDrag) {
+        event.stopImmediatePropagation();
+        const ray = rayOf(event);
+        const along = offsetAlongAxis(boxHandles.centre(boxDrag.side).toArray(),
+          new THREE.Vector3().setComponent(boxAxis, 1).toArray(), ray.origin.toArray(), ray.direction.toArray());
+        // Looking straight along the axis there is no closest point: up and down the screen moves the side.
+        moveSide(boxDrag.side, along ?? boxDrag.from
+          + ((boxDrag.y - event.clientY) / canvas.clientHeight) * boxExtent.getSize(new THREE.Vector3()).length());
+        return;
+      }
+      if (boxAxis !== null && stage.contains(event.target) && event.buttons === 0) {
+        const over = boxHandles.hit(ndcOf(event), engine.camera) !== null;
+        boxHandles.hot(over);
+        stage.classList.toggle("over-cut", over);
+        engine.requestRender();
+      }
       if (dragging) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
@@ -933,6 +1008,15 @@ export function createViewer(container, options = {}) {
     }, { capture: true, signal });
 
     const endDrag = (event) => {
+      if (boxDrag) {
+        event.stopImmediatePropagation();
+        boxDrag = null;
+        engine.setCameraEnabled(true);
+        boxHandles.hot(false);
+        engine.requestRender();
+        stage.classList.remove("dragging-cut");
+        return;
+      }
       if (!dragging) {
         return;
       }
@@ -953,6 +1037,8 @@ export function createViewer(container, options = {}) {
       get offset() { return offset; },
       get dragging() { return dragging !== null; },
       gizmo,
+      boxHandles,
+      boxExtent,
       plane: cut,
       slider,
     };
@@ -979,6 +1065,7 @@ export function createViewer(container, options = {}) {
       retint() {
         gizmo.setAccent(accent());
         boxOutline.setAccent(accent());
+        boxHandles.setAccent(accent());
         engine.requestRender();
       },
       reset() {

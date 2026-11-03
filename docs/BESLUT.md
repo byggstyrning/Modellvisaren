@@ -346,6 +346,9 @@ and picking work as for one cut, and one of the tool's cuts: choosing another ta
 `setGuidColours` take `models`, a group takes `opacity` so the room itself can stay see-through among real walls, and an open
 takes `keepView` and `showSpaces: false`. It goes around the selection unless the host names something (`setBoxTarget`).
 
+X, Y and Z put arrows on two sides of the box to drag it (user, same day). They only move the planes: what is selected and what
+the host shows do not change. Y is scene Z and Z scene Y, so the names agree with the IFC, where Z is up.
+
 ## 22 · Only these elements, and these colours, by GlobalId
 
 **Added 2026-11-03: only what changes, and no frame half way.** Every selection in the portal rewrote every colour and all

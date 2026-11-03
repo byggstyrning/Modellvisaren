@@ -75,6 +75,10 @@
   left: 12px;
   bottom: 12px;
   display: flex;
+  /* In a narrow view the tool goes onto more rows rather than squeeze its buttons. */
+  flex-wrap: wrap;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
   align-items: center;
   gap: 4px;
   padding: 6px 8px;
@@ -97,6 +101,8 @@
   justify-content: center;
   gap: 6px;
   min-width: 32px;
+  flex: none;
+  white-space: nowrap;
   height: 30px;
   padding: 0 9px;
   border: 1px solid transparent;
@@ -183,6 +189,23 @@
   opacity: 0.45;
   cursor: default;
   background: none;
+}
+
+/* X, Y and Z: which of the box's sides have arrows. Only while a box is on. */
+.mv-tool-boxaxes {
+  display: none;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.mv-tool.boxing .mv-tool-boxaxes {
+  display: flex;
+}
+
+.mv-tool-boxaxes button {
+  border-color: var(--_mv-border);
+  min-width: 28px;
+  justify-content: center;
 }
 
 .mv-tool.armed button.mv-tool-face {

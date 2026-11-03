@@ -50,6 +50,100 @@ function flat(colour, opacity, { depthTest = true } = {}) {
   });
 }
 
+/** A double arrow along local +Z, with an invisible, wider volume to catch the mouse. */
+function buildArrow(material) {
+  const arrow = new THREE.Object3D();
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.4, 12), material);
+  shaft.rotation.x = Math.PI / 2;
+  const headUp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 20), material);
+  headUp.rotation.x = Math.PI / 2;
+  headUp.position.z = 0.85;
+  const headDown = headUp.clone();
+  headDown.rotation.x = -Math.PI / 2;
+  headDown.position.z = -0.85;
+  const grab = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.22, 2.1, 8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  grab.rotation.x = Math.PI / 2;
+  for (const part of [shaft, headUp, headDown]) {
+    part.renderOrder = 12;
+  }
+  arrow.add(shaft, headUp, headDown, grab);
+  return arrow;
+}
+
+/**
+ * The arrows that resize a section box: one on each of the two sides of an axis,
+ * drawn over the model, keeping their size on screen as the camera moves.
+ */
+export function createBoxHandles(scene, accent = "#e8735a") {
+  const handle = flat(accent, 1, { depthTest: false });
+  const arrows = [buildArrow(handle), buildArrow(handle)];
+  for (const arrow of arrows) {
+    arrow.visible = false;
+    scene.add(arrow);
+  }
+  const raycaster = new THREE.Raycaster();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  let hovered = false;
+  /** Arrows this long on screen, in CSS pixels. */
+  const SCREEN_PIXELS = 90;
+  return {
+    /** On the sides of `box` (THREE.Box3) along `axis` (0, 1, 2), or hidden when axis is null. */
+    place(box, axis) {
+      for (const [side, arrow] of arrows.entries()) {
+        arrow.visible = axis !== null;
+        if (axis === null) {
+          continue;
+        }
+        const along = new THREE.Vector3().setComponent(axis, 1);
+        arrow.quaternion.setFromUnitVectors(zAxis, along);
+        box.getCenter(arrow.position);
+        arrow.position.setComponent(axis, (side === 0 ? box.min : box.max).getComponent(axis));
+      }
+    },
+    fitToView(camera, viewportHeight) {
+      if (!arrows[0].visible || !camera.isPerspectiveCamera || viewportHeight <= 0) {
+        return;
+      }
+      for (const arrow of arrows) {
+        const distance = camera.position.distanceTo(arrow.position);
+        const metresPerPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportHeight;
+        arrow.scale.setScalar((SCREEN_PIXELS / 2) * metresPerPixel);
+      }
+    },
+    /** Which arrow (0 the low side, 1 the high side) the pointer is on, or null. */
+    hit(ndc, camera) {
+      if (!arrows[0].visible) {
+        return null;
+      }
+      raycaster.setFromCamera(ndc, camera);
+      for (const [side, arrow] of arrows.entries()) {
+        if (raycaster.intersectObject(arrow, true).length > 0) {
+          return side;
+        }
+      }
+      return null;
+    },
+    centre: (side) => arrows[side].position,
+    get visible() {
+      return arrows[0].visible;
+    },
+    hot(on) {
+      hovered = on;
+      handle.uniforms.colour.value.set(accent);
+      if (on) {
+        handle.uniforms.colour.value.lerp(new THREE.Color("#ffffff"), 0.45);
+      }
+    },
+    setAccent(colour) {
+      accent = colour;
+      this.hot(hovered);
+    },
+  };
+}
+
 /** A section box's outline, in `scene` (the engine's overlay), hidden until placed. */
 export function createBoxOutline(scene, accent = "#e8735a") {
   const rim = flat(accent, 0.9, { depthTest: false });
@@ -96,25 +190,8 @@ export function createGizmo(scene, accent = "#e8735a") {
   // The arrow: a shaft and a head at each end along local +Z, drawn over the
   // model (no depth test) so it can always be found and grabbed. A wider,
   // invisible hit volume makes it easy to catch with the mouse.
-  const arrow = new THREE.Object3D();
   const handle = flat(accent, 1, { depthTest: false });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.4, 12), handle);
-  shaft.rotation.x = Math.PI / 2;
-  const headUp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 20), handle);
-  headUp.rotation.x = Math.PI / 2;
-  headUp.position.z = 0.85;
-  const headDown = headUp.clone();
-  headDown.rotation.x = -Math.PI / 2;
-  headDown.position.z = -0.85;
-  const grab = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.22, 2.1, 8),
-    new THREE.MeshBasicMaterial({ visible: false }),
-  );
-  grab.rotation.x = Math.PI / 2;
-  for (const part of [shaft, headUp, headDown]) {
-    part.renderOrder = 12;
-  }
-  arrow.add(shaft, headUp, headDown, grab);
+  const arrow = buildArrow(handle);
   root.add(arrow);
 
   const raycaster = new THREE.Raycaster();

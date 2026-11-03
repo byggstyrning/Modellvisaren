@@ -27,6 +27,11 @@ export const MARKUP = `
   <button type="button" data-axis="plan">${PLAN}<span></span></button>
   <button type="button" data-axis="face" class="mv-tool-face">${PICK}<span></span></button>
   <button type="button" data-mv="section-box" class="mv-tool-box">${BOX}<span></span></button>
+  <div class="mv-tool-boxaxes">
+    <button type="button" data-box-axis="0">X</button>
+    <button type="button" data-box-axis="2">Y</button>
+    <button type="button" data-box-axis="1">Z</button>
+  </div>
   <div class="mv-tool-sweep">
     <input data-mv="section-slider" type="range" min="0" max="1000" value="500" />
     <button type="button" data-mv="section-flip" class="mv-tool-icon">${FLIP}</button>

@@ -706,6 +706,53 @@ try {
     return "on, kept through a context model, taken away by Plan, cleared";
   });
 
+  await check("lib-section-box-arrows", "X Y Z put arrows on the box's sides; dragging one moves that side and nothing else, and selects nothing", async () => {
+    const before = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      window.boxEvents = [];
+      window.stopBoxEvents = b.on("select", ({ item }) => window.boxEvents.push(item?.name ?? null));
+      await b.sectionBox(["1Canary0000000000000WA"]);
+      await new Promise((done) => setTimeout(done, 1500));
+      const root = document.querySelector("#b .mv-section");
+      const shown = getComputedStyle(root.querySelector(".mv-tool-boxaxes")).display !== "none";
+      root.querySelector("[data-box-axis='0']").click();
+      await new Promise((done) => setTimeout(done, 300));
+      const s = b.debug.section;
+      const canvas = b.canvas.getBoundingClientRect();
+      const to = (p) => {
+        const [x, y] = b.debug.onScreen(p.toArray());
+        return [canvas.left + ((x + 1) / 2) * canvas.width, canvas.top + ((1 - y) / 2) * canvas.height];
+      };
+      return {
+        shown,
+        arrows: s.boxHandles.visible,
+        from: to(s.boxHandles.centre(1)),
+        far: to(s.boxHandles.centre(1).clone().setX(s.boxHandles.centre(1).x + 0.5)),
+        extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()],
+      };
+    });
+    expect(before.shown && before.arrows, `axis buttons shown ${before.shown}, arrows ${before.arrows}`);
+    await libPage.mouse.move(...before.from);
+    await libPage.mouse.down();
+    await libPage.mouse.move(...before.far, { steps: 5 });
+    await libPage.mouse.up();
+    const after = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const s = b.debug.section;
+      const out = { extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()], events: window.boxEvents, planes: b.debug.engine.clippingPlanes().length };
+      window.stopBoxEvents();
+      b.clearSectionBox();
+      out.arrows = s.boxHandles.visible;
+      return out;
+    });
+    expect(after.extent[1][0] !== before.extent[1][0], `the high side stayed at ${after.extent[1][0]}`);
+    expect(after.extent[0].join() === before.extent[0].join(), `the low side moved: ${after.extent[0]}`);
+    expect(after.extent[1][1] === before.extent[1][1] && after.extent[1][2] === before.extent[1][2], "another axis moved");
+    expect(after.events.length === 0, `the drag selected: ${JSON.stringify(after.events)}`);
+    expect(after.planes === 6 && after.arrows === false, `planes ${after.planes}, arrows left ${after.arrows}`);
+    return `the high side from ${before.extent[1][0].toFixed(2)} to ${after.extent[1][0].toFixed(2)}, nothing selected`;
+  });
+
   await check("lib-draw-selection-off", "drawSelection: false: a selection gives its event and leaves the host's colour on the element", async () => {
     const result = await libPage.evaluate(async () => {
       const host = document.createElement("div");
