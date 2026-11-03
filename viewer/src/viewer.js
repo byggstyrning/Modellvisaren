@@ -571,11 +571,11 @@ export function createViewer(container, options = {}) {
         groups.push({ ids, colour });
       }
     }
-    await model.paint(groups);
-    if (drawSelection && picked?.model === model && !picked.annotation) {
+    const changed = await model.paint(groups);
+    if (drawSelection && picked?.model === model && !picked.annotation && changed.has(picked.localId)) {
       await model.select(picked.localId, selectionColour());
+      await engine.update();
     }
-    await engine.update();
   }
 
   /**
@@ -593,8 +593,10 @@ export function createViewer(container, options = {}) {
       const { model } = entry;
       try {
         debug.spaces = entry.classes?.get(SPACES)?.ids.length ?? 0;
-        if (entry.annotations) {
-          entry.annotations.group.visible = filter.shows(ANNOTATIONS) && entry.model.shown;
+        const annotationsOn = filter.shows(ANNOTATIONS) && entry.model.shown;
+        if (entry.annotations && entry.annotations.group.visible !== annotationsOn) {
+          entry.annotations.group.visible = annotationsOn;
+          engine.requestRender();
         }
         const hidden = filter.hiddenIn(entry, (k) => k === SPACES && !showSpaces);
         if (onlyGuids) {
@@ -609,7 +611,6 @@ export function createViewer(container, options = {}) {
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
         }
-        await engine.update();
       } catch (error) {
         console.warn("visibility", error);
       }

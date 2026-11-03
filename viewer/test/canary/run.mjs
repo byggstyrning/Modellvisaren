@@ -624,6 +624,35 @@ try {
     return "each new colour on a mesh";
   });
 
+  await check("lib-repaint-only-what-changes", "the same colours or the same list again draw no frame (fragments' resetVisible and resetHighlight would show their steps: a room blinked on every selection)", async () => {
+    const frames = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      const WB = "1Canary0000000000000WB";
+      const idle = () => new Promise((done) => setTimeout(done, 1500));
+      const drawn = () => b.debug.engine.renderStats().frames;
+      const count = async (work) => {
+        await idle();
+        const before = drawn();
+        await work();
+        await idle();
+        return drawn() - before;
+      };
+      await b.showOnlyGuids([WA, WB]);
+      await b.setGuidColours([{ guids: [WA], colour: "#00ff00" }, { guids: [WB], colour: "#0000ff" }]);
+      const out = {
+        sameColours: await count(() => b.setGuidColours([{ guids: [WB], colour: "#0000ff" }, { guids: [WA], colour: "#00ff00" }])),
+        sameList: await count(() => b.showOnlyGuids([WB, WA])),
+      };
+      await b.showOnlyGuids(null);
+      await b.setGuidColours(null);
+      return out;
+    });
+    expect(frames.sameColours === 0, `the same colours drew ${frames.sameColours} frames`);
+    expect(frames.sameList === 0, `the same list drew ${frames.sameList} frames`);
+    return "no frame drawn for what did not change";
+  });
+
   await check("lib-draw-selection-off", "drawSelection: false: a selection gives its event and leaves the host's colour on the element", async () => {
     const result = await libPage.evaluate(async () => {
       const host = document.createElement("div");

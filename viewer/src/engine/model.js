@@ -60,6 +60,8 @@ export function wrapModel(model, engine) {
     }
   }
 
+  /** What setHidden has hidden, as local ids. */
+  let hiddenNow = new Set();
   /** The host's colours (viewer.setGuidColours): localId -> THREE.Color. */
   let painted = new Map();
   /** A solid colour over an item: a host's meaning, so its material's own transparency does not count. */
@@ -140,22 +142,32 @@ export function wrapModel(model, engine) {
     /**
      * The host's colours, replacing the last ones: `[{ ids, colour }]`, a colour
      * being any THREE.Color input. What they leave goes back to its own colour,
-     * or to the tint.
+     * or to the tint. Only what changes is touched, and no frame shows it half
+     * done: a room whose colour stays must not blink because another's changed.
+     * The items that changed, as a Set.
      */
     async paint(groups) {
-      const before = [...painted.keys()];
-      if (before.length > 0) {
-        await model.resetHighlight(before);
-        await applyTint(before);
-      }
-      painted = new Map();
+      const next = new Map();
       for (const { ids, colour } of groups) {
         const shared = cssColour(colour);
         for (const id of ids) {
-          painted.set(id, shared);
+          next.set(id, shared);
         }
       }
-      await applyPainted();
+      const left = [...painted.keys()].filter((id) => !next.has(id));
+      const changed = [...next.keys()].filter((id) => !painted.get(id)?.equals(next.get(id)));
+      painted = next;
+      if (left.length > 0 || changed.length > 0) {
+        await engine.whole(async () => {
+          if (left.length > 0) {
+            await clearHighlight(left);
+            await applyTint(left);
+          }
+          await applyPainted(changed);
+          await engine.update();
+        });
+      }
+      return new Set([...left, ...changed]);
     },
 
     /** Shows the whole model, or hides it (and it is not picked while hidden). */
@@ -214,9 +226,20 @@ export function wrapModel(model, engine) {
 
     /** Shows everything except `hidden` (a Set of local ids). Hidden items are not picked either. */
     async setHidden(hidden) {
-      await model.resetVisible();
-      if (hidden.size > 0) {
-        await model.setVisible([...hidden], false);
+      // Only what changes: showing everything first would show it, between the two calls.
+      const show = [...hiddenNow].filter((id) => !hidden.has(id));
+      const hide = [...hidden].filter((id) => !hiddenNow.has(id));
+      hiddenNow = new Set(hidden);
+      if (show.length > 0 || hide.length > 0) {
+        await engine.whole(async () => {
+          if (show.length > 0) {
+            await model.setVisible(show, true);
+          }
+          if (hide.length > 0) {
+            await model.setVisible(hide, false);
+          }
+          await engine.update();
+        });
       }
     },
 

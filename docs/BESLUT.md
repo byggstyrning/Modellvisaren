@@ -340,6 +340,10 @@ the X and Y cuts. This takes back the edges part of 19; its light, the missing g
 
 ## 22 · Only these elements, and these colours, by GlobalId
 
+**Added 2026-11-03: only what changes, and no frame half way.** Every selection in the portal rewrote every colour and all
+visibility, and a selected room went orange, grey, orange. `paint` and `setHidden` now touch only the items that change,
+and `engine.whole` draws no frame until a change is done (`lib-repaint-only-what-changes`).
+
 **Added 2026-11-03: after a reset, fragments updates before the next highlight** (`clearHighlight`, `engine/model.js`).
 On the Operan rooms model, room 13970 stayed grey on its mesh while `getHighlight` already answered amber: the worker
 said the new colour, the meshes never got it. It came back on every run on the real page and went only with the

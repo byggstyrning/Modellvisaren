@@ -55,8 +55,28 @@ export function createEngine(container, { assets }) {
    */
   const renderer = world.renderer;
   renderer.mode = OBC.RendererMode.MANUAL;
+  /** While above 0 no frame is asked for: a change in several steps must not show its steps. */
+  let holding = 0;
+  let wanted = false;
   const requestRender = () => {
+    if (holding > 0) {
+      wanted = true;
+      return;
+    }
     renderer.needsUpdate = true;
+  };
+  /** Runs `work` with no frame drawn until it is done, then one if anything asked for it. */
+  const whole = async (work) => {
+    holding++;
+    try {
+      return await work();
+    } finally {
+      holding--;
+      if (holding === 0 && wanted) {
+        wanted = false;
+        requestRender();
+      }
+    }
   };
   controls.addEventListener("update", requestRender);
   renderer.onResize.add(requestRender);
@@ -268,6 +288,7 @@ export function createEngine(container, { assets }) {
 
     /** Redraws what fragments shows: after a highlight, a visibility change, a cut. */
     update,
+    whole,
     /**
      * Brings `box` into view (a few elements, say), from where the camera
      * looks now. Unlike fit, it leaves the zoom limits and the orbit fence
