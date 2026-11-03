@@ -351,7 +351,7 @@ shaders that have no clipping chunks, from fragments' own geometry (`src/uncut.j
 Both its fill and its edges are in the model's scene, tested against the model's depth: in the overlay the fill tinted every wall in front of the room and the
 edges showed through them, and the walls are to look as in the IFC (user, same day).
 
-X, Y and Z put arrows on two sides of the box to drag it (user, same day). They only move the planes: what is selected and what
+X, Y and Z each put arrows on two sides of the box to drag it, any of them at once (user, same day). They only move the planes: what is selected and what
 the host shows do not change. Y is scene Z and Z scene Y, so the names agree with the IFC, where Z is up.
 
 ## 22 · Only these elements, and these colours, by GlobalId

@@ -671,8 +671,8 @@ export function createViewer(container, options = {}) {
     const axisButtons = [...tool.querySelectorAll("button[data-box-axis]")];
     /** The box as it is drawn and cut now. */
     const boxExtent = new THREE.Box3();
-    /** The axis (0, 1, 2) whose sides have arrows, or null. */
-    let boxAxis = null;
+    /** The axes with arrows on their sides. */
+    const boxAxes = new Set();
     /** While an arrow is being dragged: `{ side, y, from }`. */
     let boxDrag = null;
     /** A box is never thinner than this, in metres. */
@@ -855,27 +855,29 @@ export function createViewer(container, options = {}) {
         boxCut[i].constant = constant;
       });
       boxOutline.place(boxExtent);
-      boxHandles.place(boxExtent, boxAxis);
+      boxHandles.place(boxExtent, boxAxes);
       boxHandles.fitToView(engine.camera, engine.canvas.clientHeight);
       engine.update();
       emit("section-box", { on: true, box: { min: boxExtent.min.toArray(), max: boxExtent.max.toArray() } });
     }
 
-    /** The arrows on `axis`'s sides, or none. Pressing the one that is on takes them away. */
-    function chooseAxis(axis) {
-      boxAxis = axis === boxAxis ? null : axis;
+    /** Arrows on `axis`'s sides, or, if it has them, none. The other axes keep theirs. */
+    function toggleAxis(axis) {
+      if (!boxAxes.delete(axis)) {
+        boxAxes.add(axis);
+      }
       for (const button of axisButtons) {
-        button.classList.toggle("on", Number(button.dataset.boxAxis) === boxAxis);
+        button.classList.toggle("on", boxAxes.has(Number(button.dataset.boxAxis)));
       }
       showExtent();
     }
 
-    /** One side of the box to `at`, along the axis with arrows, never past the other side. */
-    function moveSide(side, at) {
+    /** One side of the box to `at`, along `axis`, never past the other side. */
+    function moveSide(axis, side, at) {
       if (side === 0) {
-        boxExtent.min.setComponent(boxAxis, Math.min(at, boxExtent.max.getComponent(boxAxis) - BOX_THINNEST));
+        boxExtent.min.setComponent(axis, Math.min(at, boxExtent.max.getComponent(axis) - BOX_THINNEST));
       } else {
-        boxExtent.max.setComponent(boxAxis, Math.max(at, boxExtent.min.getComponent(boxAxis) + BOX_THINNEST));
+        boxExtent.max.setComponent(axis, Math.max(at, boxExtent.min.getComponent(axis) + BOX_THINNEST));
       }
       showExtent();
     }
@@ -889,8 +891,8 @@ export function createViewer(container, options = {}) {
         engine.setCut(plane, false);
       }
       boxOutline.hide();
-      boxAxis = null;
-      boxHandles.place(boxExtent, null);
+      boxAxes.clear();
+      boxHandles.place(boxExtent, boxAxes);
       for (const button of axisButtons) {
         button.classList.remove("on");
       }
@@ -909,7 +911,7 @@ export function createViewer(container, options = {}) {
     });
     for (const button of axisButtons) {
       button.title = t("Pilar på boxens sidor: dra för att ändra dess storlek", "Arrows on the box's sides: drag to resize it");
-      button.addEventListener("click", () => chooseAxis(Number(button.dataset.boxAxis)));
+      button.addEventListener("click", () => toggleAxis(Number(button.dataset.boxAxis)));
     }
 
     function off() {
@@ -957,13 +959,13 @@ export function createViewer(container, options = {}) {
     };
 
     window.addEventListener("pointerdown", (event) => {
-      const side = event.button === 0 && stage.contains(event.target) ? boxHandles.hit(ndcOf(event), engine.camera) : null;
-      if (side !== null) {
+      const arrow = event.button === 0 && stage.contains(event.target) ? boxHandles.hit(ndcOf(event), engine.camera) : null;
+      if (arrow) {
         event.stopImmediatePropagation();
         event.preventDefault();
-        boxDrag = { side, y: event.clientY, from: (side === 0 ? boxExtent.min : boxExtent.max).getComponent(boxAxis) };
+        boxDrag = { ...arrow, y: event.clientY, from: (arrow.side === 0 ? boxExtent.min : boxExtent.max).getComponent(arrow.axis) };
         engine.setCameraEnabled(false);
-        boxHandles.hot(true);
+        boxHandles.hot(arrow.axis);
         engine.requestRender();
         stage.classList.add("dragging-cut");
         return;
@@ -984,17 +986,17 @@ export function createViewer(container, options = {}) {
       if (boxDrag) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
-        const along = offsetAlongAxis(boxHandles.centre(boxDrag.side).toArray(),
-          new THREE.Vector3().setComponent(boxAxis, 1).toArray(), ray.origin.toArray(), ray.direction.toArray());
+        const along = offsetAlongAxis(boxHandles.centre(boxDrag.axis, boxDrag.side).toArray(),
+          new THREE.Vector3().setComponent(boxDrag.axis, 1).toArray(), ray.origin.toArray(), ray.direction.toArray());
         // Looking straight along the axis there is no closest point: up and down the screen moves the side.
-        moveSide(boxDrag.side, along ?? boxDrag.from
+        moveSide(boxDrag.axis, boxDrag.side, along ?? boxDrag.from
           + ((boxDrag.y - event.clientY) / canvas.clientHeight) * boxExtent.getSize(new THREE.Vector3()).length());
         return;
       }
-      if (boxAxis !== null && stage.contains(event.target) && event.buttons === 0) {
-        const over = boxHandles.hit(ndcOf(event), engine.camera) !== null;
-        boxHandles.hot(over);
-        stage.classList.toggle("over-cut", over);
+      if (boxAxes.size > 0 && stage.contains(event.target) && event.buttons === 0) {
+        const over = boxHandles.hit(ndcOf(event), engine.camera);
+        boxHandles.hot(over?.axis ?? null);
+        stage.classList.toggle("over-cut", over !== null);
         engine.requestRender();
       }
       if (dragging) {
@@ -1021,7 +1023,7 @@ export function createViewer(container, options = {}) {
         event.stopImmediatePropagation();
         boxDrag = null;
         engine.setCameraEnabled(true);
-        boxHandles.hot(false);
+        boxHandles.hot(null);
         engine.requestRender();
         stage.classList.remove("dragging-cut");
         return;

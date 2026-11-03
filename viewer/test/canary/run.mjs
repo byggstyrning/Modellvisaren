@@ -734,6 +734,7 @@ try {
       const root = document.querySelector("#b .mv-section");
       const shown = getComputedStyle(root.querySelector(".mv-tool-boxaxes")).display !== "none";
       root.querySelector("[data-box-axis='0']").click();
+      root.querySelector("[data-box-axis='2']").click();
       await new Promise((done) => setTimeout(done, 300));
       const s = b.debug.section;
       const canvas = b.canvas.getBoundingClientRect();
@@ -743,13 +744,13 @@ try {
       };
       return {
         shown,
-        arrows: s.boxHandles.visible,
-        from: to(s.boxHandles.centre(1)),
-        far: to(s.boxHandles.centre(1).clone().setX(s.boxHandles.centre(1).x + 0.5)),
+        arrows: s.boxHandles.axes.join(),
+        from: to(s.boxHandles.centre(0, 1)),
+        far: to(s.boxHandles.centre(0, 1).clone().setX(s.boxHandles.centre(0, 1).x + 0.5)),
         extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()],
       };
     });
-    expect(before.shown && before.arrows, `axis buttons shown ${before.shown}, arrows ${before.arrows}`);
+    expect(before.shown && before.arrows === "0,2", `axis buttons shown ${before.shown}, arrows on axes ${before.arrows}`);
     await libPage.mouse.move(...before.from);
     await libPage.mouse.down();
     await libPage.mouse.move(...before.far, { steps: 5 });
@@ -758,6 +759,11 @@ try {
       const b = window.lib.viewers.b;
       const s = b.debug.section;
       const out = { extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()], events: window.boxEvents, planes: b.debug.engine.clippingPlanes().length };
+      const root = document.querySelector("#b .mv-section");
+      root.querySelector("[data-box-axis='0']").click();
+      out.oneOff = s.boxHandles.axes.join();
+      root.querySelector("[data-box-axis='2']").click();
+      out.allOff = s.boxHandles.visible;
       window.stopBoxEvents();
       b.clearSectionBox();
       out.arrows = s.boxHandles.visible;
@@ -768,6 +774,7 @@ try {
     expect(after.extent[1][1] === before.extent[1][1] && after.extent[1][2] === before.extent[1][2], "another axis moved");
     expect(after.events.length === 0, `the drag selected: ${JSON.stringify(after.events)}`);
     expect(after.planes === 6 && after.arrows === false, `planes ${after.planes}, arrows left ${after.arrows}`);
+    expect(after.oneOff === "2" && after.allOff === false, `one axis off left ${after.oneOff}, all off left arrows ${after.allOff}`);
     return `the high side from ${before.extent[1][0].toFixed(2)} to ${after.extent[1][0].toFixed(2)}, nothing selected`;
   });
 

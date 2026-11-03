@@ -123,7 +123,7 @@ The section tool has a *Box* beside *Plan* and *Klicka yta*: only what is inside
 a metre (`boxMargin`; `boxTop` sets the top on its own, below the element's top if negative), is drawn or picked. `viewer.setBoxTarget(guids)` names what it goes around instead of the selection,
 and moves a box that is on; `viewer.sectionBox(guids)` and `viewer.clearSectionBox()` do it from the host, and
 `section-box` says `{ on, box }` when it is turned on, moved, resized or turned off, with `box` where it is in the
-scene. `viewer.boxesOfGuids(guids)` gives elements' boxes in the same frame. While a box is on, *X*, *Y* and *Z* put arrows on two of its sides, to drag
+scene. `viewer.boxesOfGuids(guids)` gives elements' boxes in the same frame. While a box is on, *X*, *Y* and *Z* each put arrows on two of its sides, any of them at once, to drag
 it larger or smaller; that moves the cut and nothing else. It is one cut among the tool's: choosing another takes it away. `viewer.setUncutGuids([{ guids, colour, edge }])`
 draws elements whole whatever is cut, see-through with dashed edges: the room a box goes around, with the walls cut around it. They lie behind what is in front of them, so the model keeps its look. `edge` defaults to `colour`. A model
 brought in only for context opens with `{ keepView: true, showSpaces: false }`.

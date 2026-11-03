@@ -74,75 +74,84 @@ function buildArrow(material) {
 }
 
 /**
- * The arrows that resize a section box: one on each of the two sides of an axis,
- * drawn over the model, keeping their size on screen as the camera moves.
+ * The arrows that resize a section box: on each axis one on each of its two sides,
+ * drawn over the model, keeping their size on screen as the camera moves. Any of the
+ * axes can have them at once.
  */
 export function createBoxHandles(scene) {
-  let accent = "#d9302c";
-  const handle = flat(accent, 1, { depthTest: false });
-  const arrows = [buildArrow(handle), buildArrow(handle)];
-  for (const arrow of arrows) {
-    arrow.visible = false;
-    scene.add(arrow);
-  }
-  const raycaster = new THREE.Raycaster();
-  const zAxis = new THREE.Vector3(0, 0, 1);
-  let hovered = false;
   /** The usual colours of the axes: IFC's X red, Y green, Z blue, and IFC's Y is the scene's Z (markup.js, viewer.css). */
   const AXIS_COLOURS = ["#d9302c", "#2f6fdb", "#2a9d4b"];
+  const axes = AXIS_COLOURS.map((colour) => {
+    const material = flat(colour, 1, { depthTest: false });
+    const arrows = [buildArrow(material), buildArrow(material)];
+    for (const arrow of arrows) {
+      arrow.visible = false;
+      scene.add(arrow);
+    }
+    return { colour, material, arrows };
+  });
+  const raycaster = new THREE.Raycaster();
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  /** The arrows on show, each with its axis and side (0 the low one, 1 the high one). */
+  const shown = () => axes.flatMap(({ arrows }, axis) => arrows.flatMap((arrow, side) => (arrow.visible ? [{ arrow, axis, side }] : [])));
   /** Arrows this long on screen, in CSS pixels. */
   const SCREEN_PIXELS = 90;
   return {
-    /** On the sides of `box` (THREE.Box3) along `axis` (0, 1, 2), or hidden when axis is null. */
-    place(box, axis) {
-      if (axis !== null) {
-        accent = AXIS_COLOURS[axis];
-        this.hot(hovered);
-      }
-      for (const [side, arrow] of arrows.entries()) {
-        arrow.visible = axis !== null;
-        if (axis === null) {
-          continue;
-        }
+    /** On the sides of `box` (THREE.Box3) along each axis (0, 1, 2) in `on` (a Set), hidden on the others. */
+    place(box, on) {
+      axes.forEach(({ arrows }, axis) => {
         const along = new THREE.Vector3().setComponent(axis, 1);
-        arrow.quaternion.setFromUnitVectors(zAxis, along);
-        box.getCenter(arrow.position);
-        arrow.position.setComponent(axis, (side === 0 ? box.min : box.max).getComponent(axis));
-      }
+        arrows.forEach((arrow, side) => {
+          arrow.visible = on.has(axis);
+          if (!arrow.visible) {
+            return;
+          }
+          arrow.quaternion.setFromUnitVectors(zAxis, along);
+          box.getCenter(arrow.position);
+          arrow.position.setComponent(axis, (side === 0 ? box.min : box.max).getComponent(axis));
+        });
+      });
     },
     fitToView(camera, viewportHeight) {
-      if (!arrows[0].visible || !camera.isPerspectiveCamera || viewportHeight <= 0) {
+      if (!camera.isPerspectiveCamera || viewportHeight <= 0) {
         return;
       }
-      for (const arrow of arrows) {
+      for (const { arrow } of shown()) {
         const distance = camera.position.distanceTo(arrow.position);
         const metresPerPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportHeight;
         arrow.scale.setScalar((SCREEN_PIXELS / 2) * metresPerPixel);
       }
     },
-    /** Which arrow (0 the low side, 1 the high side) the pointer is on, or null. */
+    /** The nearest arrow the pointer is on, as `{ axis, side }`, or null. */
     hit(ndc, camera) {
-      if (!arrows[0].visible) {
-        return null;
-      }
       raycaster.setFromCamera(ndc, camera);
-      for (const [side, arrow] of arrows.entries()) {
-        if (raycaster.intersectObject(arrow, true).length > 0) {
-          return side;
+      let nearest = null;
+      let distance = Infinity;
+      for (const { arrow, axis, side } of shown()) {
+        const [first] = raycaster.intersectObject(arrow, true);
+        if (first && first.distance < distance) {
+          distance = first.distance;
+          nearest = { axis, side };
         }
       }
-      return null;
+      return nearest;
     },
-    centre: (side) => arrows[side].position,
+    centre: (axis, side) => axes[axis].arrows[side].position,
     get visible() {
-      return arrows[0].visible;
+      return shown().length > 0;
     },
-    hot(on) {
-      hovered = on;
-      handle.uniforms.colour.value.set(accent);
-      if (on) {
-        handle.uniforms.colour.value.lerp(new THREE.Color("#ffffff"), 0.45);
-      }
+    /** The axes with arrows, for the bench. */
+    get axes() {
+      return [...new Set(shown().map(({ axis }) => axis))];
+    },
+    /** Lights `axis`'s arrows; null lights none. */
+    hot(axis) {
+      axes.forEach(({ colour, material }, index) => {
+        material.uniforms.colour.value.set(colour);
+        if (index === axis) {
+          material.uniforms.colour.value.lerp(new THREE.Color("#ffffff"), 0.45);
+        }
+      });
     },
   };
 }
