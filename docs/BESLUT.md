@@ -401,6 +401,10 @@ Decided 2026-11-10 (user): the portal's Rumsdata view (operan-pulse-portal, `src
 sheet, the model and a table) as a tab of this app, on local files, and with the IFC class chosen freely in
 place of the portal's five fixed layers (Rum, Golv, Vägg, Undertak, Areor).
 
+**The sheet is optional** (user, same day): with no sheet open the page is the model and the table, and the
+sheet's pane is not there. The table of a class is useful by itself, and not every model has its sheets as
+Revit PDFs.
+
 **No engine, still (decision 2).** The portal's page is fed by published runs of Taggverktyget's Python engine,
 and the Rumsdata app carries that engine: 203 MB unpacked, a 137 MB package, a second runtime and a PyInstaller
 step in the release. What the tab needs from a sheet is what each element draws on it, and pdf.js gives that in
@@ -439,6 +443,10 @@ plain JavaScript like the rest of the viewer:
 Both pages now start WebView2 with `--disable-accelerated-2d-canvas` (they share one browser process, so one
 set of options): on the GPU, pdf.js's render of a sheet froze the page in batches (claude-kit,
 `patterns/webview2-canvas-gpu-stalls.md`). The model is WebGL, which the flag does not touch.
+
+With nothing open the app's own "Inget öppet" stands over the page, and the app makes the view see-through
+(`Opacity`) rather than the page hiding itself: a page whose root started `visibility: hidden` stayed blank in
+the WebView2 after the class came off, though it drew in a browser (1.0.35's test build; not explained).
 
 The page's state (checkmarks, the class, each class's grouping and columns) is a file of the app's,
 `LocalState\state\sheet.json`, not the browser's storage: an update closes the app hard.

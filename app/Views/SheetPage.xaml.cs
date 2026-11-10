@@ -11,8 +11,9 @@ using Windows.Storage;
 namespace Modellvisaren.Views;
 
 /// <summary>
-/// The Ritning page: sheet PDFs exported from Revit beside the IFC of the same
-/// Revit file, and a table of the elements of one IFC class (docs/BESLUT.md 24).
+/// The Ritning page: the IFC model and a table of the elements of one IFC
+/// class, and beside them, when one is opened, a sheet PDF exported from the
+/// same Revit file (docs/BESLUT.md 24). The sheet is optional.
 /// The sheet, the model and the table are ONE web page
 /// (viewer/src/sheet/sheet-page.js) in a <see cref="ModelViewer"/>; this page
 /// opens the files and says what is open. It has its own viewer, apart from the
@@ -191,6 +192,13 @@ public sealed partial class SheetPage : Page
     {
         var any = _pdfs.Count > 0 || _ifcs.Count > 0;
         EmptyState.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        // With nothing open the page's own hints would show through under "Inget öppet".
+        // The VIEW is made see-through here, not the page hidden by its own CSS: a page
+        // that started with `visibility: hidden` on its root stayed blank in the WebView2
+        // after the class was taken off, though the model had opened (seen in 1.0.35's
+        // test build, 2026-11-10; the same page in a browser showed).
+        Viewer.Opacity = any ? 1 : 0;
+        Viewer.IsHitTestVisible = any;
         CloseButton.IsEnabled = any;
         OpenSheetText.Text = _pdfs.Count > 0 ? Lang.T("Lägg till ritning", "Add sheet") : Lang.T("Öppna ritning", "Open sheet");
         OpenModelText.Text = _ifcs.Count > 0 ? Lang.T("Lägg till IFC", "Add IFC") : Lang.T("Öppna IFC", "Open IFC");

@@ -36,6 +36,8 @@ const SETTLE_MS = 160;
 /** A press that moves less than this is a click, CSS px. */
 const CLICK_SLOP = 4;
 const MAX_ZOOM = 64;
+/** How much of the view what is framed may take, each way. */
+const FRAME_SHARE = 0.3;
 
 let workerSet = "";
 
@@ -135,9 +137,10 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
   }
 
   /**
-   * Brings the items `keys` this sheet draws into view together, with room
-   * around them, never closer than a few metres of drawing would be. False when
-   * the sheet draws none of them.
+   * Brings the items `keys` this sheet draws into view together, with the
+   * drawing around them: they take at most `FRAME_SHARE` of the view, so a
+   * door is seen in its wall and its room, not alone (in the app's first test
+   * build a framed door filled the pane). False when the sheet draws none.
    */
   function frame(keys) {
     const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -156,10 +159,9 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
       return false;
     }
     const { width, height } = screen();
-    const pad = 60;
-    const w = Math.max(box[2] - box[0], 120);
-    const h = Math.max(box[3] - box[1], 120);
-    const zoom = Math.min(MAX_ZOOM, Math.max(fitZoom(), Math.min((width - pad) / w, (height - pad) / h)));
+    const w = Math.max(box[2] - box[0], 40);
+    const h = Math.max(box[3] - box[1], 40);
+    const zoom = Math.min(MAX_ZOOM, Math.max(fitZoom(), Math.min((width * FRAME_SHARE) / w, (height * FRAME_SHARE) / h)));
     view = {
       zoom,
       tx: width / 2 - ((box[0] + box[2]) / 2) * zoom,

@@ -2,6 +2,9 @@
  * The app's Ritning page: a sheet PDF, the model in 3D and a table of the
  * elements of one IFC class, side by side and in step (BESLUT 24).
  *
+ * The sheet is optional. Without one the page is the model and the table, the
+ * sheet's pane gone; it comes when a sheet is opened.
+ *
  * The three are joined by the Revit ElementId. The sheet draws each element
  * inside a mark that names its id (sheet/pdf-elements.js); the model carries
  * the same id as the element's Tag (sheet/rows.js `elementIdOf`). So a row of
@@ -293,8 +296,8 @@ function applyStates() {
 }
 
 function describe() {
-  // In the app, a page with nothing open is covered by the app's own "nothing open": say nothing under it.
-  app.classList.toggle("sp-nothing", Boolean(webview) && sheets.length === 0 && viewer.getModels().length === 0 && opening === 0);
+  // No sheet: the model and the table have the page to themselves.
+  app.classList.toggle("sp-no-sheet", sheets.length === 0);
   const rows = listed();
   $(".sp-only-text").textContent = t(`Bara ${current.name || "element"} på ritningen`, `Only ${current.name || "elements"} on the sheet`);
   $(".sp-only-box").disabled = !sheetInfo;
@@ -339,6 +342,7 @@ async function showSheet(id) {
   const found = sheets.find((s) => s.id === id) ?? null;
   sheetId = found?.id ?? null;
   sheetInfo = null;
+  describe();
   $(".sp-sheet-hint").hidden = Boolean(found);
   $(".sp-fit").hidden = !found;
   $(".sp-sheet-info").textContent = "";

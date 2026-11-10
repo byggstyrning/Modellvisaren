@@ -131,8 +131,8 @@ public sealed partial class MainWindow : Window
             "Open an IFC model and click an element to see its properties."));
         SheetItem.Content = Lang.T("Ritning", "Sheet");
         ToolTipService.SetToolTip(SheetItem, Lang.T(
-            "Öppna en ritning (PDF från Revit) bredvid modellen och se elementen av en IFC-klass på ritningen, i modellen och i en tabell.",
-            "Open a sheet (PDF from Revit) beside the model and see the elements of an IFC class on the sheet, in the model and in a table."));
+            "Elementen av en IFC-klass i modellen och i en tabell, och på en ritning (PDF från Revit) om en öppnas.",
+            "The elements of an IFC class in the model and in a table, and on a sheet (PDF from Revit) when one is opened."));
         AboutItem.Content = Lang.T("Om", "About");
 
         // The gear is NavigationView's own item with the framework's

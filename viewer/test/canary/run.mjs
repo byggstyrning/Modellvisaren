@@ -23,6 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startBench } from "../../harness.mjs";
+import { asApp } from "./as-app.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, "..", "fixtures", "canary.ifc");
@@ -980,6 +981,64 @@ try {
     expect(grouped.checked === 1 && grouped.onSheet === 1, `checked ${grouped.checked}, green on the sheet ${grouped.onSheet}`);
     expect(grouped.kept.checked?.length === 1 && grouped.kept.class === "IFCWALL", `kept: ${JSON.stringify(grouped.kept)}`);
     return "2 groups, 1 check kept";
+  });
+
+  await check("sheet-optional", "without a sheet the page is the model and the table: the sheet's pane is gone, every element of the class is listed, and a row still lights the model", async () => {
+    const alone = await newPage({ url: `${origin}/sheet.html?model=/model/${NAME}` });
+    try {
+      await alone.page.waitForFunction(() => [...document.querySelector(".sp-class").options].some((o) => o.value === "IFCWALL"), null, { timeout: 60000 });
+      await alone.page.selectOption(".sp-class", "IFCWALL");
+      await alone.page.waitForFunction(() => window.bench.page().rows.length === 2, null, { timeout: 60000 });
+      await alone.page.locator(".tb-row[data-guid] .tb-cell").first().click({ modifiers: ["Alt"] });
+      await alone.page.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
+      const state = await alone.page.evaluate(() => ({
+        sheetPane: document.querySelector(".sp-sheet").getBoundingClientRect().width,
+        modelPane: document.querySelector(".sp-model").getBoundingClientRect().width,
+        listed: window.bench.page().listed.length,
+        box: document.querySelector(".sp-only-box").disabled,
+        lit: document.querySelectorAll(".tb-row.tb-lit").length,
+      }));
+      expect(state.sheetPane === 0 && state.modelPane > 200, `panes: sheet ${state.sheetPane}, model ${state.modelPane}`);
+      expect(state.listed === 2 && state.box && state.lit === 1, JSON.stringify(state));
+      expect(alone.record.errors.length === 0, alone.record.errors.slice(0, 3).join("; "));
+      return "model and table, 2 walls listed";
+    } finally {
+      await alone.page.close();
+    }
+  });
+
+  await check("sheet-as-the-app", "with chrome.webview there the page takes open, sheets and state from the host and posts ready, opened, sheet-opened and its state, as Views/ModelViewer.xaml.cs expects", async () => {
+    const hosted = await newPage({ url: `${origin}/sheet.html?lang=sv&theme=dark&spaces=0`, before: asApp });
+    try {
+      const said = (type) => hosted.page.waitForFunction((t) => window.host.posted.some((m) => m.type === t), type, { timeout: 60000 });
+      await said("ready");
+      await hosted.page.evaluate(async () => {
+        const { size } = await fetch("/model/canary.ifc?size").then((r) => r.json());
+        window.host.send({ type: "state", value: { class: "IFCWALL", checked: ["1Canary0000000000000WB"] } });
+        window.host.send({ type: "sheets", sheets: [{ id: "7", name: "canary-sheet.pdf", url: "/sheet/canary-sheet.pdf" }], current: "7" });
+        window.host.send({ type: "open", id: 1, url: "/model/canary.ifc", name: "canary.ifc", size, slice: 33554432, cacheKey: "as-the-app" });
+      });
+      await said("opened");
+      await said("sheet-opened");
+      // The class the state names is read by itself, and the kept checkmark is drawn.
+      await hosted.page.waitForFunction(() => window.bench.page().listed.length === 2 && document.querySelectorAll(".sv-item.sv-checked").length === 1, null, { timeout: 60000 });
+      await hosted.page.locator(".tb-row[data-guid] input[data-check]").first().click();
+      await said("state");
+      const told = await hosted.page.evaluate(() => ({
+        sheet: window.host.posted.find((m) => m.type === "sheet-opened"),
+        state: window.host.posted.filter((m) => m.type === "state").at(-1).value,
+        failed: window.host.posted.filter((m) => m.type === "failed" || m.type === "sheet-failed").map((m) => m.message),
+        visible: getComputedStyle(document.getElementById("app")).visibility,
+      }));
+      expect(told.sheet.id === "7" && told.sheet.elements === 2 && told.sheet.marked === 3, `sheet-opened: ${JSON.stringify(told.sheet)}`);
+      expect(told.state.class === "IFCWALL" && told.state.checked.length !== 1, `state: ${JSON.stringify(told.state)}`);
+      expect(told.failed.length === 0, told.failed.join("; "));
+      expect(told.visible === "visible", `the page's root is ${told.visible}`);
+      expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));
+      return `sheet 7 opened, state kept with ${told.state.checked.length} checks`;
+    } finally {
+      await hosted.page.close();
+    }
   });
 
   await check("sheet-offline-and-clean", "the Ritning page fetches nothing off its origin (pdf.js's worker, fonts and decoders are in the bundle) and logs no error", async () => {

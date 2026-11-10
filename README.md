@@ -116,9 +116,12 @@ be the viewer's own frame rather than the project's levels.
 
 ## The Ritning tab
 
-A sheet beside the model. Open a sheet PDF exported from Revit and the IFC exported from the same Revit file,
-choose an IFC class, and the elements of that class the sheet draws are outlined on the sheet, shown alone in
-the model and listed in a table, the three in step.
+A table beside the model, and a sheet beside both. Open an IFC and choose an IFC class: its elements are shown
+alone in the model and listed in a table. Open a sheet PDF exported from the same Revit file as well, and the
+elements the sheet draws are outlined on it, the three in step.
+
+**The sheet is optional.** Without one the tab is the model and the table, and the sheet's pane is gone; it
+comes when a sheet is opened.
 
 | To | Do |
 |---|---|
@@ -179,6 +182,13 @@ The app only runs packaged: the loose exe has no package identity. On a machine 
 ```powershell
 Add-AppxPackage -Register app\bin\x64\Debug\net8.0-windows10.0.26100.0\win-x64\AppxManifest.xml
 ```
+
+**On a machine that has a release installed** the Debug layout cannot be registered: Windows refuses a loose
+registration over a packaged install (`0x80073CFB`). Test there with a signed package of a higher version instead,
+which installs as an update and keeps the app's data: set `version.txt` above the installed version,
+`.\packaging\build_msix.ps1 -Sign`, `Add-AppxPackage -Path app\AppPackages\…\Modellvisaren_<v>.0_x64.msix`, and
+put `version.txt` back. Each further test build needs the next number, and the release that follows must be cut
+above the last one (`new_release.ps1 -Version x.y.z`).
 
 ### The bench
 

@@ -77,6 +77,8 @@ whose shape is not a public promise and changed between major versions (the path
 | `sheet-reads-element-marks` | `BMC /Element<id>` arrives as `beginMarkedContent` with `[{ name }]`, a BDC's tag as a string; a path is one `constructPath` `[paintOp, [Float32Array], minMax]` with draw codes 0-4; `endPath` is a clip; the CTM follows `save`, `restore`, `transform` and the forms | `sheet/pdf-elements.js` |
 | `sheet-joins-by-element-id` | fragments keeps `Tag` among an item's attributes, and `getClasses` / `readClass` list a class | `viewer.js`, `sheet/rows.js` (`elementIdOf`) |
 | `sheet-click-lights-all-three` | `page.render` takes a `canvas`, a `viewport` and a `transform`; the outlines sit on what was rendered | `sheet/sheet-view.js`, `sheet/sheet-page.js` |
+| `sheet-optional` | nothing of a dependency's: without a sheet the page is the model and the table | `sheet/sheet-page.js`, `sheet.css` (`sp-no-sheet`) |
+| `sheet-as-the-app` | nothing of a dependency's: the page's messages with the app, played by a stand-in `chrome.webview` (`test/canary/as-app.mjs`), which the bench's own way in does not exercise | `sheet/sheet-page.js`, `host.js`, `app/Views/ModelViewer.xaml.cs` |
 | `sheet-table-groups-and-checks` | nothing of a dependency's: the table and the kept state | `sheet/table.js` |
 | `sheet-offline-and-clean` | pdf.js fetches its worker, character maps, fonts and decoders from `pdfjs/` beside the page, and nothing else | `build.mjs` (`PDFJS_FILES`, `PDFJS_FOLDERS`), `sheet/sheet-view.js` (`pdfOptions`) |
 

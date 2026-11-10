@@ -66,10 +66,10 @@
                     <FontIcon Glyph="&#xE8A5;" FontSize="40"
                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                     <TextBlock HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}"
-                               Text="{loc:T Sv='Ingen ritning öppen', En='No sheet open'}" />
+                               Text="{loc:T Sv='Inget öppet', En='Nothing open'}" />
                     <TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="440" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="{loc:T Sv='Öppna en ritning (PDF exporterad från Revit) och IFC-modellen från samma Revit-fil, eller dra hit dem. Välj sedan en IFC-klass: det ritningen ritar av den visas på ritningen, i modellen och i en tabell.', En='Open a sheet (a PDF exported from Revit) and the IFC model from the same Revit file, or drag them here. Then choose an IFC class: what the sheet draws of it is shown on the sheet, in the model and in a table.'}" />
+                               Text="{loc:T Sv='Öppna en IFC-modell och välj en IFC-klass: dess element visas i modellen och i en tabell. Öppna också en ritning (PDF exporterad från Revit, ur samma Revit-fil) om du vill se dem på ritningen. Filerna kan dras hit.', En='Open an IFC model and choose an IFC class: its elements are shown in the model and in a table. Open a sheet too (a PDF exported from Revit, from the same Revit file) to see them on the sheet. The files can be dragged here.'}" />
                 </StackPanel>
             </Grid>
         </Border>
