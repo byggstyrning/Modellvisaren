@@ -102,7 +102,10 @@ function group(set, origin) {
 /**
  * The pane's content for one item:
  *   { localId, category, guid, name, type, attributes: [{name, value}],
+ *     typeAttributes: [{name, value}],
  *     groups: [{name, origin, properties: [{name, value}]}] }
+ * `typeAttributes` are the type object's own (its Tag is where a Revit IFC2x3
+ * export keeps a room's ElementId: the IfcSpace has none, its IfcSpaceType does).
  * `origin` is "instance" or "type": a type's sets hold for every occurrence of
  * it, and the pane says which is which.
  */
@@ -127,8 +130,16 @@ export function describe(item, localId) {
   }
   types.push(...(Array.isArray(item.IsTypedBy) ? item.IsTypedBy : []));
   let typeName = null;
+  const typeAttributes = [];
   for (const type of types) {
     typeName = isAttribute(type.Name) ? show(type.Name.value) : typeName;
+    if (typeAttributes.length === 0) {
+      for (const [key, attr] of Object.entries(type)) {
+        if (!key.startsWith("_") && isAttribute(attr)) {
+          typeAttributes.push({ name: key, value: show(attr.value) });
+        }
+      }
+    }
     for (const set of Array.isArray(type.HasPropertySets) ? type.HasPropertySets : []) {
       const found = group(set, "type");
       if (found) {
@@ -147,6 +158,7 @@ export function describe(item, localId) {
     name: isAttribute(item.Name) ? show(item.Name.value) : "",
     type: typeName,
     attributes,
+    typeAttributes,
     groups,
   };
 }

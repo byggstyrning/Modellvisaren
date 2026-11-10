@@ -34,7 +34,17 @@ const RUNTIME_FILES = [
   ["node_modules/@thatopen/fragments/dist/Worker/worker.min.mjs", "fragments-worker.mjs"],
 ];
 
-const STATIC_FILES = ["index.html", "viewer.css"];
+const STATIC_FILES = ["index.html", "viewer.css", "sheet.html", "sheet.css"];
+
+/**
+ * pdf.js's own files, for the Ritning page (src/sheet/sheet-view.js), under
+ * pdfjs/: its worker, and what it fetches while it draws a sheet (character
+ * maps, the standard fonts, the image decoders, colour profiles). pdf.js would
+ * otherwise have no worker at all, and fetch the rest from wherever its
+ * defaults point.
+ */
+const PDFJS_FILES = ["build/pdf.worker.min.mjs"];
+const PDFJS_FOLDERS = ["cmaps", "standard_fonts", "wasm", "iccs"];
 
 /**
  * What is in the bundle, and under what licence.
@@ -48,7 +58,7 @@ const STATIC_FILES = ["index.html", "viewer.css"];
  * error to stop the build over; it is a fact to record, so the notice says
  * which package the text is missing for and where to fetch it.
  */
-const BUNDLED = ["three", "camera-controls", "@thatopen/components", "@thatopen/fragments", "web-ifc"];
+const BUNDLED = ["three", "camera-controls", "@thatopen/components", "@thatopen/fragments", "web-ifc", "pdfjs-dist"];
 
 const LICENCE_NAMES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING"];
 
@@ -87,6 +97,28 @@ await build({
   legalComments: "none",
   outfile: join(out, "convert-worker.js"),
 });
+
+// The Ritning page (src/sheet/sheet-page.js): the viewer again, with the sheet
+// view and the table around it. A bundle of its own, so the model page does
+// not carry pdf.js.
+await build({
+  entryPoints: [join(here, "src", "sheet", "sheet-page.js")],
+  define: { __FRAGMENTS_FORMAT__: JSON.stringify(`fragments-${fragmentsVersion}`) },
+  bundle: true,
+  format: "iife",
+  target: "chrome110",
+  minify: true,
+  sourcemap: false,
+  legalComments: "none",
+  outfile: join(out, "sheet.js"),
+});
+await mkdir(join(out, "pdfjs"), { recursive: true });
+for (const file of PDFJS_FILES) {
+  await cp(join(here, "node_modules", "pdfjs-dist", file), join(out, "pdfjs", file.split("/").pop()));
+}
+for (const folder of PDFJS_FOLDERS) {
+  await cp(join(here, "node_modules", "pdfjs-dist", folder), join(out, "pdfjs", folder), { recursive: true });
+}
 
 for (const name of STATIC_FILES) {
   await cp(join(here, name), join(out, name));
@@ -138,13 +170,14 @@ await writeFile(
 // listed is documentation links in comments and error messages; the ones that
 // matter are the ones a code path would fetch.
 const bundle = (await readFile(join(out, "viewer.js"), "utf8"))
-  + (await readFile(join(out, "convert-worker.js"), "utf8"));
+  + (await readFile(join(out, "convert-worker.js"), "utf8"))
+  + (await readFile(join(out, "sheet.js"), "utf8"));
 const remote = [...new Set(
   [...bundle.matchAll(/https?:\/\/[^"'`\s)]+/g)].map((match) => match[0]),
 )].sort();
 await writeFile(
   join(out, "REMOTE-REFERENCES.txt"),
-  "Every http(s) address in viewer.js, listed by build.mjs.\n"
+  "Every http(s) address in viewer.js, convert-worker.js and sheet.js, listed by build.mjs.\n"
   + "None can be reached: the package asks for no internet capability.\n"
   + "A NEW line here means a dependency grew a network call — read it.\n\n"
   + `${remote.join("\n")}\n`,

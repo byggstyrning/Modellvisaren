@@ -97,6 +97,8 @@ export interface Item {
   /** The name of its type object, if it has one. */
   type: string | null;
   attributes: Property[];
+  /** The attributes of its type object (a Revit IFC2x3 room's ElementId is its IfcSpaceType's Tag). */
+  typeAttributes?: Property[];
   groups: PropertyGroup[];
   /** The `name` of the model it is from. */
   file: string;
@@ -131,6 +133,10 @@ export interface Viewer {
   setModelTint(id: string | number, colour: string | null, strength?: number): Promise<void>;
   /** Selects the element with this IFC GlobalId, as a click would. The item, or null when no shown model holds it. */
   selectGuid(guid: string): Promise<Item | null>;
+  /** The IFC classes with drawn elements, across the models or the opens `models` names, the largest first. `key` is upper case (IFCWALL), `name` as the schema writes it (IfcWall). */
+  getClasses(options?: { models?: readonly (string | number)[] }): { key: string; name: string; count: number }[];
+  /** Every drawn element of a class, read as a click reads one, 500 at a time; `model` is the id of the open it is from. */
+  readClass(key: string, options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<(Item & { model: string | number })[]>;
   /** Turns the camera onto these elements. False when no shown model holds any of them. */
   frameGuids(guids: string[]): Promise<boolean>;
   /**

@@ -21,7 +21,7 @@ import { MISSING, flatten, keeps, properties, values } from "./filter.js";
  * A class's name as the schema writes it (IfcWall), from fragments' upper-case
  * one (IFCWALL). web-ifc is in the bundle already, through components.
  */
-const SCHEMA_NAMES = new Map([IFC2X3, IFC4, IFC4X3].flatMap((schema) => Object.keys(schema ?? {}))
+export const SCHEMA_NAMES = new Map([IFC2X3, IFC4, IFC4X3].flatMap((schema) => Object.keys(schema ?? {}))
   .map((name) => [name.toUpperCase(), name]));
 
 /** Items per getItemsData call: big enough to be quick, small enough to show progress. */

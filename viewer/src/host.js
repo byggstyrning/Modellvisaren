@@ -1,0 +1,93 @@
+/**
+ * The page's line to the app, shared by the app's two pages (page.js, the
+ * model view; sheet/sheet-page.js, the sheet view).
+ *
+ * In the app the page runs in a WebView2 and messages are JSON strings over
+ * `chrome.webview`. Out of one (the bench, harness.mjs) they travel on the
+ * page itself: `window.viewer.receive(message)` in, a window "viewer"
+ * CustomEvent with the message in `detail` out, and every message sent is kept
+ * in `sent` for whoever drives the page.
+ */
+
+import { slicedUrl } from "./slices.js";
+
+export const webview = window.chrome?.webview ?? null;
+
+/** What the page has sent, when there is no app to send it to. */
+export const sent = [];
+
+export function post(message) {
+  if (webview) {
+    webview.postMessage(JSON.stringify(message));
+  } else {
+    sent.push(message);
+    console.log("viewer ->", message);
+    window.dispatchEvent(new CustomEvent("viewer", { detail: message }));
+  }
+}
+
+/** Calls `receive` with each of the app's messages; a message that fails is reported as `failed`. */
+export function listen(receive) {
+  if (!webview) {
+    return;
+  }
+  webview.addEventListener("message", (event) => {
+    try {
+      receive(typeof event.data === "string" ? JSON.parse(event.data) : event.data);
+    } catch (error) {
+      post({ type: "failed", message: String(error?.message ?? error) });
+    }
+  });
+}
+
+/** Script errors of the page, told to the app: an installed build has no DevTools. */
+export function reportErrors() {
+  window.addEventListener("error", (event) => post({ type: "failed", message: String(event.error?.message ?? event.message) }));
+  window.addEventListener("unhandledrejection", (event) => post({ type: "failed", message: String(event.reason?.message ?? event.reason) }));
+}
+
+/**
+ * The app's cache of converted models (Services/FragCache.cs). The app knows
+ * which conversions it holds: an `open` carries the cached one as `frag`, and
+ * `get` hands that over. A conversion is handed back to the app in slices
+ * POSTed to ./cache/{key}; one that will not load is reported (cache-bad) and
+ * the app deletes it. `offered` is what the opens said, by cache key.
+ */
+export function createAppCache() {
+  const offered = new Map();
+  const cache = {
+    async get(key) {
+      const frag = offered.get(key)?.frag;
+      return frag ? slicedUrl(frag.url, frag.size) : null;
+    },
+    async put(key, bytes) {
+      const slice = offered.get(key)?.slice ?? 32 * 1024 * 1024;
+      if (!bytes || bytes.byteLength === 0) {
+        throw new Error("nothing to cache: the converted model's bytes are empty");
+      }
+      for (let offset = 0; offset < bytes.byteLength; offset += slice) {
+        const part = bytes.subarray(offset, Math.min(offset + slice, bytes.byteLength));
+        const response = await fetch(`./cache/${encodeURIComponent(key)}?offset=${offset}&total=${bytes.byteLength}`, {
+          method: "POST",
+          body: part,
+        });
+        if (!response.ok) {
+          throw new Error(`${response.status} ${response.statusText}`);
+        }
+      }
+    },
+  };
+  return { offered, cache };
+}
+
+/** An app `open` message as the viewer's open source. */
+export function sourceOf(message, offered) {
+  offered.set(message.cacheKey, { frag: message.frag, slice: message.slice });
+  return {
+    id: message.id,
+    name: message.name,
+    cacheKey: message.cacheKey,
+    slice: message.slice,
+    ...slicedUrl(message.url, message.size),
+  };
+}

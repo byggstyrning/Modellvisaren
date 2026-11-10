@@ -44,7 +44,7 @@ import { readSlices } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
 import { cssColour } from "./engine/colour.js";
-import { createFilterPanel } from "./filter-panel.js";
+import { SCHEMA_NAMES, createFilterPanel } from "./filter-panel.js";
 import { packCache, unpackCache } from "./annotations.js";
 import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
@@ -1379,6 +1379,61 @@ export function createViewer(container, options = {}) {
         }
       }
       return null;
+    },
+
+    /**
+     * The IFC classes that have drawn elements, across the models (or the opens
+     * `models` names): `[{ key, name, count }]`, the largest first. `key` is the
+     * class in upper case (IFCWALL), `name` as the schema writes it (IfcWall).
+     */
+    getClasses({ models: scope } = {}) {
+      const found = new Map();
+      for (const entry of models.values()) {
+        if (scope && !scope.includes(entry.id)) {
+          continue;
+        }
+        for (const [key, { name, ids }] of entry.classes ?? []) {
+          if (ids.length === 0) {
+            continue;
+          }
+          const known = found.get(key) ?? { key, name: SCHEMA_NAMES.get(key) ?? name, count: 0 };
+          known.count += ids.length;
+          found.set(key, known);
+        }
+      }
+      return [...found.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    },
+
+    /**
+     * Every drawn element of the class `key` (as getClasses gives it), read as a
+     * click reads one: each an Item, with `model` the id of the open it is from.
+     * Read 500 at a time; `progress(done, total)` follows it. A close() while it
+     * reads ends it with what it has.
+     */
+    async readClass(key, { progress, models: scope } = {}) {
+      const wanted = classKey(key);
+      const work = [];
+      for (const entry of models.values()) {
+        const ids = (!scope || scope.includes(entry.id)) ? entry.classes?.get(wanted)?.ids ?? [] : [];
+        if (ids.length > 0) {
+          work.push({ entry, ids });
+        }
+      }
+      const total = work.reduce((sum, { ids }) => sum + ids.length, 0);
+      const out = [];
+      const mine = generation;
+      for (const { entry, ids } of work) {
+        for (let at = 0; at < ids.length; at += 500) {
+          if (mine !== generation) {
+            return out;
+          }
+          for (const item of await entry.model.items(ids.slice(at, at + 500))) {
+            out.push({ ...item, file: entry.name, model: entry.id });
+          }
+          progress?.(out.length, total);
+        }
+      }
+      return out;
     },
 
     /** Turns the camera onto the elements `guids`, wherever they are. False when no model shown holds any. */

@@ -1,0 +1,515 @@
+/**
+ * The element table: the rows of one IFC class, grouped, summed, sorted and
+ * searched (rows.js does the arithmetic), with an eye and a checkmark per row.
+ *
+ * Drawn by hand, like the filter panel, and only the rows in view: a class can
+ * hold tens of thousands of elements, and the table must not care. Every row
+ * is the same height, so which rows are in view is a division.
+ *
+ * The table owns how it is arranged (columns shown, grouping, sorting, search,
+ * which groups are open). The host owns what is lit, checked and hidden, and
+ * is told what the person does: `onPick`, `onCheck`, `onHide`, `onLayout`.
+ */
+
+import {
+  allGroupKeys, displayList, filterRows, formatCell, groupPath, groupRows, numericColumns, sortRows, summedColumns, sumsOf,
+} from "./rows.js";
+
+const ROW = 28;
+const WIDTH = 150;
+const FIRST_WIDTH = 250;
+const PIN_WIDTH = 68;
+/** Rows drawn beyond the view, each way, so a scroll step shows no gap. */
+const OVERSCAN = 8;
+
+const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+const EYE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.5 13.5 13.5 2.5" stroke="currentColor" stroke-width="1.4"/></svg>';
+const GEAR = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M9.1 1l.4 1.9c.4.1.8.3 1.200.5l1.600-1 1.300 1.300-1 1.600c.2.4.4.8.5 1.200l1.900.4v1.900l-1.900.4c-.1.4-.3.8-.5 1.200l1 1.600-1.300 1.300-1.600-1c-.4.2-.8.4-1.200.5L9.100 15H7l-.5-1.900c-.4-.1-.8-.3-1.200-.5l-1.600 1-1.300-1.300 1-1.600c-.2-.4-.4-.8-.5-1.200L1 9.100V7l1.900-.5c.1-.4.3-.8.5-1.200l-1-1.600 1.300-1.300 1.600 1c.4-.2.8-.4 1.200-.5L7 1h2.100ZM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>';
+
+/**
+ * Puts a table in `container`, which it fills.
+ *
+ * options: `t(sv, en)` for its texts, and the four callbacks above.
+ */
+export function createTable(container, { t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {} }) {
+  const root = document.createElement("div");
+  root.className = "tb-root";
+  root.innerHTML = `
+    <div class="tb-bar">
+      <span class="tb-label">${t("Gruppera", "Group")}</span>
+      <span class="tb-chips"></span>
+      <select class="tb-add" title="${t("Gruppera på en kolumn till", "Group by one more column")}"></select>
+      <button type="button" class="tb-open">${t("Fäll ut alla", "Expand all")}</button>
+      <button type="button" class="tb-shut">${t("Fäll ihop alla", "Collapse all")}</button>
+      <span class="tb-grow"></span>
+      <input type="search" class="tb-search" placeholder="${t("Sök…", "Search…")}" />
+      <button type="button" class="tb-gear" title="${t("Kolumner", "Columns")}">${GEAR}</button>
+    </div>
+    <div class="tb-columns" hidden>
+      <div class="tb-columns-bar">
+        <input type="search" class="tb-columns-search" placeholder="${t("Filtrera kolumner…", "Filter columns…")}" />
+        <button type="button" class="tb-columns-all">${t("Visa alla", "Show all")}</button>
+        <button type="button" class="tb-columns-none">${t("Dölj alla", "Hide all")}</button>
+      </div>
+      <div class="tb-columns-list"></div>
+    </div>
+    <div class="tb-scroll" tabindex="0">
+      <div class="tb-head"></div>
+      <div class="tb-total"></div>
+      <div class="tb-body"><div class="tb-window"></div></div>
+      <div class="tb-empty" hidden></div>
+    </div>`;
+  container.append(root);
+  const $ = (selector) => root.querySelector(selector);
+  const chips = $(".tb-chips");
+  const add = $(".tb-add");
+  const scroll = $(".tb-scroll");
+  const head = $(".tb-head");
+  const total = $(".tb-total");
+  const body = $(".tb-body");
+  const windowEl = $(".tb-window");
+  const empty = $(".tb-empty");
+  const columnsPanel = $(".tb-columns");
+  const columnsList = $(".tb-columns-list");
+  const columnsSearch = $(".tb-columns-search");
+
+  // What the host gives.
+  let allColumns = [];
+  let rows = [];
+  let unit = "";
+  let emptyText = "";
+  let lit = new Set();
+  let checked = new Set();
+  let hidden = new Set();
+  let selected = null;
+
+  // How the person has arranged it.
+  let hiddenColumns = new Set();
+  let groupBy = [];
+  let sort = null;
+  let query = "";
+  let expanded = new Set();
+
+  // What follows from the two.
+  let columns = [];
+  let summed = new Set();
+  let numeric = new Set();
+  let shown = [];
+  let groups = [];
+  let list = [];
+  let totals = {};
+  let widths = [];
+  let labelSpan = 1;
+  /** The row a Shift+click on a checkbox ranges from. */
+  let checkAnchor = null;
+
+  const columnLabel = (c) => `${c.group} · ${c.name}`;
+
+  function derive() {
+    columns = allColumns.filter((c) => !hiddenColumns.has(c.key));
+    groupBy = groupBy.filter((key) => allColumns.some((c) => c.key === key));
+    if (sort && !allColumns.some((c) => c.key === sort.column)) {
+      sort = null;
+    }
+    summed = summedColumns(columns, rows);
+    numeric = numericColumns(columns, rows);
+    shown = sortRows(filterRows(rows, columns, query), sort);
+    groups = groupRows(shown, groupBy, summed, sort);
+    list = displayList(shown, groups, expanded);
+    totals = sumsOf(shown, summed);
+    widths = columns.map((c, i) => (i === 0 ? FIRST_WIDTH : WIDTH));
+    // A group's label reaches up to the first summed column, so the sums stay in their columns.
+    const firstSum = columns.findIndex((c) => summed.has(c.key));
+    labelSpan = Math.max(1, firstSum < 0 ? columns.length : firstSum);
+  }
+
+  const lineWidth = () => widths.reduce((sum, w) => sum + w, 0) + PIN_WIDTH;
+
+  function cell(html, width, cls = "", title = "") {
+    return `<div class="tb-cell ${cls}" style="width:${width}px"${title ? ` title="${escape(title)}"` : ""}>${html}</div>`;
+  }
+
+  function pin(guids, key) {
+    const all = guids.length > 0 && guids.every((g) => checked.has(g));
+    const some = !all && guids.some((g) => checked.has(g));
+    const off = guids.length > 0 && guids.every((g) => hidden.has(g));
+    return `<div class="tb-pin" style="width:${PIN_WIDTH}px">
+      <button type="button" class="tb-eye${off ? " tb-off" : ""}" data-eye="${escape(key)}" title="${off ? t("Visa på ritningen och i modellen", "Show on the sheet and in the model") : t("Dölj på ritningen och i modellen", "Hide on the sheet and in the model")}">${off ? EYE_OFF : EYE}</button>
+      <input type="checkbox" data-check="${escape(key)}"${all ? " checked" : ""}${some ? ' data-some="1"' : ""} />
+    </div>`;
+  }
+
+  function sumCells(sums, from) {
+    return columns.slice(from).map((c, i) =>
+      cell(summed.has(c.key) ? escape(formatCell(sums[c.key])) : "", widths[from + i], "tb-number")).join("");
+  }
+
+  function renderHead() {
+    head.style.width = `${lineWidth()}px`;
+    head.innerHTML = columns.map((c, i) => {
+      const arrow = sort?.column === c.key ? (sort.desc ? " ▼" : " ▲") : "";
+      return cell(
+        `<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${escape(c.name)}${arrow}</span>`,
+        widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}`, columnLabel(c),
+      ).replace('class="tb-cell', `data-sort="${escape(c.key)}" class="tb-cell`);
+    }).join("") + `<div class="tb-pin tb-th" style="width:${PIN_WIDTH}px">
+      <button type="button" class="tb-eye${hidden.size > 0 ? " tb-off" : ""}" data-eye-all title="${t("Visa alla igen", "Show all again")}">${hidden.size > 0 ? EYE_OFF : EYE}</button>
+      <span class="tb-tick">✓</span></div>`;
+
+    const spanWidth = widths.slice(0, labelSpan).reduce((sum, w) => sum + w, 0);
+    const done = shown.filter((r) => checked.has(r.guid)).length;
+    total.style.width = `${lineWidth()}px`;
+    total.innerHTML = cell(`${t("Totalt", "Total")} · ${shown.length} ${escape(unit)}`, spanWidth, "tb-total-label")
+      + sumCells(totals, labelSpan)
+      + `<div class="tb-pin" style="width:${PIN_WIDTH}px"><span class="tb-count">${done}/${shown.length}</span></div>`;
+  }
+
+  function renderWindow() {
+    const top = Math.max(0, scroll.scrollTop - body.offsetTop);
+    const first = Math.max(0, Math.floor(top / ROW) - OVERSCAN);
+    const last = Math.min(list.length, Math.ceil((top + scroll.clientHeight) / ROW) + OVERSCAN);
+    const spanWidth = widths.slice(0, labelSpan).reduce((sum, w) => sum + w, 0);
+    let html = "";
+    for (let i = first; i < last; i++) {
+      const entry = list[i];
+      if (entry.kind === "group") {
+        const g = entry.group;
+        const column = allColumns.find((c) => c.key === g.column);
+        const open = expanded.has(g.key);
+        const allLit = g.guids.length > 0 && g.guids.every((guid) => lit.has(guid));
+        const label = `<span class="tb-chevron">${open ? "⌄" : "›"}</span><span class="tb-muted">${escape(column?.name ?? "")}:</span> `
+          + `<span class="tb-value">${g.value === "" ? t("(saknas)", "(none)") : escape(g.value)}</span>`
+          + `<span class="tb-muted"> · ${g.guids.length} ${escape(unit)}</span>`;
+        html += `<div class="tb-row tb-group${allLit ? " tb-lit" : ""}" data-group="${escape(g.key)}">`
+          + cell(label, spanWidth, "tb-group-label", g.value).replace('style="', `style="padding-left:${8 + g.depth * 16}px;`)
+          + sumCells(g.sums, labelSpan)
+          + pin(g.guids, `g:${g.key}`)
+          + "</div>";
+      } else {
+        const r = entry.row;
+        const classes = `tb-row${lit.has(r.guid) ? " tb-lit" : ""}${r.guid === selected ? " tb-selected" : ""}${hidden.has(r.guid) ? " tb-hidden" : ""}`;
+        html += `<div class="${classes}" data-guid="${escape(r.guid)}">`
+          + columns.map((c, k) => {
+            const text = formatCell(r.values[c.key]);
+            const html = escape(text);
+            return cell(html, widths[k], numeric.has(c.key) ? "tb-number" : "", text)
+              .replace('style="', `data-column="${k}" style="${k === 0 ? `padding-left:${8 + entry.depth * 16}px;` : ""}`);
+          }).join("")
+          + pin([r.guid], `r:${r.guid}`)
+          + "</div>";
+      }
+    }
+    windowEl.style.transform = `translateY(${first * ROW}px)`;
+    windowEl.innerHTML = html;
+    for (const box of windowEl.querySelectorAll("input[data-some]")) {
+      box.indeterminate = true;
+    }
+  }
+
+  function renderBar() {
+    chips.innerHTML = groupBy.map((key) => {
+      const c = allColumns.find((column) => column.key === key);
+      return `<span class="tb-chip" title="${escape(c ? columnLabel(c) : "")}">${escape(c?.name ?? "")}<button type="button" data-ungroup="${escape(key)}" aria-label="${t("Ta bort", "Remove")}">×</button></span>`;
+    }).join("");
+    const byGroup = new Map();
+    for (const c of allColumns) {
+      if (!groupBy.includes(c.key)) {
+        byGroup.set(c.group, [...(byGroup.get(c.group) ?? []), c]);
+      }
+    }
+    add.innerHTML = `<option value="">+ ${t("kolumn…", "column…")}</option>`
+      + [...byGroup].map(([group, members]) => `<optgroup label="${escape(group)}">${members.map((c) => `<option value="${escape(c.key)}">${escape(c.name)}</option>`).join("")}</optgroup>`).join("");
+    $(".tb-open").disabled = $(".tb-shut").disabled = groupBy.length === 0;
+  }
+
+  function renderColumns() {
+    const words = columnsSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+    columnsList.innerHTML = allColumns
+      .filter((c) => words.every((w) => columnLabel(c).toLowerCase().includes(w)))
+      .map((c) => `<label class="tb-columns-item"><input type="checkbox" data-column-key="${escape(c.key)}"${hiddenColumns.has(c.key) ? "" : " checked"} /><span class="tb-muted">${escape(c.group)}</span> ${escape(c.name)}</label>`)
+      .join("");
+  }
+
+  /** Everything drawn again from the state. */
+  function render() {
+    derive();
+    renderBar();
+    renderHead();
+    body.style.height = `${list.length * ROW}px`;
+    body.style.width = `${lineWidth()}px`;
+    empty.hidden = list.length > 0;
+    empty.textContent = rows.length === 0 ? emptyText : t("Inga rader matchar sökningen.", "No rows match the search.");
+    renderWindow();
+  }
+
+  const layoutChanged = () => onLayout({ hiddenColumns: [...hiddenColumns], groupBy: [...groupBy], sort });
+
+  /** The elements a pinned control stands for: one row's, or a group's. */
+  function guidsOf(key) {
+    if (key.startsWith("r:")) {
+      return [key.slice(2)];
+    }
+    const wanted = key.slice(2);
+    const find = (gs) => {
+      for (const g of gs) {
+        if (g.key === wanted) {
+          return g.guids;
+        }
+        const below = find(g.groups);
+        if (below) {
+          return below;
+        }
+      }
+      return null;
+    };
+    return find(groups) ?? [];
+  }
+
+  const keyOfEntry = (entry) => (entry.kind === "group" ? `g:${entry.group.key}` : `r:${entry.row.guid}`);
+
+  // ------------------------------------------------------------------- input
+
+  scroll.addEventListener("scroll", renderWindow, { passive: true });
+  new ResizeObserver(renderWindow).observe(scroll);
+
+  windowEl.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) {
+      return;
+    }
+    const eye = target.closest("[data-eye]");
+    if (eye) {
+      const guids = guidsOf(eye.dataset.eye);
+      onHide(guids, !guids.every((g) => hidden.has(g)));
+      return;
+    }
+    const check = target.closest("[data-check]");
+    if (check) {
+      const key = check.dataset.check;
+      let keys = [key];
+      if (event.shiftKey && checkAnchor) {
+        const order = list.map(keyOfEntry);
+        const from = order.indexOf(checkAnchor);
+        const to = order.indexOf(key);
+        if (from >= 0 && to >= 0) {
+          keys = order.slice(Math.min(from, to), Math.max(from, to) + 1);
+        }
+      }
+      checkAnchor = key;
+      onCheck([...new Set(keys.flatMap(guidsOf))], check.checked);
+      return;
+    }
+    const groupRow = target.closest("[data-group]");
+    if (groupRow) {
+      const key = groupRow.dataset.group;
+      if (target.closest(".tb-chevron") || event.detail === 2) {
+        expanded = new Set(expanded);
+        if (expanded.has(key)) {
+          expanded.delete(key);
+        } else {
+          expanded.add(key);
+        }
+        render();
+        return;
+      }
+      const guids = guidsOf(`g:${key}`);
+      const column = allColumns.find((c) => list.find((e) => e.kind === "group" && e.group.key === key)?.group.column === c.key);
+      const value = list.find((e) => e.kind === "group" && e.group.key === key)?.group.value ?? "";
+      // A click on a group lights its elements and opens it; a second click closes it again.
+      expanded = new Set(expanded);
+      if (expanded.has(key) && guids.every((g) => lit.has(g))) {
+        expanded.delete(key);
+      } else {
+        expanded.add(key);
+      }
+      onPick({ column: column ? columnLabel(column) : "", value, guids, guid: null });
+      render();
+      return;
+    }
+    const row = target.closest("[data-guid]");
+    const cellEl = target.closest("[data-column]");
+    if (row) {
+      const guid = row.dataset.guid;
+      const found = rows.find((r) => r.guid === guid);
+      if (!found) {
+        return;
+      }
+      if (event.ctrlKey || event.metaKey) {
+        const next = new Set(lit);
+        if (next.has(guid)) {
+          next.delete(guid);
+        } else {
+          next.add(guid);
+        }
+        onPick(next.size > 0 ? { column: "", value: "", guids: [...next], guid } : null);
+        return;
+      }
+      const column = cellEl ? columns[Number(cellEl.dataset.column)] : null;
+      if (!column || event.altKey) {
+        onPick({ column: "", value: "", guids: [guid], guid });
+        return;
+      }
+      // Every row with the same value in the clicked column.
+      const value = formatCell(found.values[column.key]);
+      const guids = rows.filter((r) => formatCell(r.values[column.key]) === value).map((r) => r.guid);
+      onPick({ column: columnLabel(column), value, guids, guid });
+    }
+  });
+
+  head.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("[data-eye-all]")) {
+      onHide([...hidden], false);
+      return;
+    }
+    const th = target?.closest("[data-sort]");
+    if (th) {
+      const key = th.dataset.sort;
+      sort = sort?.column !== key ? { column: key, desc: false } : !sort.desc ? { column: key, desc: true } : null;
+      layoutChanged();
+      render();
+    }
+  });
+
+  chips.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest("[data-ungroup]") : null;
+    if (button) {
+      groupBy = groupBy.filter((key) => key !== button.dataset.ungroup);
+      expanded = new Set();
+      layoutChanged();
+      render();
+    }
+  });
+  add.addEventListener("change", () => {
+    if (add.value) {
+      groupBy = [...groupBy, add.value];
+      // A new grouping starts collapsed, so the groups are the overview.
+      expanded = new Set();
+      layoutChanged();
+      render();
+    }
+  });
+  $(".tb-open").addEventListener("click", () => {
+    derive();
+    expanded = new Set(allGroupKeys(groups));
+    render();
+  });
+  $(".tb-shut").addEventListener("click", () => {
+    expanded = new Set();
+    render();
+  });
+  $(".tb-search").addEventListener("input", (event) => {
+    query = event.target.value;
+    scroll.scrollTop = 0;
+    render();
+  });
+  $(".tb-gear").addEventListener("click", () => {
+    columnsPanel.hidden = !columnsPanel.hidden;
+    if (!columnsPanel.hidden) {
+      renderColumns();
+      columnsSearch.focus();
+    }
+  });
+  columnsSearch.addEventListener("input", renderColumns);
+  columnsList.addEventListener("change", (event) => {
+    const key = event.target.dataset.columnKey;
+    hiddenColumns = new Set(hiddenColumns);
+    if (event.target.checked) {
+      hiddenColumns.delete(key);
+    } else {
+      hiddenColumns.add(key);
+    }
+    layoutChanged();
+    render();
+  });
+  $(".tb-columns-all").addEventListener("click", () => {
+    hiddenColumns = new Set();
+    layoutChanged();
+    renderColumns();
+    render();
+  });
+  $(".tb-columns-none").addEventListener("click", () => {
+    // The first column stays: a table with no column says nothing.
+    hiddenColumns = new Set(allColumns.slice(1).map((c) => c.key));
+    layoutChanged();
+    renderColumns();
+    render();
+  });
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !columnsPanel.hidden) {
+      columnsPanel.hidden = true;
+      event.stopPropagation();
+    }
+  });
+
+  return {
+    /**
+     * A new table: its columns and rows (rows.js `buildTable`), what one row is
+     * called in the counts (`unit`), and how the person last arranged this
+     * class (`layout`, what `onLayout` was given), if they did.
+     */
+    setData({ columns: nextColumns, rows: nextRows, unit: nextUnit = "", layout = null, emptyText: nextEmpty = "" }) {
+      allColumns = nextColumns;
+      rows = nextRows;
+      unit = nextUnit;
+      emptyText = nextEmpty;
+      const known = new Set(nextColumns.map((c) => c.key));
+      hiddenColumns = new Set((layout?.hiddenColumns ?? []).filter((key) => known.has(key)));
+      groupBy = (layout?.groupBy ?? []).filter((key) => known.has(key));
+      sort = layout?.sort && known.has(layout.sort.column) ? layout.sort : null;
+      expanded = new Set();
+      query = "";
+      $(".tb-search").value = "";
+      scroll.scrollTop = 0;
+      columnsPanel.hidden = true;
+      render();
+    },
+    /** The same columns with other rows (the sheet's only, or all of them). */
+    setRows(nextRows, nextEmpty = emptyText) {
+      rows = nextRows;
+      emptyText = nextEmpty;
+      render();
+    },
+    /** What is lit, checked and hidden, by GlobalId, and the one row that is selected. */
+    setStates(state) {
+      lit = state.lit ?? lit;
+      checked = state.checked ?? checked;
+      hidden = state.hidden ?? hidden;
+      selected = state.selected === undefined ? selected : state.selected;
+      renderHead();
+      renderWindow();
+    },
+    /** Opens the groups around the row `guid` and scrolls it into view. */
+    reveal(guid) {
+      derive();
+      const path = groupPath(groups, guid);
+      if (path.some((key) => !expanded.has(key))) {
+        expanded = new Set([...expanded, ...path]);
+        render();
+      }
+      const at = list.findIndex((entry) => entry.kind === "row" && entry.row.guid === guid);
+      if (at < 0) {
+        return false;
+      }
+      const top = body.offsetTop + at * ROW;
+      const headHeight = body.offsetTop;
+      if (top < scroll.scrollTop + headHeight || top + ROW > scroll.scrollTop + scroll.clientHeight) {
+        scroll.scrollTop = Math.max(0, top - scroll.clientHeight / 2);
+      }
+      renderWindow();
+      return true;
+    },
+    /** The rows as they are shown now (searched and sorted), for the host's counts. */
+    get shown() {
+      return shown;
+    },
+    get columnCount() {
+      return columns.length;
+    },
+    destroy() {
+      root.remove();
+    },
+  };
+}

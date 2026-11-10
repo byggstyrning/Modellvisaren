@@ -2,7 +2,7 @@
  * The bench: the BUILT viewer (app/Assets/viewer, `npm run build` first) served
  * the way the app serves it, without an app.
  *
- *   node harness.mjs path\to\model.ifc [more.ifc ...] [port]
+ *   node harness.mjs path\to\model.ifc [more.ifc ...] [sheet.pdf ...] [port]
  *
  * Open http://localhost:5180/index.html?model=/model/<file name> and the page
  * opens that model as if the app had said `open`. Every model given is served
@@ -27,6 +27,8 @@ const TYPES = {
   ".wasm": "application/wasm",
   ".txt": "text/plain; charset=utf-8",
   ".ifc": "application/octet-stream",
+  ".pdf": "application/pdf",
+  ".json": "application/json; charset=utf-8",
 };
 
 /**
@@ -36,7 +38,10 @@ const TYPES = {
  */
 export function startBench({ models = [], port = 5180, mounts = {} } = {}) {
   /** The models served, by file name. */
-  const served = new Map(models.map((arg) => [basename(resolve(arg)), resolve(arg)]));
+  const isSheet = (arg) => extname(arg).toLowerCase() === ".pdf";
+  const served = new Map(models.filter((arg) => !isSheet(arg)).map((arg) => [basename(resolve(arg)), resolve(arg)]));
+  /** The sheet PDFs given beside the models, by file name: the Ritning page's (sheet.html). */
+  const sheets = new Map(models.filter(isSheet).map((arg) => [basename(resolve(arg)), resolve(arg)]));
 
   /** The bench's stand-in for the app's .frag cache: in memory, keyed by file name. */
   const cached = new Map();
@@ -75,6 +80,12 @@ export function startBench({ models = [], port = 5180, mounts = {} } = {}) {
         return;
       }
       let file;
+      if (path.startsWith("/sheet/") && sheets.has(basename(path))) {
+        // A sheet PDF, whole, as the app serves it to the Ritning page.
+        response.writeHead(200, { "Content-Type": "application/pdf" });
+        response.end(await readFile(sheets.get(basename(path))));
+        return;
+      }
       const asked = path.startsWith("/model/") ? served.get(basename(path)) : undefined;
       if (asked) {
         // As the app serves it: ?size, or a slice by ?offset=&length=, never whole.
@@ -138,5 +149,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const portArg = args.find((arg) => /^\d+$/.test(arg));
   const models = args.filter((arg) => arg !== portArg);
   const bench = await startBench({ models, port: Number(portArg ?? 5180) });
-  console.log(bench.url(models[0] ? basename(resolve(models[0])) : null));
+  const pdfs = models.filter((arg) => extname(arg).toLowerCase() === ".pdf");
+  const ifcs = models.filter((arg) => !pdfs.includes(arg));
+  console.log(bench.url(ifcs[0] ? basename(resolve(ifcs[0])) : null));
+  if (pdfs.length > 0) {
+    // The Ritning page, with every model and every sheet given.
+    const part = (kind, list) => list.map((arg) => `${kind}=/${kind}/${encodeURIComponent(basename(resolve(arg)))}`);
+    console.log(`http://127.0.0.1:${bench.port}/sheet.html?${[...part("model", ifcs), ...part("sheet", pdfs)].join("&")}`);
+  }
 }

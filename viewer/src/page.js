@@ -27,55 +27,14 @@
 
 import { FORMAT, createViewer } from "./viewer.js";
 import { PROTOCOL } from "./protocol.js";
-import { slicedUrl } from "./slices.js";
+import { createAppCache, listen, post, reportErrors, sent, sourceOf, webview } from "./host.js";
 
 const query = new URLSearchParams(location.search);
 const lang = query.get("lang") === "en" ? "en" : "sv";
 document.documentElement.lang = lang;
 
-const webview = window.chrome?.webview;
-const sent = [];
-
-function post(message) {
-  if (webview) {
-    webview.postMessage(JSON.stringify(message));
-  } else {
-    sent.push(message);
-    console.log("viewer ->", message);
-    window.dispatchEvent(new CustomEvent("viewer", { detail: message }));
-  }
-}
-
-/**
- * The app's cache of converted models (Services/FragCache.cs). The app knows
- * which conversions it holds: an `open` carries the cached one as `frag`, and
- * `get` hands that over. A conversion is handed back to the app in slices
- * POSTed to ./cache/{key}; one that will not load is reported (cache-bad) and
- * the app deletes it.
- */
-const offered = new Map();
-const appCache = {
-  async get(key) {
-    const frag = offered.get(key)?.frag;
-    return frag ? slicedUrl(frag.url, frag.size) : null;
-  },
-  async put(key, bytes) {
-    const slice = offered.get(key)?.slice ?? 32 * 1024 * 1024;
-    if (!bytes || bytes.byteLength === 0) {
-      throw new Error("nothing to cache: the converted model's bytes are empty");
-    }
-    for (let offset = 0; offset < bytes.byteLength; offset += slice) {
-      const part = bytes.subarray(offset, Math.min(offset + slice, bytes.byteLength));
-      const response = await fetch(`./cache/${encodeURIComponent(key)}?offset=${offset}&total=${bytes.byteLength}`, {
-        method: "POST",
-        body: part,
-      });
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`);
-      }
-    }
-  },
-};
+// The app's cache of converted models, and what each open said about it (host.js).
+const { offered, cache: appCache } = createAppCache();
 
 const viewer = createViewer(document.getElementById("viewer"), {
   assets: "./",
@@ -94,19 +53,11 @@ for (const type of ["progress", "opened", "failed", "select", "cached", "cache-b
 
 function receive(message) {
   switch (message.type) {
-    case "open": {
-      offered.set(message.cacheKey, { frag: message.frag, slice: message.slice });
-      viewer.open({
-        id: message.id,
-        name: message.name,
-        cacheKey: message.cacheKey,
-        slice: message.slice,
-        ...slicedUrl(message.url, message.size),
-      }).catch(() => {
+    case "open":
+      viewer.open(sourceOf(message, offered)).catch(() => {
         // Already told: the viewer's "failed" event is posted above.
       });
       break;
-    }
     case "close":
       offered.clear();
       viewer.close().catch((error) => post({ type: "failed", message: String(error?.message ?? error) }));
@@ -135,15 +86,8 @@ function receive(message) {
 const bench = Object.assign(viewer.debug, { sent, receive: null });
 window.bench = bench;
 
-if (webview) {
-  webview.addEventListener("message", (event) => {
-    try {
-      receive(typeof event.data === "string" ? JSON.parse(event.data) : event.data);
-    } catch (error) {
-      post({ type: "failed", message: String(error?.message ?? error) });
-    }
-  });
-} else {
+listen(receive);
+if (!webview) {
   // A page around the view drives it through window.viewer.
   window.viewer = { receive, protocol: PROTOCOL };
   // The bench: `?model=<url>` opens a model the way the app's `open` would,
@@ -161,7 +105,6 @@ if (webview) {
   }
 }
 
-window.addEventListener("error", (event) => post({ type: "failed", message: String(event.error?.message ?? event.message) }));
-window.addEventListener("unhandledrejection", (event) => post({ type: "failed", message: String(event.reason?.message ?? event.reason) }));
+reportErrors();
 
 viewer.ready.then(() => post({ type: "ready", format: FORMAT, protocol: PROTOCOL }));

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8" />
+<!--
+  The Ritning page (src/sheet/sheet-page.js): a sheet PDF, the model and a table
+  of its elements. Like index.html it runs inside a WebView2 in the app, never
+  over the network: the app serves this folder, the open models and the sheet
+  PDFs on one origin (Views/ModelViewer.xaml.cs). 'wasm-unsafe-eval' is what
+  web-ifc and pdf.js need for their WebAssembly, blob: what fragments builds
+  geometry buffers from and pdf.js its fonts. connect-src is 'self': nothing
+  here may reach outside the app.
+-->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none';
+               script-src 'self' 'wasm-unsafe-eval' blob:;
+               worker-src 'self' blob:;
+               style-src 'self' 'unsafe-inline';
+               img-src 'self' data: blob:;
+               connect-src 'self' blob: data:;
+               font-src 'self' data: blob:;
+               base-uri 'none';
+               form-action 'none'" />
+<title>Modellvisaren</title>
+<link rel="stylesheet" href="viewer.css" />
+<link rel="stylesheet" href="sheet.css" />
+</head>
+<body>
+  <div id="app" class="sp-root"></div>
+  <script src="sheet.js"></script>
+</body>
+</html>
