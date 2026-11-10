@@ -236,11 +236,19 @@ if (process.argv.includes("--lib")) {
   await cp(join(here, "lib", "index.d.ts"), join(lib, "index.d.ts"));
   await cp(join(here, "lib", "README.md"), join(lib, "README.md"));
   await cp(join(here, "..", "LICENSE"), join(lib, "LICENSE"));
+  // The licences of what the library bundles. Not pdf.js's: only the app's
+  // Ritning page carries pdf.js, the library does not.
   for (const name of await readdir(out)) {
-    if (name.endsWith(".LICENSE.txt") || name === "THIRD-PARTY.txt") {
+    if (name.endsWith(".LICENSE.txt") && !name.startsWith("pdfjs-dist")) {
       await cp(join(out, name), join(lib, name));
     }
   }
+  await writeFile(
+    join(lib, "THIRD-PARTY.txt"),
+    "Read off the installed packages at build time by viewer/build.mjs.\n\n"
+    + `${notices.filter((notice) => !notice.startsWith("pdfjs-dist ")).join("\n")}\n`,
+    "utf8",
+  );
   await writeFile(join(lib, "package.json"), `${JSON.stringify({
     name: "@byggstyrning/viewer",
     version,

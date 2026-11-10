@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Modellvisaren.Views.SheetPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:loc="using:Modellvisaren.Views"
+    xmlns:views="using:Modellvisaren.Views"
+    AllowDrop="True"
+    DragOver="OnDragOver"
+    Drop="OnDrop">
+
+    <Grid Padding="16,8,16,16" RowSpacing="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- The bar: the sheets, the models, close, and what is open. -->
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="OpenSheetButton" Click="OnOpenSheets" Style="{StaticResource AccentButtonStyle}"
+                    AutomationProperties.AutomationId="OpenSheet"
+                    ToolTipService.ToolTip="{loc:T Sv='Ritningar som PDF, exporterade från Revit (med ElementId)', En='Sheets as PDF, exported from Revit (with ElementIds)'}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE8A5;" FontSize="14" />
+                    <TextBlock x:Name="OpenSheetText" Text="{loc:T Sv='Öppna ritning', En='Open sheet'}" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="1" x:Name="OpenModelButton" Click="OnOpenModels"
+                    AutomationProperties.AutomationId="OpenSheetModel">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xF158;" FontSize="14" />
+                    <TextBlock x:Name="OpenModelText" Text="{loc:T Sv='Öppna IFC', En='Open IFC'}" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2" x:Name="CloseButton" Click="OnClose" IsEnabled="False"
+                    AutomationProperties.AutomationId="CloseSheet"
+                    ToolTipService.ToolTip="{loc:T Sv='Stäng ritningarna och modellerna', En='Close the sheets and the models'}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE711;" FontSize="14" />
+                    <TextBlock Text="{loc:T Sv='Stäng', En='Close'}" />
+                </StackPanel>
+            </Button>
+            <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
+                <TextBlock x:Name="FileText" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AutomationId="SheetFiles" />
+                <ProgressBar x:Name="Progress" Visibility="Collapsed" Maximum="1" MaxWidth="320"
+                             HorizontalAlignment="Left" Width="320" />
+            </StackPanel>
+        </Grid>
+
+        <!-- The sheet, the model and the table: one page (viewer/src/sheet/sheet-page.js). -->
+        <Border Grid.Row="1" CornerRadius="8" BorderThickness="1"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <Grid>
+                <views:ModelViewer x:Name="Viewer" PageFile="sheet.html" StateName="sheet" />
+                <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Spacing="8" IsHitTestVisible="False">
+                    <FontIcon Glyph="&#xE8A5;" FontSize="40"
+                              Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}"
+                               Text="{loc:T Sv='Ingen ritning öppen', En='No sheet open'}" />
+                    <TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="440" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="{loc:T Sv='Öppna en ritning (PDF exporterad från Revit) och IFC-modellen från samma Revit-fil, eller dra hit dem. Välj sedan en IFC-klass: det ritningen ritar av den visas på ritningen, i modellen och i en tabell.', En='Open a sheet (a PDF exported from Revit) and the IFC model from the same Revit file, or drag them here. Then choose an IFC class: what the sheet draws of it is shown on the sheet, in the model and in a table.'}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

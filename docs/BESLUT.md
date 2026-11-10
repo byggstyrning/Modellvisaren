@@ -17,6 +17,9 @@ Engine (`@thatopen/components`, `@thatopen/fragments`) with web-ifc, in the WebV
 and the properties. An engine process would add about 100 MB, a second runtime and a protocol, for nothing
 the page cannot already do.
 
+**Held 2026-11-10 (decision 24).** The Ritning tab needed what the sister apps' engine does with sheet PDFs. It
+is read in the page too, with pdf.js, and measured against that engine.
+
 ## 3 · Several models side by side, added one open at a time
 
 Every open adds a model to the view; *Stäng modell* empties it (decided 2026-10-06, replacing "one model at a
@@ -391,3 +394,54 @@ state more than its data does.
   tint, then colour. The selection is drawn last.
 - Both are kept by GlobalId, not local id, so they hold for models opened later, and a `close()` forgets them, as it
   forgets the filter. Calls run one at a time: each is several worker calls on the same model.
+
+## 24 · The Ritning tab: sheet, model and table joined by ElementId, read in the page
+
+Decided 2026-11-10 (user): the portal's Rumsdata view (operan-pulse-portal, `src/pages/RumsdataPage.tsx`: a
+sheet, the model and a table) as a tab of this app, on local files, and with the IFC class chosen freely in
+place of the portal's five fixed layers (Rum, Golv, Vägg, Undertak, Areor).
+
+**No engine, still (decision 2).** The portal's page is fed by published runs of Taggverktyget's Python engine,
+and the Rumsdata app carries that engine: 203 MB unpacked, a 137 MB package, a second runtime and a PyInstaller
+step in the release. What the tab needs from a sheet is what each element draws on it, and pdf.js gives that in
+the page: its operator list keeps Revit's `/Element<id>` marks (`sheet/pdf-elements.js`). Measured against
+Taggverktyget's reader (`pdfsheet.py`) on the SBUF sheets A-40-1-110-00 and A-40-1-160-00, 2026-11-10: the same
+1 516 and 69 elements with geometry, every bounding box within 0.001 pt, every filled area within 2 %, in 0.25 s.
+On the elevation sheet A-40-3-000-01 the two differ on 21 of 1 338 elements (12 the page finds and Python does
+not, 9 with another box); why was not looked into, and plans are what the tab is for.
+
+**The join is the ElementId, exact.** The sheet's mark and the model's `Tag` are the same number, so a row
+knows its outline and its body with nothing fitted (`sheet/rows.js` `elementIdOf`: the Tag, else the type
+object's Tag, which is where a Revit IFC2x3 room keeps it, else a property named ElementId). The outline is
+what the sheet draws, so it lies on the linework. This is Taggverktyget's own rule for tags (match only to
+what the sheet draws, by ElementId), kept here.
+
+**What that leaves out.** An element the sheet does not draw under its id is not on the sheet: a room without
+a fill, an undertak on a floor plan. The portal lays those on the sheet from the IFC, with a fitted offset per
+project (Taggverktyget `roomfit.py`). Not built here. It would be a fit from the elements that ARE drawn (each
+gives a pair: its box on the sheet, its box in the model), then the model's footprint laid on the sheet for the
+rest, with the view's crop (read already: `views[].clip`) and a height band deciding what belongs to the sheet.
+
+**One page, in the viewer's bundle.** `sheet.html` (`src/sheet/sheet-page.js`) holds the sheet view, the
+viewer and the table, so the three are in step without a message between them, and the app hosts it in the same
+control as the model page (`ModelViewer.PageFile`). The sheet view and the table are written for this page, in
+plain JavaScript like the rest of the viewer:
+
+- The sheet view (`sheet/sheet-view.js`) draws the page as Taggverktyget's viewer does: a base raster moved by
+  CSS, a sharper detail when the view rests. It is not Taggverktyget's viewer embedded, as Rumsdata does:
+  that one's rooms layer says "rum" throughout and takes its outlines from the engine's SheetModel.
+- The table (`sheet/table.js`, `sheet/rows.js`) is the portal's in what it does (grouping with sums, a click on
+  a cell lights every row with that value, the eye, the checkmarks), drawn by hand and only the rows in view:
+  a class of this app's choosing can hold tens of thousands of elements. Not the portal's React table: that
+  would have brought React, Tailwind and a second build into an app that has neither.
+- The library got the two calls the table needs, for any host: `getClasses()` and `readClass(key)`.
+
+Both pages now start WebView2 with `--disable-accelerated-2d-canvas` (they share one browser process, so one
+set of options): on the GPU, pdf.js's render of a sheet froze the page in batches (claude-kit,
+`patterns/webview2-canvas-gpu-stalls.md`). The model is WebGL, which the flag does not touch.
+
+The page's state (checkmarks, the class, each class's grouping and columns) is a file of the app's,
+`LocalState\state\sheet.json`, not the browser's storage: an update closes the app hard.
+
+**Not built:** the section box drawn on the sheet, draggable column widths, the portal's default columns, a
+sheet opened by a click on a row another sheet draws (the other sheets are not read until shown).

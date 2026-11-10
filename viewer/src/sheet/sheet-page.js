@@ -293,6 +293,8 @@ function applyStates() {
 }
 
 function describe() {
+  // In the app, a page with nothing open is covered by the app's own "nothing open": say nothing under it.
+  app.classList.toggle("sp-nothing", Boolean(webview) && sheets.length === 0 && viewer.getModels().length === 0 && opening === 0);
   const rows = listed();
   $(".sp-only-text").textContent = t(`Bara ${current.name || "element"} på ritningen`, `Only ${current.name || "elements"} on the sheet`);
   $(".sp-only-box").disabled = !sheetInfo;
@@ -462,6 +464,7 @@ function receive(message) {
     case "open":
       opening++;
       $(".sp-model-hint").hidden = true;
+      describe();
       viewer.open(sourceOf(message, offered)).catch(() => {
         // Already told: the viewer's "failed" event is posted above.
       });
@@ -477,6 +480,7 @@ function receive(message) {
       break;
     case "sheets":
       sheets = Array.isArray(message.sheets) ? message.sheets : [];
+      describe();
       void showSheet(message.current ?? sheets[sheets.length - 1]?.id ?? null);
       break;
     case "state":

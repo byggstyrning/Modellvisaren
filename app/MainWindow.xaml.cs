@@ -12,7 +12,7 @@ using Windows.Storage;
 namespace Modellvisaren;
 
 /// <summary>
-/// The window: title bar, navigation (Modell, footer Om and Inställningar),
+/// The window: title bar, navigation (Modell, Ritning, footer Om and Inställningar),
 /// the update toast and the frame. Ported from Taggverktyget's MainWindow,
 /// itself Koordinatverktyget's; the reasons behind each piece are written
 /// there and in the claude-kit library (patterns/winui-*.md).
@@ -129,6 +129,10 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(ModelItem, Lang.T(
             "Öppna en IFC-modell och klicka på ett element för att se dess egenskaper.",
             "Open an IFC model and click an element to see its properties."));
+        SheetItem.Content = Lang.T("Ritning", "Sheet");
+        ToolTipService.SetToolTip(SheetItem, Lang.T(
+            "Öppna en ritning (PDF från Revit) bredvid modellen och se elementen av en IFC-klass på ritningen, i modellen och i en tabell.",
+            "Open a sheet (PDF from Revit) beside the model and see the elements of an IFC class on the sheet, in the model and in a table."));
         AboutItem.Content = Lang.T("Om", "About");
 
         // The gear is NavigationView's own item with the framework's
@@ -303,6 +307,9 @@ public sealed partial class MainWindow : Window
         {
             case "model":
                 Go(typeof(ModelPage));
+                break;
+            case "sheet":
+                Go(typeof(SheetPage));
                 break;
             case "about":
                 Go(typeof(AboutPage));

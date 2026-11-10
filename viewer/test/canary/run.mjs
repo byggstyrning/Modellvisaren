@@ -26,6 +26,8 @@ import { startBench } from "../../harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, "..", "fixtures", "canary.ifc");
+/** A hand-made sheet that draws the fixture's walls under their Tags (test/fixtures/make-sheet.mjs). */
+const SHEET = join(here, "..", "fixtures", "canary-sheet.pdf");
 const NAME = "canary.ifc";
 const headed = process.argv.includes("--headed");
 
@@ -67,7 +69,7 @@ function expect(condition, message) {
 
 const LIB = join(here, "..", "..", "dist", "lib");
 const bench = await startBench({
-  models: [FIXTURE],
+  models: [FIXTURE, SHEET],
   port: 0,
   mounts: { "/lib/": LIB, "/fixtures/": join(here, "..", "fixtures"), "/lib-test/": here },
 });
@@ -877,6 +879,116 @@ try {
     expect(lib.record.errors.length === 0, lib.record.errors.slice(0, 5).join("; "));
   });
   await libPage.close();
+
+  // The Ritning page (sheet.html): a sheet PDF, the model and a table of one class.
+  const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf`;
+  const ritning = await newPage({ url: sheetUrl });
+  const sheetPage = ritning.page;
+  const choose = async (key) => {
+    await sheetPage.selectOption(".sp-class", key);
+    await sheetPage.waitForFunction((k) => window.bench.page().class === k && window.bench.page().rows.length > 0, key, { timeout: 60000 });
+  };
+
+  await check("sheet-reads-element-marks", "pdf.js's operator list still gives /Element<id> marks, constructPath draw codes and the CTM the way sheet/pdf-elements.js reads them", async () => {
+    await sheetPage.waitForFunction(() => window.bench?.page().sheetInfo, null, { timeout: 60000 });
+    const read = await sheetPage.evaluate(() => {
+      const { drawn } = window.bench.sheet.debug;
+      return {
+        marked: drawn.marked,
+        ids: [...drawn.elements.keys()],
+        wall: drawn.elements.get("1001"),
+        line: drawn.elements.get("1002"),
+        views: [...drawn.views.values()],
+      };
+    });
+    expect(read.marked === 3, `marks: ${read.marked}, wanted 3`);
+    expect(read.ids.join() === "1001,1002", `elements with geometry: ${read.ids.join()}`);
+    expect(read.wall.box.join() === "100,100,300,140", `wall A's box: ${read.wall.box.join()}`);
+    expect(read.wall.fills.length === 2 && read.line.fills.length === 0 && read.line.lines.length === 1, "wall A fills a ring with a hole, wall B strokes one line");
+    expect(read.views.length === 1 && read.views[0].clip?.join() === "50,50,550,350", `the view's crop: ${JSON.stringify(read.views)}`);
+    return `3 marks, 2 drawn, crop ${read.views[0].clip.join(" ")}`;
+  });
+
+  await check("sheet-joins-by-element-id", "getClasses and readClass list a class with its Tags, and the rows the sheet draws are the ones whose Tag it marks", async () => {
+    await sheetPage.waitForFunction(() => [...document.querySelector(".sp-class").options].some((o) => o.value === "IFCWALL"), null, { timeout: 60000 });
+    await choose("IFCWALL");
+    const state = await sheetPage.evaluate(() => {
+      const page = window.bench.page();
+      return {
+        option: [...document.querySelector(".sp-class").options].find((o) => o.value === "IFCWALL").textContent,
+        rows: page.rows.map((r) => r.elementId).sort(),
+        listed: page.listed.length,
+        outlines: window.bench.sheet.debug.paths,
+        count: document.querySelector(".sp-count").textContent,
+      };
+    });
+    expect(state.option === "IfcWall (2)", `the class as listed: ${state.option}`);
+    expect(state.rows.join() === "1001,1002", `the walls' ElementIds: ${state.rows.join()}`);
+    expect(state.listed === 2 && state.outlines === 2, `listed ${state.listed}, outlined ${state.outlines}`);
+    // The slab is marked on the sheet but drawn nowhere on it: not "on the sheet".
+    await choose("IFCSLAB");
+    const slab = await sheetPage.evaluate(() => ({ rows: window.bench.page().rows.length, listed: window.bench.page().listed.length }));
+    expect(slab.rows === 1 && slab.listed === 0, `the slab: ${JSON.stringify(slab)}`);
+    await choose("IFCWALL");
+    return state.count;
+  });
+
+  await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {
+    const outline = sheetPage.locator(".sv-item").first();
+    const box = await outline.boundingBox();
+    await sheetPage.mouse.click(box.x + 3, box.y + box.height / 2);
+    await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
+    const lit = await sheetPage.evaluate(async () => {
+      const page = window.bench.page();
+      const [guid] = page.pick.guids;
+      const model = window.bench.models()[0].model;
+      const [localId] = await model.localIdsOf([guid]);
+      await new Promise((done) => setTimeout(done, 500));
+      return {
+        guid,
+        sheet: document.querySelectorAll(".sv-item.sv-lit").length,
+        table: document.querySelectorAll(".tb-row.tb-lit").length,
+        colour: (await model.coloursOf([localId]))[0],
+      };
+    });
+    expect(lit.sheet === 1 && lit.table === 1, `lit on the sheet ${lit.sheet}, in the table ${lit.table}`);
+    expect(lit.colour === "f59e0b", `the wall's colour in the model: ${lit.colour}`);
+    await sheetPage.keyboard.press("Escape");
+    const after = await sheetPage.evaluate(() => ({ pick: window.bench.page().pick, lit: document.querySelectorAll(".sv-lit, .tb-lit").length }));
+    expect(after.pick === null && after.lit === 0, `after Esc: ${JSON.stringify(after)}`);
+    return `${lit.guid} amber in all three`;
+  });
+
+  await check("sheet-table-groups-and-checks", "grouping gives a row per value with its count; a checkmark is drawn on the sheet and asked to be kept", async () => {
+    const grouped = await sheetPage.evaluate(async () => {
+      const add = document.querySelector(".tb-add");
+      const name = [...add.options].find((o) => o.textContent === "Name");
+      add.value = name.value;
+      add.dispatchEvent(new Event("change"));
+      await new Promise((done) => setTimeout(done, 100));
+      const groups = [...document.querySelectorAll(".tb-group .tb-value")].map((e) => e.textContent);
+      document.querySelector(".tb-group input[data-check]").click();
+      await new Promise((done) => setTimeout(done, 700));
+      return {
+        groups,
+        checked: window.bench.page().checked.length,
+        onSheet: document.querySelectorAll(".sv-item.sv-checked").length,
+        kept: JSON.parse(localStorage.getItem("modellvisaren.sheet.state") ?? "{}"),
+      };
+    });
+    expect(grouped.groups.join() === "Wall A,Wall B", `groups: ${grouped.groups.join()}`);
+    expect(grouped.checked === 1 && grouped.onSheet === 1, `checked ${grouped.checked}, green on the sheet ${grouped.onSheet}`);
+    expect(grouped.kept.checked?.length === 1 && grouped.kept.class === "IFCWALL", `kept: ${JSON.stringify(grouped.kept)}`);
+    return "2 groups, 1 check kept";
+  });
+
+  await check("sheet-offline-and-clean", "the Ritning page fetches nothing off its origin (pdf.js's worker, fonts and decoders are in the bundle) and logs no error", async () => {
+    expect(ritning.record.offsite.length === 0, `asked outside: ${ritning.record.offsite.join(", ")}`);
+    const failed = await sheetPage.evaluate(() => window.bench.sent.filter((m) => m.type === "failed" || m.type === "sheet-failed"));
+    expect(failed.length === 0, failed.map((m) => m.message).join("; "));
+    expect(ritning.record.errors.length === 0, ritning.record.errors.slice(0, 5).join("; "));
+  });
+  await sheetPage.close();
 } finally {
   await browser.close();
   await bench.close();

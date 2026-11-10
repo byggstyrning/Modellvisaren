@@ -113,6 +113,16 @@ await viewer.showOnlyGuids(guids);          // only these are drawn and picked; 
 await viewer.setGuidColours([{ guids, colour: "#1f77b4" }]);   // solid colours; null takes them off
 ```
 
+For a table of a model's elements, the classes and their rows:
+
+```js
+viewer.getClasses();                        // [{ key: "IFCWALL", name: "IfcWall", count: 763 }, ...], the largest first
+const walls = await viewer.readClass("IFCWALL", { progress: (done, total) => {} });
+// each an Item as a click gives it (attributes, typeAttributes, groups), with `model`: the id of its open
+```
+
+`readClass` reads 500 elements at a time: 763 walls in about 0.5 s, 5 748 elements in 3.5 s.
+
 `showOnlyGuids` and `setGuidColours` also hold for models opened later, and a `close()` forgets them. The filter and
 `showSpaces` still apply on top, so a host showing rooms creates the viewer with `showSpaces: true`. `models: [id, ...]` as a second
 argument limits either call to those opens, the others being left whole.

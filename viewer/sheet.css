@@ -39,6 +39,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
   --sp-paper: #e6e6e6;
 }
 .sp-root [hidden] { display: none !important; }
+.sp-root.sp-nothing { visibility: hidden; }
 .sp-root.sp-dragging { cursor: col-resize; }
 .sp-root.sp-dragging .sp-pane { pointer-events: none; }
 

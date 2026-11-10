@@ -4,6 +4,9 @@ A simple IFC viewer for Windows. Open an `.ifc`, orbit, pan and zoom around it, 
 properties appear in a native pane beside the model: the attributes, the property sets, the quantity sets and
 the property sets of its type.
 
+A second tab, *Ritning*, puts a sheet PDF exported from Revit beside the model and a table of its elements,
+joined by the Revit ElementId ([below](#the-ritning-tab)).
+
 It is a WinUI 3 app (Windows App SDK 1.8, packaged as MSIX) with the model view in a WebView2. The view is
 [That Open Engine](https://github.com/ThatOpen) (`@thatopen/components`, `@thatopen/fragments`) on three.js,
 reading the IFC with web-ifc (WebAssembly). The same shell, build and deployment as the sister apps
@@ -27,6 +30,7 @@ against GitHub (below).
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
 | See annotations (IfcAnnotation) | they are drawn as their text and lines; on and off as the class IfcAnnotation in the filter (below) |
+| See a sheet beside the model | the *Ritning* tab (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
 that is already open is not opened twice, and several files dropped at once open one after another. Fragments
@@ -110,6 +114,43 @@ pipe cut across shows its wall and an open bore. Translucent elements (glazing) 
 The slider has no metre reading on purpose: the loader moves the model to the origin, so a number there would
 be the viewer's own frame rather than the project's levels.
 
+## The Ritning tab
+
+A sheet beside the model. Open a sheet PDF exported from Revit and the IFC exported from the same Revit file,
+choose an IFC class, and the elements of that class the sheet draws are outlined on the sheet, shown alone in
+the model and listed in a table, the three in step.
+
+| To | Do |
+|---|---|
+| Open sheets and models | *Öppna ritning* and *Öppna IFC* (several files at once work), or drag `.pdf` and `.ifc` files onto the page. They are opened again the next time the app starts. |
+| Choose what to look at | the IFC class list above the table: every class the open models have elements of, with how many (walls, doors, coverings, rooms, anything) |
+| See only what the sheet draws | *Bara … på ritningen* (on by default). Off, the table and the model hold every element of the class. |
+| Find an element | click it on the sheet, in the model or in the table: it is lit amber in all three, and the other two bring it into view |
+| Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
+| Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes; a click on it lights its elements. |
+| Sort, search, choose columns | a click on a column header; the search box; the gear |
+| Hide an element | the eye on its row or its group: it goes from the sheet and the model |
+| Check elements off | the checkbox on a row or a group (Shift+click ranges). Checked elements are green on the sheet and in the model, and the checkmarks are kept between sessions. |
+| Move on the sheet | drag to pan, wheel to zoom, double-click or *Hela bladet* for the whole sheet |
+
+**The join is the Revit ElementId, and nothing is fitted.** Revit's PDF export writes everything an element
+draws inside a mark that names its ElementId, and its IFC export writes the same number as the element's `Tag`.
+So an element's outline on the sheet is what the sheet itself draws for it: its filled areas, or its lines when
+it fills nothing. Both files must come from the same Revit model, or the numbers mean other elements.
+
+- **A PDF without ids gives an empty table**, and the page says so: a sheet that was printed, or has been
+  through Bluebeam, carries no marks. The export must be Revit's own (`Document.Export` with `PDFExportOptions`,
+  or *Export → PDF*).
+- **Only what the sheet draws under an element's id is "on the sheet".** A room that the plan does not fill
+  (no colour scheme), or an undertak on a floor plan, is drawn nowhere under its id, so it is not found on that
+  sheet though it lies within it. Measured on the SBUF sheet A-40-1-110-00 against A-40-V-02: 131 of 729 walls,
+  390 of 2 109 coverings, 31 of 171 doors, 36 of 198 windows on the sheet, and 0 of 304 rooms. Laying such
+  elements on the sheet from the model is not built (docs/BESLUT.md 24).
+- The first page of a PDF is the sheet. Several PDFs are several sheets, chosen in the list above the sheet.
+
+The page reads the sheet with pdf.js, in the page: there is no engine beside the app (docs/BESLUT.md 2, 24).
+Its own viewer is apart from the Modell tab's: a model open in one is not open in the other.
+
 ## Building
 
 Requires the .NET SDK (8 or 10) and Node on PATH.
@@ -152,6 +193,9 @@ loads that model as if the app had told it to. What the page would send to the a
 and kept in `window.bench.sent`; `window.bench.receive` plays the app's side. Build the viewer first — the bench
 serves `app\Assets\viewer\`. It never ships.
 
+With a sheet PDF among the files (`node viewer\harness.mjs model.ifc sheet.pdf`) it also prints the URL of the
+Ritning page (`sheet.html?model=…&sheet=…`), which keeps its state in the browser's localStorage there.
+
 ## Releasing
 
 Nothing runs on GitHub. A release is one command on the development machine, the same as for
@@ -187,7 +231,9 @@ the clicked element's properties as an event. Models can come from a `File`, byt
 the cache is pluggable. [`viewer/lib/README.md`](viewer/lib/README.md) documents it (installing, the assets, the
 cache, the events, theming), and `viewer/lib/index.d.ts` holds its types.
 
-Modellvisaren's own page (`viewer/src/page.js`) is one host of the library: it turns the app's WebView2 messages
+Modellvisaren's own pages are two hosts of the library: `viewer/src/page.js`, the model, and
+`viewer/src/sheet/sheet-page.js`, the Ritning tab (the sheet view and the table around it are that page's, not
+the library's). The model page: it turns the app's WebView2 messages
 into library calls. Outside a WebView2 (the bench), the page talks through the page itself:
 `window.viewer.receive(message)` goes in and a window `viewer` CustomEvent comes out. The messages are in the table
 at the top of `page.js`, versioned by `PROTOCOL` (`viewer/src/protocol.js`).

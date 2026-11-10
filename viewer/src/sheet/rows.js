@@ -193,7 +193,11 @@ export function filterRows(rows, columns, query) {
     return rows;
   }
   return rows.filter((r) => {
-    const text = columns.map((c) => formatCell(r.values[c.key])).join(SEP).toLowerCase();
+    // A number as the table shows it and as it is typed: "2 300" is found by 2300.
+    const text = columns.map((c) => {
+      const value = r.values[c.key];
+      return typeof value === "number" ? `${formatCell(value)}${SEP}${value}` : formatCell(value);
+    }).join(SEP).toLowerCase();
     return words.every((w) => text.includes(w));
   });
 }

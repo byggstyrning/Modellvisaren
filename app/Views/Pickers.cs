@@ -24,6 +24,24 @@ public static class Pickers
         return (await picker.PickSingleFileAsync())?.Path;
     }
 
+    /// <summary>Several files at once, in the order the dialog gives them; none when it is cancelled.</summary>
+    public static async Task<System.Collections.Generic.IReadOnlyList<string>> OpenFilesAsync(params string[] extensions)
+    {
+        var picker = new FileOpenPicker { ViewMode = PickerViewMode.List };
+        foreach (var extension in extensions)
+        {
+            picker.FileTypeFilter.Add(extension);
+        }
+        Bind(picker);
+        var picked = await picker.PickMultipleFilesAsync();
+        var paths = new System.Collections.Generic.List<string>();
+        foreach (var file in picked)
+        {
+            paths.Add(file.Path);
+        }
+        return paths;
+    }
+
     /// <summary>Explorer with the file selected, or the folder opened.</summary>
     public static void Reveal(string path)
     {

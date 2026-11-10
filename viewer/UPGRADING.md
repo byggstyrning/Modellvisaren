@@ -66,6 +66,20 @@ after an upgrade, this table says where to look.
 A behaviour that moved is fixed in the file named, and the check stays. A new workaround gets a check of
 its own and a row here.
 
+### pdf.js (the Ritning page)
+
+pdf.js is pinned (`pdfjs-dist` in `package.json`) and not part of `npm run upgrade-thatopen`: take a new one by
+hand, then build and run the canary checks. The page reads the sheet's elements from pdf.js's OPERATOR LIST,
+whose shape is not a public promise and changed between major versions (the path encoding below is 6.x's).
+
+| Check | What it leans on | Where |
+|---|---|---|
+| `sheet-reads-element-marks` | `BMC /Element<id>` arrives as `beginMarkedContent` with `[{ name }]`, a BDC's tag as a string; a path is one `constructPath` `[paintOp, [Float32Array], minMax]` with draw codes 0-4; `endPath` is a clip; the CTM follows `save`, `restore`, `transform` and the forms | `sheet/pdf-elements.js` |
+| `sheet-joins-by-element-id` | fragments keeps `Tag` among an item's attributes, and `getClasses` / `readClass` list a class | `viewer.js`, `sheet/rows.js` (`elementIdOf`) |
+| `sheet-click-lights-all-three` | `page.render` takes a `canvas`, a `viewport` and a `transform`; the outlines sit on what was rendered | `sheet/sheet-view.js`, `sheet/sheet-page.js` |
+| `sheet-table-groups-and-checks` | nothing of a dependency's: the table and the kept state | `sheet/table.js` |
+| `sheet-offline-and-clean` | pdf.js fetches its worker, character maps, fonts and decoders from `pdfjs/` beside the page, and nothing else | `build.mjs` (`PDFJS_FILES`, `PDFJS_FOLDERS`), `sheet/sheet-view.js` (`pdfOptions`) |
+
 ## After an upgrade
 
 - **A new fragments version converts every cached model once more.** The cache key carries the fragments

@@ -30,12 +30,30 @@ namespace Modellvisaren.Views;
 /// The page holds SEVERAL models: every open adds one, <c>close</c> empties it.
 /// Each open carries an <c>id</c>, and the page's progress, opened and failed
 /// for it carry the same id back, so each says which file it is about.
+///
+/// The control hosts either of the bundle's two pages (<see cref="PageFile"/>):
+/// <c>index.html</c>, the model alone, or <c>sheet.html</c>, the Ritning page,
+/// which also takes sheet PDFs (<see cref="SetSheets"/>, served whole on
+/// <c>/sheet/</c>) and asks to have its state kept (<see cref="StateName"/>).
 /// </summary>
 public sealed partial class ModelViewer : UserControl
 {
     private const string ViewerHost = "viewer.modellvisaren";
 
     private const string ModelPath = "/model/";
+
+    private const string SheetPath = "/sheet/";
+
+    /// <summary>The page of the bundle this control shows: <c>index.html</c> or <c>sheet.html</c>. Set in XAML, before the control loads.</summary>
+    public string PageFile { get; set; } = "index.html";
+
+    /// <summary>
+    /// Where the page's own state is kept (<c>LocalState\state\{name}.json</c>),
+    /// for a page that asks for it; null keeps none. A file of the app's, not
+    /// the browser's storage: an update closes the app hard, and the browser
+    /// holds its writes back (Rumsdata, README).
+    /// </summary>
+    public string? StateName { get; set; }
 
     /// <summary>
     /// The largest piece of a model one request may carry. The model is NEVER
@@ -59,6 +77,7 @@ public sealed partial class ModelViewer : UserControl
         [".json"] = "application/json; charset=utf-8",
         [".txt"] = "text/plain; charset=utf-8",
         [".ifc"] = "application/octet-stream",
+        [".pdf"] = "application/pdf",
     };
 
     /// <summary>
@@ -86,6 +105,10 @@ public sealed partial class ModelViewer : UserControl
     /// still reaches the cache.
     /// </summary>
     private readonly HashSet<string> _writableKeys = new(StringComparer.Ordinal);
+
+    /// <summary>The sheet PDFs the Ritning page may fetch, and the one it shows.</summary>
+    private readonly List<(string Id, string Path, string Url)> _sheets = new();
+    private string? _currentSheet;
 
     private int _count;
     private string? _bundle;
@@ -124,6 +147,88 @@ public sealed partial class ModelViewer : UserControl
 
     /// <summary>The picked element as the page describes it (viewer/src/props.js); null when nothing is.</summary>
     public event EventHandler<JsonElement?>? Selected;
+
+    /// <summary>A sheet is on screen: its file, the ElementIds it draws something under, and those it marks at all.</summary>
+    public event EventHandler<(string Path, int Elements, int Marked)>? SheetOpened;
+
+    /// <summary>A sheet could not be shown, and why.</summary>
+    public event EventHandler<(string Path, string Reason)>? SheetFailed;
+
+    /// <summary>
+    /// The sheet PDFs of the Ritning page, replacing the ones before, and the
+    /// one to show (the last when null). Kept while the page is not ready yet.
+    /// </summary>
+    public void SetSheets(IReadOnlyList<string> paths, string? current)
+    {
+        _sheets.Clear();
+        foreach (var path in paths)
+        {
+            _count++;
+            _sheets.Add((_count.ToString(System.Globalization.CultureInfo.InvariantCulture), path,
+                $"https://{ViewerHost}{SheetPath}{_count}/{Uri.EscapeDataString(Path.GetFileName(path))}"));
+        }
+        _currentSheet = current;
+        if (!_started)
+        {
+            _ = StartAsync();
+            return;
+        }
+        PostSheets();
+    }
+
+    private void PostSheets()
+    {
+        var list = new JsonArray();
+        string? shown = null;
+        foreach (var sheet in _sheets)
+        {
+            list.Add(new JsonObject { ["id"] = sheet.Id, ["name"] = Path.GetFileName(sheet.Path), ["url"] = sheet.Url });
+            if (string.Equals(sheet.Path, _currentSheet, StringComparison.OrdinalIgnoreCase))
+            {
+                shown = sheet.Id;
+            }
+        }
+        Post(new JsonObject { ["type"] = "sheets", ["sheets"] = list, ["current"] = shown }.ToJsonString());
+    }
+
+    private string? StateFile => StateName is { } name ? Path.Combine(AppPaths.UserData, "state", name + ".json") : null;
+
+    /// <summary>What the page last asked to have kept, handed back to it when it is ready.</summary>
+    private void PostState()
+    {
+        try
+        {
+            if (StateFile is { } file && File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is { } value)
+            {
+                Post(new JsonObject { ["type"] = "state", ["value"] = value }.ToJsonString());
+            }
+        }
+        catch (Exception exception)
+        {
+            // An unreadable state is no state: the page starts plain.
+            DiagnosticLog.Write("sidans tillstånd: kunde inte läsas", exception);
+        }
+    }
+
+    /// <summary>Written beside itself and moved over: a hard close mid-write leaves the old file whole.</summary>
+    private void KeepState(JsonElement value)
+    {
+        if (StateFile is not { } file)
+        {
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            var beside = file + ".tmp";
+            File.WriteAllText(beside, value.GetRawText());
+            File.Move(beside, file, overwrite: true);
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("sidans tillstånd: kunde inte sparas", exception);
+        }
+    }
 
     /// <summary>
     /// Opens a model BESIDE the ones already open. Kept while the page is not
@@ -254,10 +359,15 @@ public sealed partial class ModelViewer : UserControl
             }
             _bundle = bundle;
 
+            // 2D canvases on the CPU: on the GPU, pdf.js's render of a sheet reached
+            // the GPU process in batches that froze the whole page for 100-600 ms
+            // (claude-kit patterns/webview2-canvas-gpu-stalls.md). The model is
+            // WebGL and is not touched by it. The same options for both pages:
+            // they share one user data folder, and so one browser process.
             var environment = await CoreWebView2Environment.CreateWithOptionsAsync(
                 browserExecutableFolder: null,
                 userDataFolder: Path.Combine(AppPaths.UserData, "EBWebView"),
-                options: new CoreWebView2EnvironmentOptions());
+                options: new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--disable-accelerated-2d-canvas" });
             View.DefaultBackgroundColor = Colors.Transparent;
             await View.EnsureCoreWebView2Async(environment);
             var core = View.CoreWebView2;
@@ -296,7 +406,7 @@ public sealed partial class ModelViewer : UserControl
             core.WebResourceRequested += OnResourceRequested;
             await WatchPageErrorsAsync(core);
 
-            core.Navigate($"https://{ViewerHost}/index.html?lang={Lang.Code}&theme={ThemeCode()}&spaces={(ViewerSettings.ShowSpaces ? 1 : 0)}");
+            core.Navigate($"https://{ViewerHost}/{PageFile}?lang={Lang.Code}&theme={ThemeCode()}&spaces={(ViewerSettings.ShowSpaces ? 1 : 0)}");
             View.Visibility = Visibility.Visible;
             Fallback.Visibility = Visibility.Collapsed;
             _started = true;
@@ -336,6 +446,7 @@ public sealed partial class ModelViewer : UserControl
         Fallback.Visibility = Visibility.Visible;
         Fallback.Text = text;
         _models.Clear();
+        _sheets.Clear();
         Lost?.Invoke(this, text);
     }
 
@@ -388,6 +499,12 @@ public sealed partial class ModelViewer : UserControl
             case "ready":
                 _ready = true;
                 _format = message.TryGetProperty("format", out var format) ? format.GetString() : null;
+                // The Ritning page: its kept state first, then its sheets.
+                PostState();
+                if (_sheets.Count > 0)
+                {
+                    PostSheets();
+                }
                 // The opens asked for before the page was ready, in their order.
                 foreach (var waiting in _models.FindAll(entry => !entry.Sent))
                 {
@@ -441,6 +558,28 @@ public sealed partial class ModelViewer : UserControl
                     ? item
                     : null);
                 break;
+            case "sheet-opened":
+                if (SheetOf(message) is { } shown)
+                {
+                    SheetOpened?.Invoke(this, (shown,
+                        message.TryGetProperty("elements", out var elements) && elements.ValueKind == JsonValueKind.Number ? elements.GetInt32() : 0,
+                        message.TryGetProperty("marked", out var marked) && marked.ValueKind == JsonValueKind.Number ? marked.GetInt32() : 0));
+                }
+                break;
+            case "sheet-failed":
+                var why = message.TryGetProperty("message", out var w) ? w.GetString() ?? string.Empty : string.Empty;
+                DiagnosticLog.Write("ritning", null, new[] { why, $"sheet  : {SheetOf(message) ?? "-"}" });
+                if (SheetOf(message) is { } unread)
+                {
+                    SheetFailed?.Invoke(this, (unread, why));
+                }
+                break;
+            case "state":
+                if (message.TryGetProperty("value", out var kept) && kept.ValueKind == JsonValueKind.Object)
+                {
+                    KeepState(kept);
+                }
+                break;
             default:
                 DiagnosticLog.Write("modellvisare", null, new[] { text });
                 break;
@@ -459,6 +598,14 @@ public sealed partial class ModelViewer : UserControl
     /// would have finished (2026-10-01, Operan A1-400, 1 368 MB: reported
     /// unresponsive 87 s in). It is logged and waited out.
     /// </summary>
+    /// <summary>The sheet a page message is about, by its id: its path.</summary>
+    private string? SheetOf(JsonElement message)
+    {
+        var id = message.TryGetProperty("id", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var found = _sheets.FindIndex(sheet => sheet.Id == id);
+        return found < 0 ? null : _sheets[found].Path;
+    }
+
     /// <summary>The entry whose cache key a page message names (`key`).</summary>
     private Entry? KeyHolder(JsonElement message) =>
         message.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String
@@ -668,6 +815,12 @@ public sealed partial class ModelViewer : UserControl
         {
             // Never the whole model in one response; see SliceBytes.
             return null;
+        }
+        // A sheet PDF, whole (tens of MB at most), only by the exact URL handed out.
+        var sheet = _sheets.FindIndex(served => string.Equals(uri, served.Url, StringComparison.Ordinal));
+        if (sheet >= 0)
+        {
+            return File.Exists(_sheets[sheet].Path) ? _sheets[sheet].Path : null;
         }
         if (_bundle is null || !Uri.TryCreate(uri, UriKind.Absolute, out var address))
         {

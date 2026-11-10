@@ -24,3 +24,5 @@ node_modules/
 *.pfx
 *.cer
 update-token.txt
+# ...and the canary sheet, written by viewer/test/fixtures/make-sheet.mjs
+!viewer/test/fixtures/*.pdf
