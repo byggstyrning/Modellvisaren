@@ -1,20 +1,25 @@
 /**
  * The element table in IfcCSV's terms.
  *
- * IfcCSV (IfcOpenShell, https://docs.ifcopenshell.org/ifccsv.html) writes a
- * spreadsheet straight from an IFC file: a QUERY says which elements, and each
+ * IfcCSV (IfcOpenShell, https://docs.ifcopenshell.org/ifccsv.html) makes a
+ * spreadsheet straight from an IFC file: a QUERY says which elements, each
  * column is an ATTRIBUTE, a path into the element (`Name`, `type.Name`,
- * `Pset_WallCommon.FireRating`). This module says the table that way. What the
- * app writes out is then the file IfcCSV writes, and the template it makes
- * (the "mall") is the one IfcCSV's own tools read - so the same table can be
- * made again from any IFC, without this app (docs/BESLUT.md 25).
+ * `Pset_WallCommon.FireRating`), and each column can be grouped on, summed,
+ * sorted. This module says the table that way: its DESIGN (`designOf`) is the
+ * table as the person has set it up - the columns shown, what it is grouped on,
+ * how it is ordered - in IfcCSV's words, and `tableOf` is the rows that design
+ * gives. The design, written out without the rows, is the mall: from it the
+ * same table is made again from an IFC, in a pipeline, without this app
+ * (tools/table_from_mall.py; docs/BESLUT.md 25).
  *
- * Pure: no DOM, no viewer. The spellings below are not taken from the manual:
- * each was put to the real thing (tools/check_ifccsv.py runs them through
- * ifcopenshell's selector), and test/ifccsv.test.mjs holds them still.
+ * Pure: no DOM, no viewer. The spellings of names are not taken from the
+ * manual: each was put to the real IfcCSV (tools/check_ifccsv.py runs them
+ * through ifcopenshell's selector), and test/ifccsv.test.mjs holds them still.
+ * The same script holds `tableOf` and tools/table_from_mall.py to one another:
+ * what is said here about grouping and order is said there again, in Python.
  */
 
-import { ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN } from "./rows.js";
+import { ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, compareValues, summedColumns } from "./rows.js";
 
 /** The IfcCSV the spellings were last checked against (tools/check_ifccsv.py). */
 export const CHECKED_WITH = "IfcCSV 0.9.0, IfcOpenShell 0.9.0";
@@ -136,35 +141,192 @@ export function queryOf(name, { subclassed = false } = {}) {
   return subclassed ? `${cls}, query:class=${cls}` : cls;
 }
 
+/** What a column can be to a grouped table, in IfcCSV's own words, and to the table's last row and its order. */
+export const GROUPINGS = ["NONE", "GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES"];
+export const SUMMARIES = ["NONE", "SUM", "AVERAGE", "MIN", "MAX"];
+export const SORTS = ["NONE", "ASC", "DESC"];
+
 /**
- * The table as IfcCSV writes it.
+ * The table's design: the table as the person has set it up, in IfcCSV's
+ * terms. `{ includeGlobalId, columns }`, each column
+ * `{ attribute, header, from, column, group, variesValue, summary, sort, sortRank, formatting }`.
  *
- *   columns  what each written column is: `{ header, attribute, from, column }`,
- *            the GlobalId first (`column` null), then the columns IfcCSV gives,
- *            each under its attribute as the header - IfcCSV's own default, and
- *            what lets the file be read back by it - and last the columns it
- *            cannot give, under the table's own name for them
- *   rows     a list of cells per row, in that order: a number where the model
- *            has one, text, or "" for nothing
+ *   columns        the columns the table shows, in their order
+ *   groupColumns   the columns it is grouped on, outermost first (one may be hidden)
+ *   rows           the rows it lists: they say which columns the table sums
+ *   sort           `{ column, desc }` or null
+ *   varies         the word for "these differ" (Varierar)
  *
- * Booleans are the IFC words TRUE and FALSE and a missing value is empty, as
- * the table shows them; the template sets IfcCSV to the same.
+ * NOT GROUPED, the design is a row an element: the GlobalId first, then the
+ * columns shown, each under its attribute.
+ *
+ * GROUPED, it is a row a group, which is what IfcCSV's grouping makes and what
+ * the table shows with its groups closed: the columns it is grouped on (GROUP),
+ * then `count` - IfcCSV's own attribute, 1 for every element - summed, which is
+ * how many the group holds, then the other columns shown: SUM where the table
+ * sums (a length, an area, a volume), and VARIES for the rest - the value when
+ * the whole group has one, the word for "these differ" when not. No GlobalId: a
+ * row is several elements.
+ *
+ * The order is the table's: its groups by the value they are grouped on, or by
+ * their sum when the table is sorted on a summed column; ungrouped, by the
+ * column it is sorted on, and by its first column when it is sorted on none
+ * (the order a model happens to list its elements in cannot be made again).
+ *
+ * A column IfcCSV cannot give (attributeOf) is in the design last, for the
+ * table the app writes; the mall leaves it out.
  */
-export function writeTable({ columns, rows }) {
-  const attributes = new Set(columns.filter((c) => c.group === ATTRIBUTES).map((c) => c.name));
-  const described = columns.map((column) => ({ column, ...attributeOf(column, attributes) }));
-  const written = [
-    { header: "GlobalId", attribute: "GlobalId", from: "id", column: null },
-    ...described.filter((d) => d.attribute !== null).map((d) => ({ header: d.attribute, ...d })),
-    ...described.filter((d) => d.attribute === null).map((d) => ({
-      header: d.from === "file" ? d.column.name : `${d.column.group} · ${d.column.name}`, ...d,
-    })),
-  ];
-  const cell = (value) => (typeof value === "number" ? (Number.isFinite(value) ? value : "") : value === null || value === undefined ? "" : String(value));
-  return {
-    columns: written,
-    rows: rows.map((row) => written.map((w) => (w.column ? cell(row.values[w.column.key]) : row.guid))),
+export function designOf({ columns, groupColumns = [], rows = [], sort = null, varies = "Varies" }) {
+  const attributes = new Set([...columns, ...groupColumns].filter((c) => c.group === ATTRIBUTES).map((c) => c.name));
+  const spec = (column, group) => {
+    const what = attributeOf(column, attributes);
+    return {
+      attribute: what.attribute,
+      header: what.attribute ?? (what.from === "file" ? column.name : `${column.group} · ${column.name}`),
+      from: what.from,
+      column,
+      group,
+      variesValue: group === "VARIES" ? varies : "",
+      summary: "NONE",
+      sort: "NONE",
+      sortRank: null,
+      formatting: "{{value}}",
+    };
   };
+  const grouped = groupColumns.length > 0;
+  let specs;
+  if (grouped) {
+    const keys = new Set(groupColumns.map((c) => c.key));
+    const summed = summedColumns(columns, rows);
+    specs = [
+      ...groupColumns.map((c) => spec(c, "GROUP")),
+      { ...spec({ group: ATTRIBUTES, name: "count" }, "SUM"), from: "count", column: null },
+      ...columns.filter((c) => !keys.has(c.key)).map((c) => spec(c, summed.has(c.key) ? "SUM" : "VARIES")),
+    ];
+  } else {
+    specs = columns.map((c) => spec(c, "NONE"));
+  }
+  specs = [...specs.filter((s) => s.attribute !== null), ...specs.filter((s) => s.attribute === null)];
+
+  const order = [];
+  const by = (found, desc) => {
+    if (found && !order.some((o) => o.spec === found)) {
+      order.push({ spec: found, desc: Boolean(desc) });
+    }
+  };
+  const sorted = sort ? specs.find((s) => s.column?.key === sort.column) : null;
+  if (grouped) {
+    const groups = specs.filter((s) => s.group === "GROUP");
+    const innermost = groups[groups.length - 1];
+    for (const outer of groups.slice(0, -1)) {
+      by(outer, sorted === outer && sort.desc);
+    }
+    if (sorted?.group === "SUM") {
+      by(sorted, sort.desc);
+    }
+    by(innermost, sorted === innermost && sort.desc);
+  } else {
+    by(sorted ?? specs[0], sorted ? sort.desc : false);
+  }
+  order.forEach(({ spec: found, desc }, i) => {
+    found.sort = desc ? "DESC" : "ASC";
+    found.sortRank = i + 1;
+  });
+  return { includeGlobalId: !grouped, columns: specs };
+}
+
+/** A sum or a mean without the noise of adding: twelve digits, as every number of the table has. */
+const tidy = (number) => (Number.isInteger(number) ? number : Number(number.toPrecision(12)));
+
+/** One value of a group of rows, as the column's grouping says. */
+function gather(values, spec) {
+  // From the least up: a sum then comes out the same whatever order the elements are in, to the last digit.
+  // The script that makes the table from an IFC meets them in another order, and its file is to be this one.
+  const numbers = values.filter((v) => typeof v === "number").sort((a, b) => a - b);
+  switch (spec.group) {
+    case "SUM":
+      return tidy(numbers.reduce((sum, v) => sum + v, 0));
+    case "AVERAGE":
+      return numbers.length > 0 ? tidy(numbers.reduce((sum, v) => sum + v, 0) / numbers.length) : "";
+    case "MIN":
+      return numbers.length > 0 ? Math.min(...numbers) : "";
+    case "MAX":
+      return numbers.length > 0 ? Math.max(...numbers) : "";
+    case "CONCAT": {
+      // Each value once, in the table's order: IfcCSV's own comes out in another order every run.
+      const seen = new Map(values.filter((v) => v !== "").map((v) => [`${typeof v}${v}`, v]));
+      return [...seen.values()].sort(compareValues).map(String).join(", ");
+    }
+    case "VARIES":
+      return values.every((v) => v === values[0]) ? values[0] : spec.variesValue;
+    default:
+      // GROUP: the value the rows share. NONE in a grouped table: the first row's, whichever that is.
+      return values[0];
+  }
+}
+
+/**
+ * The rows a design gives, from the table's rows: `{ headers, rows }`, each
+ * row a list of cells - a number where the model has one, text, or "" for
+ * nothing. tools/table_from_mall.py gives the same rows from an IFC.
+ *
+ * Grouped when any column has a grouping: the rows that agree in every GROUP
+ * column are one row. Ordered by the columns that have a sort, in the order
+ * of their rank, a row without a value last whichever way; rows that are still
+ * level, by their cells from the left.
+ */
+export function tableOf(design, rows) {
+  const specs = design.columns;
+  const cell = (row, spec) => {
+    if (spec.from === "count") {
+      return 1;
+    }
+    const value = row.values[spec.column.key];
+    return typeof value === "number" ? (Number.isFinite(value) ? value : "") : value === null || value === undefined ? "" : String(value);
+  };
+  const lead = design.includeGlobalId ? 1 : 0;
+  let lines = rows.map((row) => [...(lead ? [row.guid] : []), ...specs.map((spec) => cell(row, spec))]);
+
+  if (specs.some((spec) => spec.group !== "NONE")) {
+    const groups = new Map();
+    for (const line of lines) {
+      const key = JSON.stringify(specs.flatMap((spec, c) => (spec.group === "GROUP" ? [typeof line[lead + c], line[lead + c]] : [])));
+      const members = groups.get(key);
+      if (members) {
+        members.push(line);
+      } else {
+        groups.set(key, [line]);
+      }
+    }
+    lines = [...groups.values()].map((members) => [
+      ...(lead ? [members[0][0]] : []),
+      ...specs.map((spec, c) => gather(members.map((line) => line[lead + c]), spec)),
+    ]);
+  }
+
+  const keys = specs
+    .map((spec, c) => ({ at: lead + c, desc: spec.sort === "DESC", rank: spec.sort === "NONE" ? null : spec.sortRank ?? Infinity }))
+    .filter((key) => key.rank !== null)
+    // By rank, and from the left among those without one.
+    .sort((a, b) => (a.rank === b.rank ? a.at - b.at : a.rank - b.rank));
+  lines.sort((x, y) => {
+    for (const { at, desc } of keys) {
+      const emptyX = x[at] === "";
+      const emptyY = y[at] === "";
+      const order = emptyX || emptyY ? Number(emptyX) - Number(emptyY) : (desc ? -1 : 1) * compareValues(x[at], y[at]);
+      if (order !== 0) {
+        return order;
+      }
+    }
+    for (let at = 0; at < x.length; at++) {
+      const order = compareValues(x[at], y[at]);
+      if (order !== 0) {
+        return order;
+      }
+    }
+    return 0;
+  });
+  return { headers: [...(lead ? ["GlobalId"] : []), ...specs.map((spec) => spec.header)], rows: lines };
 }
 
 /**
@@ -179,75 +341,4 @@ export function toCsv(headers, rows, delimiter = ",") {
     return text.includes(delimiter) || /["\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return [headers, ...rows].map((row) => row.map(field).join(delimiter)).join("\r\n") + "\r\n";
-}
-
-/**
- * How IfcCSV is to order the rows, as the table has them: by the columns it is
- * grouped on, then by the one it is sorted on: `[{ attribute, order }]`, the
- * first the outermost. ONLY columns of text. IfcCSV sorts a column that mixes
- * numbers and missing values by comparing a number with a text, and stops
- * (TypeError); so does its own default order, by the first column, which is
- * why an order is always named here when a column of text can carry it.
- */
-export function orderOf({ columns, rows, sort, groupBy }) {
-  const text = (w) => w.column && w.attribute !== null && !rows.some((row) => typeof row.values[w.column.key] === "number");
-  const order = [];
-  for (const key of [...groupBy, ...(sort ? [sort.column] : [])]) {
-    const found = columns.find((w) => w.column?.key === key);
-    if (found && text(found) && !order.some((o) => o.attribute === found.attribute)) {
-      order.push({ attribute: found.attribute, order: sort?.column === key && sort.desc ? "DESC" : "ASC" });
-    }
-  }
-  if (order.length === 0) {
-    const first = columns.find(text);
-    if (first) {
-      order.push({ attribute: first.attribute, order: "ASC" });
-    }
-  }
-  return order;
-}
-
-/**
- * The template: what Bonsai saves and loads as its "json template for CSV
- * export" (Save / Load CSV Settings), field for field as its loader reads them
- * (bonsai/bim/module/csv/operator.py: `query`, `attributes` each with name,
- * header, sort, group, summary and formatting, and `settings`). Every field is
- * there, because the loader asks for each by name. What it does not ask for it
- * leaves alone: `about`, and `ifc` on a column, are for a person reading the
- * file.
- *
- *   query     which elements (queryOf)
- *   columns   writeTable's, without the GlobalId (IfcCSV puts it first itself)
- *             and without what IfcCSV cannot give
- *   order     orderOf
- *   explain   `(written) => text`: where in the IFC a column's value lies
- */
-export function templateOf({ query, columns, order = [], format = "xlsx", about = {}, explain = () => "" }) {
-  return {
-    about,
-    query,
-    attributes: columns.filter((w) => w.column && w.attribute !== null).map((w) => ({
-      name: w.attribute,
-      header: w.header,
-      sort: order.find((o) => o.attribute === w.attribute)?.order ?? "NONE",
-      group: "NONE",
-      summary: "NONE",
-      formatting: "{{value}}",
-      ifc: explain(w),
-    })),
-    settings: {
-      should_generate_svg: false,
-      should_preserve_existing: false,
-      include_global_id: true,
-      // As the table shows them: nothing for a value that is not there, the IFC words for yes and no.
-      null_value: "",
-      empty_value: "",
-      true_value: "TRUE",
-      false_value: "FALSE",
-      concat_value: ", ",
-      csv_delimiter: ",",
-      format,
-      csv_custom_delimiter: "",
-    },
-  };
 }

@@ -516,7 +516,15 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
      */
     get arrangement() {
       derive();
-      return { columns: [...columns], rows: rowsInOrder(shown, groups), sort, groupBy: [...groupBy], query, of: rows.length };
+      return {
+        columns: [...columns],
+        rows: rowsInOrder(shown, groups),
+        sort,
+        // The columns the table is grouped on, outermost first: one of them can be hidden and still group.
+        groupColumns: groupBy.map((key) => allColumns.find((c) => c.key === key)).filter(Boolean),
+        query,
+        of: rows.length,
+      };
     },
     destroy() {
       root.remove();

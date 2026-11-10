@@ -37,7 +37,8 @@
  *                {type:"state", value}                          keep this (the checkmarks, the table's arrangement)
  *                {type:"reveal"}                                the file last saved: show it in its folder
  *                POST ./export/{file name}, the file as the body: a file for the person to keep (the table as Excel
- *                or CSV, its mall); the app asks where and answers {saved, name, path} (host.js `saveFile`)
+ *                or CSV, or its mall: the same workbook without the values); the app asks where and answers
+ *                {saved, name, path} (host.js `saveFile`)
  *
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?version= (the app's, for what it writes out). In the bench
  * (harness.mjs), `?model=/model/x.ifc&sheet=/sheet/x.pdf` opens both, and the
@@ -90,14 +91,14 @@ app.innerHTML = `
       <span class="sp-count"></span>
       <span class="sp-grow"></span>
       <span class="sp-saved" hidden><span class="sp-saved-text"></span><button type="button" class="sp-reveal" hidden>${t("Visa i mappen", "Show in folder")}</button></span>
-      <select class="sp-export" title="${t("Skriv ut tabellen som en fil, eller dess mall: det som behövs för att skapa samma tabell ur en IFC-fil med IfcCSV", "Write the table out as a file, or its template: what it takes to make the same table from an IFC file with IfcCSV")}">
+      <select class="sp-export" title="${t("Skriv ut tabellen som den är uppställd (kolumner, gruppering, sortering), eller dess mall: samma uppställning utan värdena, som tabellen byggs ur en IFC-fil med", "Write the table out as it is set up (columns, grouping, order), or its template: the same set-up without the values, which the table is made from an IFC file with")}">
         <option value="">${t("Exportera…", "Export…")}</option>
-        <optgroup label="${t("Tabellen", "The table")}">
+        <optgroup label="${t("Tabellen, med värden", "The table, with its values")}">
           <option value="xlsx">Excel (.xlsx)</option>
           <option value="csv">CSV (.csv)</option>
         </optgroup>
-        <optgroup label="${t("Mall: skapa tabellen ur en IFC", "Template: make the table from an IFC")}">
-          <option value="mall">${t("Mall för IfcCSV (.zip)", "Template for IfcCSV (.zip)")}</option>
+        <optgroup label="${t("Tabellens mall, utan värden", "The table's template, without values")}">
+          <option value="mall">${t("Mall (.xlsx)", "Template (.xlsx)")}</option>
         </optgroup>
       </select>
     </div>
@@ -513,8 +514,8 @@ function applyStates() {
 
 /**
  * What an export is told (mall.js): the class, the table as the person has
- * arranged it - the columns shown, the rows listed, in their order - and where
- * it is from.
+ * set it up - the columns shown, what it is grouped and sorted on, the rows
+ * listed - and where it is from.
  */
 function exportInput() {
   const arranged = table.arrangement;
@@ -526,7 +527,7 @@ function exportInput() {
     columns: arranged.columns,
     rows: arranged.rows,
     sort: arranged.sort,
-    groupBy: arranged.groupBy,
+    groupColumns: arranged.groupColumns,
     search: arranged.query.trim(),
     total: current.rows.length,
     onSheet: onlySheet() ? sheets.find((s) => s.id === sheetId)?.name ?? null : null,
@@ -538,7 +539,7 @@ function exportInput() {
 
 let exporting = false;
 
-/** Writes the table out as `kind` ("xlsx", "csv" or "mall") and hands the file to the person. */
+/** Writes the table out as `kind` ("xlsx" or "csv"), or its mall ("mall"), and hands the file to the person. */
 async function exportTable(kind) {
   if (exporting || !current.key) {
     return;

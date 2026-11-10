@@ -84,30 +84,40 @@ whose shape is not a public promise and changed between major versions (the path
 | `sheet-optional` | nothing of a dependency's: without a sheet the page is the model and the table | `sheet/sheet-page.js`, `sheet.css` (`sp-no-sheet`) |
 | `sheet-as-the-app` | nothing of a dependency's: the page's messages with the app, played by a stand-in `chrome.webview` (`test/canary/as-app.mjs`), which the bench's own way in does not exercise | `sheet/sheet-page.js`, `host.js`, `app/Views/ModelViewer.xaml.cs` |
 | `sheet-table-groups-and-checks` | nothing of a dependency's: the table and the kept state | `sheet/table.js` |
-| `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
+| `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; the table's own grouping control is what the export groups on; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `sheet/ifccsv.js` (`designOf`), `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
 | `sheet-export-as-the-app` | nothing of a dependency's: in the app the file is POSTed to `./export/{name}` and the answer says where it was saved; `reveal` asks the app to show it | `host.js` (`saveFile`), `sheet/sheet-page.js` (`exportTable`), `app/Views/ModelViewer.xaml.cs` (`SaveExport`) |
 | `sheet-offline-and-clean` | pdf.js fetches its worker, character maps, fonts and decoders from `pdfjs/` beside the page, and nothing else | `build.mjs` (`PDFJS_FILES`, `PDFJS_FOLDERS`), `sheet/sheet-view.js` (`pdfOptions`) |
 
 ### IfcCSV (the Ritning page's export)
 
-Not a dependency: nothing of IfcCSV or IfcOpenShell is in the bundle. The page writes its table "as IfcCSV
-writes it" and makes a template IfcCSV reads, by its own hand (`sheet/ifccsv.js`, `sheet/mall.js`; BESLUT 25).
-What it leans on is IfcCSV's and IfcOpenShell's BEHAVIOUR, which no check in the release can see, because the
-release has no Python:
+Not a dependency: nothing of IfcCSV or IfcOpenShell is in the bundle. The page writes its table in IfcCSV's
+terms and a mall from which `tools/table_from_mall.py` makes the same table from an IFC, with IfcCSV
+(`sheet/ifccsv.js`, `sheet/mall.js`; BESLUT 25). What that leans on is IfcCSV's and IfcOpenShell's BEHAVIOUR,
+which no check in the release can see, because the release has no Python:
 
 - how the selector reads an attribute path (`get_element_grammar`, `_get_element_value`): which characters a
   name can hold as it stands, that a quoted name loses its backslashes, the words it reads as its own (`type`,
-  `count`, `class` ...), that a property named `id` is thrown away;
+  `count`, `class` ...), that a property named `id` is thrown away, and that `count` is 1 for an element;
 - the `query:` facet, which is how the mall asks for one class without its subclasses;
-- `IfcCsv.export`'s arguments and what it writes for a missing value, yes and no, and a list;
-- Bonsai's template: the fields `ImportCsvAttributes` asks for by name.
+- `IfcCsv.export` with `output=None, format=None`: the values are then in `results`, a row an element with the
+  GlobalId first, and what it writes for a missing value, yes and no, and a list;
+- Python's own arithmetic: the script adds a group's numbers one after the other, from the least up, because
+  the page does (`sum` carries the rounding along since Python 3.12, and the two then differ in the twelfth
+  digit now and then).
 
 `python tools/check_ifccsv.py` checks all of it against whatever IfcCSV is installed (it needs
-`pip install ifcopenshell ifccsv pandas openpyxl`, and node). `test/fixtures/ifccsv-names.json` is the list of
-awkward names with the spelling each must have: `npm test` holds the code to the file, the script holds the
-file to IfcCSV. **Run it when IfcCSV or IfcOpenShell has a new version**, and when `ifccsv.js` or `mall.js`
-changes; then write the version it passed with into `CHECKED_WITH` (`sheet/ifccsv.js`), which the mall prints.
-Last passed: IfcCSV 0.9.0, IfcOpenShell 0.9.0.post1, 2026-11-10.
+`pip install ifcopenshell ifccsv openpyxl`, and node): the spellings of `test/fixtures/ifccsv-names.json`
+(`npm test` holds the code to that file, the script holds the file to IfcCSV), and the page's own code against
+`tools/table_from_mall.py` on a model it makes - the CSV byte for byte. With a model and an exported table it
+compares a real export the same way. **Run it when IfcCSV or IfcOpenShell has a new version**, and when
+`ifccsv.js`, `mall.js`, `rows.js` (`compareValues`) or the script changes; then write the version it passed with
+into `CHECKED_WITH` (`sheet/ifccsv.js`), which the mall prints. Last passed: IfcCSV 0.9.0, IfcOpenShell
+0.9.0.post1, Python 3.12, 2026-11-10.
+
+**The page and the script say the same rules twice**, in JavaScript and in Python: how a group's values are
+gathered (`gather`), the one order of values (`compareValues`), how a number is printed (`String(n)` there,
+`js_number` here), the mall's words (`COLUMN_WORDS`, `MALL_FORMAT`). A change to one is a change to the other,
+and `MALL_FORMAT` is raised when a mall written before can no longer be read the same way.
 
 ## After an upgrade
 

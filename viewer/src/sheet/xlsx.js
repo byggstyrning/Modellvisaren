@@ -8,13 +8,15 @@
  * in the cell itself (inline), not in a shared table: one pass, and Excel,
  * pandas and openpyxl all read it.
  *
- * A sheet: `{ name, rows, widths?, freeze?, filter?, texts? }`
+ * A sheet: `{ name, rows, widths?, freeze?, filter?, texts?, lists? }`
  *   rows     lists of cells; a cell is a number, a text, null or "" for none,
  *            or `{ value, style }` with a style of STYLES
  *   widths   the columns' widths, in characters (the rest are Excel's own)
  *   freeze   the top rows that stay when the sheet is scrolled
  *   filter   the first row is a heading with a filter on every column
  *   texts    numbers kept as text are meant so (Tag "3496806"): no warning
+ *   lists    cells that take one of a few words, each `{ ref: "C18:C40", values: [...] }`:
+ *            Excel offers the words in the cell and refuses another
  */
 
 import { zip } from "./zip.js";
@@ -126,6 +128,11 @@ function sheetXml(sheet) {
   let tail = `${piece}</sheetData>`;
   if (sheet.filter && rows.length > 0 && columns > 0) {
     tail += `<autoFilter ref="A1:${last}"/>`;
+  }
+  if (sheet.lists?.length > 0) {
+    // The words in the formula itself, in quotes: no other cells to point at, and at most 255 characters.
+    tail += `<dataValidations count="${sheet.lists.length}">${sheet.lists.map((list) =>
+      `<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${list.ref}"><formula1>${xml(`"${list.values.join(",")}"`)}</formula1></dataValidation>`).join("")}</dataValidations>`;
   }
   if (sheet.texts && rows.length > 0 && columns > 0) {
     tail += `<ignoredErrors><ignoredError sqref="A1:${last}" numberStoredAsText="1"/></ignoredErrors>`;

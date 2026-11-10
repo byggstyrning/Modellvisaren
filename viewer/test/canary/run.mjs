@@ -936,8 +936,8 @@ try {
     return state.count;
   });
 
-  await check("sheet-export-files", "the page writes the table out itself: CompressionStream(\"deflate-raw\") packs a workbook that reads back, web-ifc's classes still say which class has classes under it (the mall's query, after minifying), and the export menu hands the file over as a download", async () => {
-    const made = await sheetPage.evaluate(async () => {
+  await check("sheet-export-files", "the page writes the table out itself: CompressionStream(\"deflate-raw\") packs a workbook that reads back; web-ifc's classes still say which class has classes under it (the mall's query, after minifying); the table's own grouping is the export's; and the export menu hands the file over as a download", async () => {
+    const exported = () => sheetPage.evaluate(async () => {
       const out = {};
       for (const kind of ["xlsx", "csv", "mall"]) {
         const file = await window.bench.export(kind);
@@ -949,28 +949,45 @@ try {
       }
       return out;
     });
-    const bytes = (kind) => new Uint8Array(Buffer.from(made[kind].base64, "base64"));
-    const book = unzip(bytes("xlsx"));
+    const made = await exported();
+    const bytes = (files, kind) => new Uint8Array(Buffer.from(files[kind].base64, "base64"));
+    const sheets = (packed) => {
+      const names = [...packed.find((f) => f.name === "xl/workbook.xml").text.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1]);
+      return Object.fromEntries(names.map((name, i) => [name, packed.find((f) => f.name === `xl/worksheets/sheet${i + 1}.xml`).text]));
+    };
+    const book = unzip(bytes(made, "xlsx"));
     expect(book[0].name === "[Content_Types].xml" && book.some((f) => f.method === 8), `the workbook's parts: ${book.map((f) => `${f.name}:${f.method}`).join(" ")}`);
-    const table = book.find((f) => f.name === "xl/worksheets/sheet1.xml").text;
+    const table = sheets(book);
+    expect(Object.keys(table).join() === "IfcWall,Mall", `the table's sheets: ${Object.keys(table).join()}`);
     // Wall A: its Tag is text, its length a number, and yes is the IFC word.
-    expect(table.includes(">1001</t>") && table.includes("<v>10000</v>") && table.includes(">TRUE</t>"), `the table's sheet: ${table.slice(0, 600)}`);
-    expect(book.some((f) => f.name === "xl/worksheets/sheet2.xml" && f.text.includes("IfcCSV")), "the sheet that explains the table");
-    const csv = new TextDecoder().decode(bytes("csv"));
+    expect(table.IfcWall.includes(">1001</t>") && table.IfcWall.includes("<v>10000</v>") && table.IfcWall.includes(">TRUE</t>"), `the table's sheet: ${table.IfcWall.slice(0, 600)}`);
+    const csv = new TextDecoder().decode(bytes(made, "csv"));
     expect(csv.startsWith("GlobalId,Name,type.Name,") && csv.includes("Pset_WallCommon.FireRating") && csv.includes("Qto_WallBaseQuantities.Length")
       && csv.split("\r\n").length === 4, `the CSV: ${csv.slice(0, 300)}`);
-    const mall = unzip(bytes("mall"));
-    const template = JSON.parse(mall.find((f) => f.name.endsWith(".json")).text);
-    expect(template.query === "IfcWall, query:class=IfcWall", `the mall's query: ${template.query}`);
-    expect(mall.length === 4 && mall.some((f) => f.name.endsWith(".py")) && mall.some((f) => f.name.endsWith(".xlsx")), `the mall's files: ${mall.map((f) => f.name).join(", ")}`);
-    expect(template.attributes.some((a) => a.name === "type.Name") && template.attributes.every((a) => a.header === a.name), "the template's columns");
+    // The mall: the same workbook without the values, and what the table is said first.
+    const mall = sheets(unzip(bytes(made, "mall")));
+    expect(Object.keys(mall).join() === "Mall,IfcWall", `the mall's sheets: ${Object.keys(mall).join()}`);
+    expect(mall.Mall.includes(">IfcWall, query:class=IfcWall</t>"), "the mall's query asks for the class alone: IfcWall has classes under it");
+    expect(mall.Mall.includes(">type.Name</t>") && mall.Mall.includes(">attribute</t>") && mall.Mall.includes("<dataValidations"), "the mall lists the table's columns under the script's words");
+    expect(mall.IfcWall.includes(">GlobalId</t>") && !mall.IfcWall.includes('<row r="2">'), "the mall's table is its headings alone");
+    expect(!Object.values(mall).join("").includes(">1001</t>") && !mall.Mall.includes("Canary AB"), "the mall holds none of the model's values");
+    // Grouped with the table's own control, the export is a row a group: how many, and the sums.
+    const typeKey = await sheetPage.evaluate(() => [...document.querySelectorAll(".tb-add option")].find((o) => o.textContent === "Typ")?.value);
+    await sheetPage.selectOption(".tb-add", typeKey);
+    const grouped = await exported();
+    const groupedCsv = new TextDecoder().decode(bytes(grouped, "csv"));
+    expect(groupedCsv.startsWith("type.Name,count,Name,") && groupedCsv.split("\r\n").length === 3 && groupedCsv.includes("\r\nWall type 200,2,Varierar,"), `grouped: ${groupedCsv.slice(0, 300)}`);
+    const groupedMall = sheets(unzip(bytes(grouped, "mall")));
+    expect(groupedMall.Mall.includes(">GROUP</t>") && groupedMall.Mall.includes(">count</t>") && groupedMall.Mall.includes(">VARIES</t>")
+      && groupedMall.IfcWall.includes(">count</t>") && !groupedMall.IfcWall.includes(">GlobalId</t>"), "the grouped table's mall says the grouping, and has no GlobalId");
+    await sheetPage.click(".tb-chip [data-ungroup]");
     // Through the menu: out of the app, the file is a download.
     const [download] = await Promise.all([sheetPage.waitForEvent("download", { timeout: 30000 }), sheetPage.selectOption(".sp-export", "csv")]);
     const saved = await readFile(await download.path(), "utf8");
     expect(download.suggestedFilename() === made.csv.name && saved === csv, `downloaded ${download.suggestedFilename()}, ${saved.length} characters`);
     await sheetPage.waitForFunction(() => /Sparad/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 10000 });
     expect(await sheetPage.evaluate(() => document.querySelector(".sp-export").value) === "", "the menu shows its heading again");
-    return `${made.xlsx.name}, ${made.csv.name}, ${made.mall.name}; ${template.query}`;
+    return `${made.xlsx.name}, ${made.csv.name}, ${made.mall.name}; grouped: ${groupedCsv.split("\r\n")[1].slice(0, 40)}`;
   });
 
   await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {

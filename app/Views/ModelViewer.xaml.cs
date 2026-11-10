@@ -37,7 +37,7 @@ namespace Modellvisaren.Views;
 /// <c>/sheet/</c>), is told which of its three views are open
 /// (<see cref="SetPanes"/>) and asks to have its state kept (<see cref="StateName"/>).
 /// A page can also hand over a file it has made for the person to keep (the
-/// Ritning page's table as Excel or CSV, and its mall): it POSTs the file to
+/// Ritning page's table as Excel or CSV, and its mall, a workbook): it POSTs the file to
 /// <c>/export/</c> and the app asks where to save it (<see cref="SaveExport"/>).
 /// </summary>
 public sealed partial class ModelViewer : UserControl
@@ -52,13 +52,13 @@ public sealed partial class ModelViewer : UserControl
 
     /// <summary>
     /// The kinds of file a page may hand over to be saved, and what the save
-    /// dialog calls each. Nothing else is taken: a table, and a zip of a mall.
+    /// dialog calls each. Nothing else is taken: a table as a workbook or as
+    /// CSV, and its mall, which is a workbook too.
     /// </summary>
     private static readonly Dictionary<string, (string Sv, string En)> Exportable = new(StringComparer.OrdinalIgnoreCase)
     {
         [".xlsx"] = ("Excel-arbetsbok", "Excel workbook"),
         [".csv"] = ("CSV-fil", "CSV file"),
-        [".zip"] = ("Zip-arkiv", "Zip archive"),
     };
 
     /// <summary>The file a page last handed over and the person saved: what its <c>reveal</c> shows.</summary>

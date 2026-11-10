@@ -5,8 +5,9 @@ properties appear in a native pane beside the model: the attributes, the propert
 the property sets of its type.
 
 A second tab, *Ritning*, puts a sheet PDF exported from Revit beside the model and a table of its elements,
-joined by the Revit ElementId ([below](#the-ritning-tab)). The table is written out as Excel or CSV in IfcCSV's
-form, with a mall that lets anyone make the same table from an IFC file.
+joined by the Revit ElementId ([below](#the-ritning-tab)). The table is written out as Excel or CSV as it is set
+up there, in IfcCSV's terms, and so is its mall: the same set-up without the values, from which a pipeline makes
+the table again from an IFC file.
 
 It is a WinUI 3 app (Windows App SDK 1.8, packaged as MSIX) with the model view in a WebView2. The view is
 [That Open Engine](https://github.com/ThatOpen) (`@thatopen/components`, `@thatopen/fragments`) on three.js,
@@ -141,7 +142,7 @@ or files a row is from. One sheet is shown at a time; each is fitted to the mode
 | Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
 | Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes; a click on it lights its elements. |
 | Sort, search, choose columns | a click on a column header; the search box; the gear |
-| Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall för IfcCSV (.zip)* (below) |
+| Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
 | Hide an element | the eye on its row or its group: it goes from the sheet and the model |
 | Check elements off | the checkbox on a row or a group (Shift+click ranges). Checked elements are green on the sheet and in the model, and the checkmarks are kept between sessions. |
 | Move on the sheet | drag to pan, wheel to zoom, double-click or *Hela bladet* for the whole sheet |
@@ -180,49 +181,70 @@ Its own viewer is apart from the Modell tab's: a model open in one is not open i
 
 ### The table as a file, and its mall
 
-*Exportera…* writes the table out as it is arranged: the columns that are shown, the rows that are listed (after
-the search and *Bara … på ritningen*), in their order, group by group. The app asks where to save the file, and
-says where it went; *Visa i mappen* shows it.
+Set the table up as it is to be - the class, the columns shown (the gear), what it is grouped on, what it is
+sorted on - and *Exportera…* writes it out that way. The app asks where to save the file, and says where it
+went; *Visa i mappen* shows it.
 
 | Choice | What it is |
 |---|---|
-| *Excel (.xlsx)* | the table, and a second sheet, *Mall*, that says what every column is in the IFC file and how the table is made from one |
+| *Excel (.xlsx)* | the table with its values, and a second sheet, *Mall*, that says what the table is |
 | *CSV (.csv)* | the table alone, as IfcCSV writes a CSV: comma between the cells, UTF-8. For other programs. A Swedish Excel does not open it right by double-click (the comma is its decimal sign): there, take the Excel file. |
-| *Mall för IfcCSV (.zip)* | what someone else needs to make the same table from an IFC file, without Modellvisaren: the explanation (Excel), the template IfcCSV reads (`.json`), a script that makes the table with it (`skapa_tabell.py`) and a note on which is which. It holds the table's columns and none of its rows. |
+| *Mall (.xlsx)* | the same workbook **without the values**: the sheet that says what the table is, and the table's headings. From it the table is made again from an IFC file. |
 
-**The table is written the way [IfcCSV](https://docs.ifcopenshell.org/ifccsv.html) writes it** (IfcOpenShell's
-tool for making a spreadsheet straight from an IFC). The first column is the GlobalId. Every other column's
-heading is its IfcCSV attribute, the path to the value in the IFC file: `Name`, `type.Name`,
-`Pset_DoorCommon.FireRating`, `"Brand (BBR)".Klass`. So a column says where its value stands, and the mall is
-those headings and the query that says which elements: `IfcDoor`, or `IfcWall, query:class=IfcWall` for a class
-the schema has classes under (IfcCSV's `IfcWall` alone takes IfcWallStandardCase with it; the table is of one
-class).
+**The table is said in [IfcCSV](https://docs.ifcopenshell.org/ifccsv.html)'s terms** (IfcOpenShell's tool for
+making a spreadsheet straight from an IFC). Every column's heading is its IfcCSV attribute, the path to the value
+in the IFC file: `Name`, `type.Name`, `Pset_DoorCommon.FireRating`, `"Brand (BBR)".Klass`. The *Mall* sheet lists
+the columns, each with that attribute, where in the IFC it stands (the attribute, or the set and the property),
+and how the column is grouped, summed and ordered, in IfcCSV's own words; and it gives the query that says which
+elements are rows: `IfcDoor`, or `IfcWall, query:class=IfcWall` for a class the schema has classes under
+(IfcCSV's `IfcWall` alone takes IfcWallStandardCase with it; the table is of one class).
 
-**With the mall the table is made from any IFC file**, by whoever has the file:
-
-```
-pip install ifcopenshell ifccsv pandas openpyxl
-python skapa_tabell.py modell.ifc
-```
-
-The table is written beside the IFC, as Excel. In Bonsai (Blender) the same `.json` is loaded with *Load CSV
-Settings* in its spreadsheet panel: it is Bonsai's own template for this.
-
+- **Not grouped, a row is an element**: the GlobalId first, then the columns shown.
+- **Grouped, a row is a group**, which is what the table shows with its groups closed and what IfcCSV's grouping
+  makes: the columns it is grouped on (`GROUP`), then `count` - IfcCSV's own attribute, 1 for every element,
+  summed: how many the group holds - then the other columns shown: `SUM` where the table sums (a length, an
+  area, a volume) and `VARIES` for the rest, which is the value when the whole group has one and *Varierar*
+  when it has several. The groups follow the table's sort: by their sum when it is sorted on a summed column,
+  else by the value they are grouped on.
 - **A number is a number and a text is a text, as the model holds them.** A littera `0101` is text and keeps its
   zero; a count of 101 is a number. Yes and no are `TRUE` and `FALSE`, and a value that is not there is an empty
-  cell. The table itself follows the same rule since 1.0.40: before, anything that looked like a number was
-  shown as one.
-- **What IfcCSV gives that the table does not, and the other way.** IfcCSV lists every element of the class, the
-  table the ones that are drawn: an element without a shape is only in IfcCSV's (4 of 2 113 IfcCovering in the
-  SBUF model). Numbers are rounded to twelve digits here (2510, where the file says 2510.000000000012). With
-  several IFCs open the table has a *Modell* column, written last: no IFC says its own file name, so IfcCSV does
-  not give it, and the mall is run on each file. A property named `id` cannot be read by IfcCSV at all.
-- **No Python in the app.** IfcCSV is Python and the app has no engine (docs/BESLUT.md 2, 25): the page writes
-  the files itself, the workbook and its zip included, and `tools\check_ifccsv.py` puts them to the real IfcCSV.
-  Last run 2026-11-10 with IfcCSV 0.9.0 on the SBUF models: every class of A-40-V-02 as IFC2x3 (19 classes,
-  108 298 cells) and eight classes of it as IFC4 (101 020 cells), made again by IfcCSV from the exported mall
-  and compared cell by cell, as Excel (the kind of each cell too) and as CSV: none differs. The workbooks pass
-  Microsoft's Open XML validator; they were not opened in Excel itself on that machine, which has none.
+  cell. The table on screen follows the same rule since 1.0.40.
+
+**The mall goes into a pipeline.** `tools\table_from_mall.py` reads the *Mall* sheet, fetches the values from an
+IFC file with IfcCSV, and writes the table into a copy of the mall:
+
+```
+pip install ifcopenshell ifccsv openpyxl
+python tools\table_from_mall.py "A-40-V-02 - IfcDoor-mall.xlsx" modell.ifc
+```
+
+The table is written beside the IFC as Excel, with the *Mall* sheet kept in it; name a `.csv` as a third
+argument for the table alone. A table written with its values carries the same sheet, so it serves as a mall
+too. The sheet can be changed in Excel before it is used - another heading, another sort, a grouping of `AVERAGE`,
+`MIN`, `MAX` or `CONCAT`, a last row of sums (`summary`) - and the script follows what it says; the three
+columns of words offer their words in Excel.
+
+- **The table the script makes is the table the app writes**: the same rows in the same order, and as CSV the
+  same file byte for byte. `tools\check_ifccsv.py` holds the two to one another. Last run 2026-11-10 (IfcCSV
+  0.9.0) on the SBUF models: 18 set-ups of the tables of A-40-V-02 as IFC2x3 and 10 of it as IFC4, ungrouped and
+  grouped on one and two columns, sorted on texts, numbers and sums: every CSV the same bytes, every workbook the
+  same cells in the same order; and 74 awkward set and property names each read back right by IfcCSV.
+- **Grouping and order are the script's, with IfcCSV's meanings.** IfcCSV itself groups on a number as it is
+  printed, so 1010.0 and 1009.9999999999957 - one door width in a Revit export - are two groups (three door
+  widths came out as eight rows); it stops on a sort of a column that mixes numbers and missing values; and its
+  `CONCAT` comes in another order every run. So the script takes the values from IfcCSV ungrouped, rounds every
+  number to twelve digits as the app shows it, and groups and orders them by the rules the app's table follows.
+  Where the groups are texts, IfcCSV's own grouping makes the same groups and 94 to 100 % of the same cells (eleven
+  tables); a cell apart is a number whose noise it takes for varying.
+- **What the app's table and the one made from an IFC differ in**, said in the mall too: the app lists the
+  elements that are drawn, IfcCSV every element of the class (4 of 2 113 IfcCovering in the SBUF model have no
+  shape, and are a group of their own in the script's table). With several IFCs open the app's table has a
+  *Modell* column, written last: no IFC says its own file name, so it is not in the mall, and the mall is run on
+  each file. A property named `id` cannot be read by IfcCSV at all. And a table held to a sheet (*Bara … på
+  ritningen*) or to a search is those rows only; the mall is of every element of the class.
+- **No Python in the app** (docs/BESLUT.md 2, 25): the page writes the files itself, the workbook and its zip
+  included. The workbooks pass Microsoft's Open XML validator; they were not opened in Excel itself on the
+  machine they were built on, which has none.
 
 ## Building
 
@@ -263,10 +285,11 @@ foreground from whoever is at the machine. The page inside the copy is reached t
 `Set-MvPagePort` names a port a Debug build listens on (this machine only; a release has none), and
 `node viewer\tools\dev-page.mjs` chooses, clicks and reads in the page through it.
 
-`python tools\check_ifccsv.py` puts the Ritning tab's export to the real IfcCSV (the spellings of awkward names,
-the class queries, the mall's own script), and with a model, a mall and a table it compares an export with what
-IfcCSV makes from the same model. It needs `pip install ifcopenshell ifccsv pandas openpyxl`, and is run when
-IfcCSV has a new version or `viewer\src\sheet\ifccsv.js` changes; the release does not run it.
+`python tools\check_ifccsv.py` holds the Ritning tab's export and `tools\table_from_mall.py` to one another and
+to the real IfcCSV: the spellings of awkward names, the class queries, and the app's own code against the script
+on a model it makes; and with a model and an exported table it compares the export with what the script makes
+from the model. It needs `pip install ifcopenshell ifccsv openpyxl` and node, and is run when IfcCSV has a new
+version or `viewer\src\sheet\ifccsv.js`, `mall.js` or the script changes; the release does not run it.
 
 ### The bench
 

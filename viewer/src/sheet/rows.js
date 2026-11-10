@@ -195,16 +195,67 @@ export function numericColumns(columns, rows) {
     .map((c) => c.key));
 }
 
-function compareValues(a, b) {
-  const emptyA = a === null || a === undefined || a === "";
-  const emptyB = b === null || b === undefined || b === "";
-  if (emptyA || emptyB) {
-    return emptyA ? (emptyB ? 0 : 1) : -1;
+/**
+ * A text cut into what it is ordered by: lower case, with the Swedish letters
+ * put after z in their own order (the three signs after z in ASCII stand for
+ * them), and its runs of digits apart, so that "D9" comes before "D10".
+ * Remembered: a sort asks for the same text many times.
+ */
+const SWEDISH = { "å": "{", "ä": "|", "ö": "}" };
+const textKeys = new Map();
+function textKey(text) {
+  let key = textKeys.get(text);
+  if (!key) {
+    if (textKeys.size > 100000) {
+      textKeys.clear();
+    }
+    key = text.toLowerCase().replace(/[åäö]/g, (letter) => SWEDISH[letter]).split(/([0-9]+)/);
+    textKeys.set(text, key);
   }
-  if (typeof a === "number" && typeof b === "number") {
-    return a - b;
+  return key;
+}
+
+/** Two runs of digits as the numbers they are, however long. */
+function compareDigits(a, b) {
+  const x = a.replace(/^0+/, "");
+  const y = b.replace(/^0+/, "");
+  return x.length - y.length || (x < y ? -1 : x > y ? 1 : 0);
+}
+
+function compareText(a, b) {
+  const x = textKey(a);
+  const y = textKey(b);
+  const shared = Math.min(x.length, y.length);
+  for (let i = 0; i < shared; i++) {
+    if (x[i] === y[i]) {
+      continue;
+    }
+    // The pieces alternate: text, digits, text. The same place holds the same kind in both.
+    const order = i % 2 === 1 ? compareDigits(x[i], y[i]) : x[i] < y[i] ? -1 : 1;
+    if (order !== 0) {
+      return order;
+    }
   }
-  return String(a).localeCompare(String(b), "sv", { numeric: true });
+  return x.length - y.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+/**
+ * The one order of values, for the table on screen and for the table written
+ * out, and the order tools/table_from_mall.py gives the same table made from an
+ * IFC: a number before a text, numbers by size, texts as people read them
+ * (case apart, digits as numbers, å ä ö last), and nothing at all last.
+ *
+ * Written out here and not left to the browser's collation: the script that
+ * makes the table again is Python, and must put every row where this does.
+ */
+export function compareValues(a, b) {
+  const kind = (value) => (value === null || value === undefined || value === "" ? 2 : typeof value === "number" ? 0 : 1);
+  const ka = kind(a);
+  const kb = kind(b);
+  if (ka !== kb) {
+    return ka - kb;
+  }
+  return ka === 0 ? a - b : ka === 1 ? compareText(String(a), String(b)) : 0;
 }
 
 /** `sort`: `{ column, desc }` or null. Rows without a value come last either way. */
@@ -276,6 +327,8 @@ export function groupRows(rows, by, summed, sort = null, depth = 0, parent = "")
       key,
       column,
       value,
+      // What the groups are ordered by: the value itself. As it is shown, 950 would come after 2 300.
+      raw: members[0].values[column],
       depth,
       guids: members.map((r) => r.guid),
       sums: sumsOf(members, summed),
@@ -287,12 +340,12 @@ export function groupRows(rows, by, summed, sort = null, depth = 0, parent = "")
   const sign = sort?.desc ? -1 : 1;
   if (sort && summed.has(sort.column)) {
     return groups.sort((a, b) =>
-      empty(a) - empty(b) || sign * (a.sums[sort.column] - b.sums[sort.column]) || compareValues(a.value, b.value));
+      empty(a) - empty(b) || sign * (a.sums[sort.column] - b.sums[sort.column]) || compareValues(a.raw, b.raw));
   }
   if (sort?.column === column) {
-    return groups.sort((a, b) => empty(a) - empty(b) || sign * compareValues(a.value, b.value));
+    return groups.sort((a, b) => empty(a) - empty(b) || sign * compareValues(a.raw, b.raw));
   }
-  return groups.sort((a, b) => empty(a) - empty(b) || compareValues(a.value, b.value));
+  return groups.sort((a, b) => empty(a) - empty(b) || compareValues(a.raw, b.raw));
 }
 
 /** Every group key in the tree, for "expand all". */

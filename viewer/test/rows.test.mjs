@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, allGroupKeys, buildTable, columnKey, displayList, elementIdOf, filterRows, formatCell,
-  groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns, sumsOf,
+  ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, allGroupKeys, buildTable, columnKey, compareValues, displayList, elementIdOf, filterRows,
+  formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns, sumsOf,
 } from "../src/sheet/rows.js";
 
 /** A property the model holds as a number (props.js marks it so), as text. */
@@ -83,6 +83,25 @@ test("areas are summed, heights are numbers that are not", () => {
   assert.ok(Math.abs(sumsOf(rows, summed)[AREA] - 66.89) < 1e-9);
   assert.equal(formatCell(4435.814), "4 435,81");
   assert.equal(formatCell(undefined), "");
+});
+
+test("values have one order: numbers by size, then texts as people read them, then nothing", () => {
+  // The order tools/table_from_mall.py gives the same values, in Python: said here once, kept there to the letter.
+  const sorted = (values) => [...values].sort(compareValues);
+  assert.deepEqual(sorted(["b", 10, "", "D10", 2, "D9", "d9a", "Ö", "Å", "Ä", "z", "a_b", "a b", "A"]),
+    [2, 10, "A", "a b", "a_b", "b", "D9", "d9a", "D10", "z", "Å", "Ä", "Ö", ""]);
+  // Digits are numbers however long, and a text that differs only in case or in zeros still has its place.
+  assert.deepEqual(sorted(["a100000000000000000000002", "a100000000000000000000001", "a007", "a7", "B", "b"]),
+    ["a007", "a7", "a100000000000000000000001", "a100000000000000000000002", "B", "b"]);
+  assert.equal(compareValues("EI30", "EI30"), 0);
+  assert.equal(compareValues(undefined, null), 0);
+});
+
+test("groups are ordered by the value they hold, not by how it is shown", () => {
+  const item = (guid, height) => ({ guid, file: "a.ifc", attributes: [], groups: [{ name: "Q", origin: "instance", properties: [number("Height", height)] }] });
+  const { rows } = buildTable([item("a", "2300"), item("b", "950"), item("c", "10000")]);
+  // Shown as "2 300", "950" and "10 000": as texts, 950 would come last.
+  assert.deepEqual(groupRows(rows, [columnKey("Q", "Height")], new Set()).map((g) => g.raw), [950, 2300, 10000]);
 });
 
 test("rows sort by a column, those without a value last either way", () => {

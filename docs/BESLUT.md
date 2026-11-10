@@ -502,102 +502,126 @@ The page's state (checkmarks, the class, each class's grouping and columns) is a
 sections and elevations, the section box drawn on the sheet, draggable column widths, the portal's default columns, a
 sheet opened by a click on a row another sheet draws (the other sheets are not read until shown).
 
-## 25 · The table written out as IfcCSV writes it, and a mall IfcCSV reads
+## 25 · The table written out as it is set up, in IfcCSV's terms, and a mall a pipeline makes it from
 
 Decided 2026-11-10 (user): "export the table to an excel or a csv", with IfcCSV
 (https://docs.ifcopenshell.org/ifccsv.html: "use this"), and "export like a mall that explains for somebody that
 receives the mall that this is the IFC values, so they can then automatically generate this Excel just from the
-IFC".
+IFC". And the same day, on seeing 1.0.40, where the mall was a zip (an explanation, a JSON for Bonsai, a script,
+a note): "The zip file is not what I want. I want an Excel mall exactly of the design but in IfcCSV style, so the
+table with grouping etc. we can rebuild and put into a pipeline. So it basically shows columns, rows, what IFC
+schema. We put up exactly how we want it in Modellvisaren to be exported and then we get a mall of that but not
+the values."
 
-**IfcCSV's form, not IfcCSV.** IfcCSV is Python on IfcOpenShell, and the app has no engine (decision 2, held
-again in 24). So the page writes the table itself, in IfcCSV's terms (`viewer/src/sheet/ifccsv.js`): the first
-column is the GlobalId, and every other column's heading is its IfcCSV attribute, the path to the value -
-`Name`, `type.Name`, `Pset_DoorCommon.FireRating`. That is IfcCSV's own default heading, and it makes the file
-say where each column comes from. The mall is then nothing new: the query, and those headings.
+**The mall is the table's own workbook without its values.** The table is set up in the Ritning tab - the
+class, the columns shown, what it is grouped on, what it is sorted on - and written out as it stands. The
+workbook has the table and a second sheet that says what the table is: the query (which elements) and every
+column with its IfcCSV attribute, where in the IFC that stands, and how the column is grouped, summed and
+ordered, in IfcCSV's words. The mall is that workbook with the table's headings and no rows. One design
+(`viewer/src/sheet/ifccsv.js` `designOf`) gives all three: the rows (`tableOf`), the sheet, the mall; so the
+mall cannot say another table than the one written.
 
-**"As IfcCSV writes it" is checked, not claimed.** `tools/check_ifccsv.py` runs the real IfcCSV: on a model it
-makes itself, with every awkward name of `viewer/test/fixtures/ifccsv-names.json` as a set and as a property
-(74 names, 147 readings), and on a real model with an exported mall, comparing what IfcCSV makes with what the
-app wrote, cell by cell, the kind of each cell too. 2026-11-10, IfcCSV 0.9.0, the SBUF model A-40-V-02: all 19
-classes of the IFC2x3 export (108 298 cells) and eight classes of the IFC4 export (101 020 cells), as Excel and
-as CSV: none differs. Two models open together (369 doors of two files): none differs, and the *Modell* column
-names the right file for every row. The release does not run it (no Python there); `npm test` holds the code to
-the fixture, the script holds the fixture to IfcCSV, and UPGRADING says when to run it.
+**The sheet is for a person and for a script at once.** The settings are a word in column A (`query`,
+`include_global_id`, `null` ...) and its value in column B; the columns are a row each under a row of words
+(`attribute`, `header`, `group`, `varies_value`, `summary`, `sort`, `sort_rank`, `formatting`). Those words are
+IfcCSV's names for the same things, never translated, and `tools/table_from_mall.py` finds both blocks by
+them, wherever they stand; everything else on the sheet is explanation, in the app's language. The sheet can be
+changed in Excel (the three columns of words offer theirs), and the script follows what it says: that is how a
+last row of sums, a mean, or a heading of one's own is had, which the app does not write itself.
 
-**The mall is a zip of four files**, because the two readers it has want different things and one file is what
-gets sent: a workbook that explains (a person: every column, where in the IFC its value stands, an example,
-how the table is made), the template (IfcCSV's tools), a script, and a note.
+**Grouped, a row is a group**, because that is what IfcCSV's grouping makes and what a pipeline can make
+again: IfcCSV has no table of groups with their elements under them. The columns grouped on are `GROUP`; then
+`count`, IfcCSV's own attribute (1 for an element), summed, which is the number the table shows on a group's
+row; then the other columns shown, `SUM` where the table sums and `VARIES` elsewhere - the value when the whole
+group has one, *Varierar* when not, as a Revit schedule does. No GlobalId: a row is several elements. The
+table's own "Totalt" row is not written: it is always there, so it is no part of what the person set up, and as
+IfcCSV writes a summary (a last row of texts, `Sum: 12.5`) it would be in the way of every program that reads
+the table. A mall can ask for it (`summary`).
 
-- **The template is Bonsai's own**, the "json template for CSV export" its spreadsheet panel saves and loads
-  (*Load CSV Settings*; bonsai/bim/module/csv/operator.py): `query`, `attributes` each with name, header, sort,
-  group, summary and formatting, and `settings`. Its loader asks for every field by name, so every field is
-  there, and leaves alone what it does not ask for (`about`, and `ifc` on a column). It is written in ASCII,
-  every other character as an escape: Bonsai opens the file without naming an encoding, so on Windows a set
-  named with å would be read in the machine's code page as another set. Bonsai's own saves are ASCII for the
-  same reason.
-- **The script (`skapa_tabell.py`, `make_table.py` in English) is the same for every mall**: it reads the
-  template beside it and does what Bonsai's export does with one. It is run as it stands by the check.
-- **No command line is given**, though IfcCSV has one. A name with a space is a quoted name inside a quoted
-  argument, and cmd, PowerShell 5 and PowerShell 7 each undo that differently; an empty value (`--null ""`) is
-  dropped by PowerShell 5 altogether. Two ways that always work are better than three of which one sometimes does.
+**IfcCSV fetches; the script groups and orders.** IfcCSV's own grouping was the first choice and does not
+hold: it groups on `str(value)`, so on a number as it is printed - 1010.0 and 1009.9999999999957, one door
+width in a Revit export, are two groups (three door widths gave eight rows, seven window sizes twenty); its
+`VARIES` says "varies" for the same reason; a group's row is its LAST element's, whichever that is, for every
+column without a grouping; `CONCAT` joins a Python set, in another order every run; and a sort of a column that
+mixes numbers with the text of a missing value stops with a TypeError, as does its default order by the first
+column. So `table_from_mall.py` asks IfcCSV for what only it can do - the query, the attribute paths, a row an
+element (`export` with no output: the values are in `results`) - rounds every number to twelve digits as the
+app has it, and groups, sums and orders by rules written out twice, in `ifccsv.js` and in the script. Where
+the groups are texts IfcCSV's own grouping gives the same groups: on eleven such tables the same number of
+rows and 94 to 100 % of the cells, the cells apart being numbers whose noise it takes for varying. So the mall
+still means in IfcCSV's own tools what it means here; the order of the rows aside.
 
-**How a name is spelled** (verified, each spelling): as it stands when it holds nothing the grammar splits on
-or skips; in double quotes with a space, a dot, `=` or `/` in it; and as a pattern (`/^count$/`) where neither
-reads right. That is the case for the words IfcCSV reads as its own - a property named `count` came out as 1,
-one named `type` stopped the export with an error, quoted or not - for a backslash together with a space (in
-quotes the grammar drops every backslash), and for a set named like an attribute (IfcCSV looks for an attribute
-first; a pattern is only looked for among the sets). A property named `id` cannot be reached at all: IfcCSV
-keeps the set's own id under that name and deletes it. Such a column is written last in the table, and left
-out of the mall, with the reason.
+**One order of values, written out** (`rows.js` `compareValues`): a number before a text, numbers by size,
+texts with case apart, runs of digits as numbers and å ä ö after z, and nothing last. It replaces the browser's
+Swedish collation for the table on screen too. The browser's order cannot be made again in Python (it puts `_`
+before `-` and both before the digits, and no library the pipeline has knows it), and a table that is ordered
+one way on screen, another in its file and a third from the pipeline is three tables.
+
+**The table the script makes is the table the app writes, and that is checked** (`tools/check_ifccsv.py`,
+2026-11-10, IfcCSV 0.9.0): on the SBUF model A-40-V-02, 18 set-ups as IFC2x3 and 10 as IFC4 - ungrouped,
+grouped on a text, on a number with noise in it, on two columns, sorted on a text, a number and a sum - every
+workbook the same cells in the same order and every CSV the same bytes. Getting to the same bytes took two
+things: a group's numbers are added from the least up on both sides (the app meets the elements in the
+model's order, the script in another), and the script adds them one after the other and not with Python's
+`sum`, which since 3.12 carries the rounding along and differed in the twelfth digit in four tables of
+eighteen. The release does not run the check (no Python there); `npm test` holds the code to its fixtures, and
+UPGRADING says when to run it.
+
+**How a name is spelled** (verified, each spelling, 74 names as a set and as a property): as it stands when it
+holds nothing the grammar splits on or skips; in double quotes with a space, a dot, `=` or `/` in it; and as a
+pattern (`/^count$/`) where neither reads right. That is the case for the words IfcCSV reads as its own - a
+property named `count` came out as 1, one named `type` stopped the export with an error, quoted or not - for a
+backslash together with a space (in quotes the grammar drops every backslash), and for a set named like an
+attribute (IfcCSV looks for an attribute first; a pattern is only looked for among the sets). A property named
+`id` cannot be reached at all: IfcCSV keeps the set's own id under that name and deletes it. Such a column is
+written last in the app's table and is not in the mall, which says so.
 
 **One class means one class.** IfcCSV's `IfcWall` is every kind of wall. The table is of the class chosen and no
 other, so where the schema has classes under it the query is `IfcWall, query:class=IfcWall` (which classes:
 web-ifc's own, derived from one another as the schema's are - `engine/schema.js` `hasSubclasses`).
 
-**The rows are ordered by columns of text only.** The template names the order the table has (the columns it is
-grouped on, then the one it is sorted on), but never a column of numbers: IfcCSV sorts a column that mixes
-numbers and missing values by comparing a number with a text and stops (TypeError). Its default order, by the
-first column, stops the same way, so an order by a column of text is always named.
-
 **A number is what the model holds as a number** (`engine/props.js`, `number` on an Item's values; the
-library's `Property` has it too). Until now the table took anything that looked like a number for one, so a
-littera `0101` was shown and summed as 101. Written to a file that is a wrong value, and IfcCSV's own file has
-the text. The table shows it right now as well; an attribute the model holds as a number (a door's
-OverallHeight) is a number in the table where it was text.
+library's `Property` has it too). Until 1.0.40 the table took anything that looked like a number for one, so a
+littera `0101` was shown and summed as 101. An attribute the model holds as a number (a door's OverallHeight)
+is a number in the table where it was text.
 
-**The workbook and its zip are written by hand** (`sheet/xlsx.js`, `sheet/zip.js`): seven XML parts, deflated
-by the browser's own CompressionStream. No library: the package is offline and read at every release, and what
-a table needs of the format is small. A cell is a number or a text and never a formula, so a value that begins
-with `=` is the text it is. Text is written in the cell (inline), which Excel, pandas and openpyxl all read. A
-carriage return inside a value is written as `&#13;`, not as Excel's `_x000D_`: openpyxl and pandas hand the
-latter back as seven characters (seen: a two-line BSAB code differed from IfcCSV's in 268 cells until then).
-The workbooks pass Microsoft's Open XML validator (DocumentFormat.OpenXml 3.1.0) with no error. They were NOT
-opened in Excel itself: the machine this was built on has none.
+**The workbook and its zip are written by hand** (`sheet/xlsx.js`, `sheet/zip.js`): the XML parts Excel asks
+for, deflated by the browser's own CompressionStream. No library: the package is offline and read at every
+release, and what a table needs of the format is small. A cell is a number or a text and never a formula, so a
+value that begins with `=` is the text it is. A carriage return inside a value is written as `&#13;`, not as
+Excel's `_x000D_`: openpyxl and pandas hand the latter back as seven characters (a two-line BSAB code differed
+in 268 cells until then). The app's workbooks pass Microsoft's Open XML validator (DocumentFormat.OpenXml
+3.1.0) with no error. The workbook the script writes is openpyxl's, and the validator remarks on the order of a
+font's parts in it, as it does for every workbook openpyxl writes. None was opened in Excel itself: the machine
+this was built on has none.
 
-**The CSV is IfcCSV's, to the byte in its heading**: a comma, UTF-8 without a byte order mark, CRLF. That is a
-file for programs. A Swedish Excel puts it all in one column on a double-click, and a semicolon in its place
-would make Excel read `1.5` as the first of May; the Excel file is what is meant for Excel.
+**The CSV is IfcCSV's**: a comma, UTF-8 without a byte order mark, CRLF. That is a file for programs. A Swedish
+Excel puts it all in one column on a double-click, and a semicolon in its place would make Excel read `1.5` as
+the first of May; the Excel file is what is meant for Excel.
 
-**What the app's table and IfcCSV's differ in, and the mall says so**: the app lists what is drawn, IfcCSV every
-element of the class (four IfcCovering of 2 113 in the SBUF model have a shape definition that holds no shape;
-`Representation != NULL` does not tell them apart, so the query cannot ask for it); numbers are rounded to
-twelve digits in the app; and the *Modell* column is no part of an IFC.
+**What the app's table and the one made from an IFC differ in, and the mall says so**: the app lists what is
+drawn, IfcCSV every element of the class (four IfcCovering of 2 113 in the SBUF model have a shape definition
+that holds no shape; `Representation != NULL` does not tell them apart, so the query cannot ask for it); the
+*Modell* column is no part of an IFC; and a table held to a sheet or a search is only those rows.
 
 **The file goes through the app, not through a download.** The page POSTs it to `./export/{name}` on its own
 origin and the app asks where to save it (`ModelViewer.SaveExport`, `Pickers.SaveFileAsync`); the name is a
-suggestion, the person chooses the place, and only `.xlsx`, `.csv` and `.zip` are taken. A download would be
-the browser's to keep, rename or refuse. *Visa i mappen* shows the file just saved and no other: the page names
-no path.
+suggestion, the person chooses the place, and only `.xlsx` and `.csv` are taken. *Visa i mappen* shows
+the file just saved and no other: the page names no path.
 
 **Tried in the real app without the mouse.** A Debug build listens for the DevTools protocol on a port named in
 `LocalState\devtools-port.txt` (this machine only; not compiled into a release), which is how the page inside
 the dev copy is driven (`viewer/tools/dev-page.mjs`); the app's file dialogs are answered with window messages
-(`tools/dev_drive.ps1` `Complete-MvFileDialog`; UI Automation sees their file name box as a bare pane). The
-three exports were saved through the app's own save dialog that way and compared with IfcCSV's.
+(`tools/dev_drive.ps1` `Complete-MvFileDialog`; UI Automation sees their file name box as a bare pane).
 
-**Not built:** the table's sums and its grouping in the file (IfcCSV's `groups` merge rows into one, which is
-another table; its `summaries` put a text row last); reading a changed file back into the IFC (IfcCSV's import
-would take the file, its headings being the attributes; not tried); a type for IFC2x3 doors and windows -
-fragments' importer does not take IfcDoorStyle and IfcWindowStyle among its classes, so those have no `Typ`
-column here while IfcCSV gives them a `type.Name` (taking them in changes the conversion, and so every cached
-model).
+**Gone with the zip (1.0.40 only):** Bonsai's JSON template and the script that read it. The mall's columns are
+the fields of Bonsai's spreadsheet panel (name, header, sort, group, summary, formatting), so a mall can be
+typed into it; a file Bonsai loads is not written any more, since nobody asked for Bonsai.
+
+**Not built:** a table of groups with their elements under them, in the file (the pipeline could not make it
+with IfcCSV); grouping the screen's table on a number to more than the two decimals it shows (the file groups
+on the whole number, so 2.131 and 2.133 are one group on screen and two in the file); reading a changed table
+back into the IFC (IfcCSV's import would take an ungrouped file, its headings being the attributes; not
+tried); a type for IFC2x3 doors and windows - fragments' importer does not take IfcDoorStyle and
+IfcWindowStyle among its classes, so those have no `Typ` column here while IfcCSV gives them a `type.Name`
+(taking them in changes the conversion, and so every cached model).

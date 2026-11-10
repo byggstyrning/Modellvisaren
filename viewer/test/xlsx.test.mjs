@@ -90,6 +90,15 @@ test("text is written so that it reads back as it was: markup, a carriage return
   assert.ok(sheet.includes("a&lt;b&gt;&amp;&quot;c&quot; two&#13;\nlines _x005F_x0041_ bell å 😀</t>"));
 });
 
+test("cells that take one of a few words offer them in Excel", () => {
+  const sheet = part(workbookParts([{
+    name: "s", rows: [["group"], ["SUM"]], filter: true, texts: true, lists: [{ ref: "A2:A9", values: ["NONE", "SUM", "A&B"] }],
+  }]), "xl/worksheets/sheet1.xml");
+  // After the filter and before the ignored errors: the order Excel wants a sheet's parts in.
+  assert.ok(sheet.includes('<autoFilter ref="A1:A2"/><dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="A2:A9">'
+    + "<formula1>&quot;NONE,SUM,A&amp;B&quot;</formula1></dataValidation></dataValidations><ignoredErrors>"));
+});
+
 test("a large sheet is written in pieces, and too large a one is refused with the reason", () => {
   const rows = Array.from({ length: 1201 }, (_, i) => [`g${i}`, i]);
   const data = workbookParts([{ name: "s", rows }]).find((p) => p.name === "xl/worksheets/sheet1.xml").data;
