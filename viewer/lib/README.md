@@ -121,6 +121,15 @@ const walls = await viewer.readClass("IFCWALL", { progress: (done, total) => {} 
 // each an Item as a click gives it (attributes, typeAttributes, groups), with `model`: the id of its open
 ```
 
+One attribute of every element, without reading its property sets, and an element's shape for drawing it
+somewhere else (Modellvisaren lays footprints on a sheet with them):
+
+```js
+const tags = await viewer.readAttributes(["Tag"]);            // [{ guid, model, values: { Tag: "348201" } }, ...]
+const boxes = await viewer.boxesOfGuids(guids);                // Map guid -> { min: [x, y, z], max } in the scene
+const shapes = await viewer.trianglesOfGuids(guids);           // Map guid -> Float32Array, nine numbers a triangle
+```
+
 `readClass` reads 500 elements at a time: 763 walls in about 0.5 s, 5 748 elements in 3.5 s.
 
 `showOnlyGuids` and `setGuidColours` also hold for models opened later, and a `close()` forgets them. The filter and

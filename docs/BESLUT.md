@@ -420,11 +420,32 @@ object's Tag, which is where a Revit IFC2x3 room keeps it, else a property named
 what the sheet draws, so it lies on the linework. This is Taggverktyget's own rule for tags (match only to
 what the sheet draws, by ElementId), kept here.
 
-**What that leaves out.** An element the sheet does not draw under its id is not on the sheet: a room without
-a fill, an undertak on a floor plan. The portal lays those on the sheet from the IFC, with a fitted offset per
-project (Taggverktyget `roomfit.py`). Not built here. It would be a fit from the elements that ARE drawn (each
-gives a pair: its box on the sheet, its box in the model), then the model's footprint laid on the sheet for the
-rest, with the view's crop (read already: `views[].clip`) and a height band deciding what belongs to the sheet.
+**What the sheet does not draw is laid on it from the model** (user, 2026-11-10, the day 1.0.37 came out
+without it: "what we got in the table be able to be visualised inside the pdf view", and not as a function for
+rooms or undertak). An element the sheet does not draw under its id (a room without a fill, an undertak on a
+floor plan) is in the table and in the model, and now on the sheet, whichever class (`sheet/fit.js`):
+
+- **The fit comes from the sheet itself.** Every element the sheet draws and the model knows is a pair: the
+  centre of what is drawn, the centre of its box in the model. The pairs of one view give its scale (the median
+  of sheet distance over model distance), which of the eight ways a plan can be turned and mirrored, and its
+  offset (medians again), so a legend's elements or a door's swing do not move it. Nothing is read from the PDF's
+  `/VP` and nothing is assumed about the project's coordinates, which is what Taggverktyget's `roomfit.py` leans
+  on; a view the pairs do not agree on within 0.35 m (a section, an elevation) gets no fit. On A-40-1-110-00
+  against A-40-V-02: 56.693 points a metre, which is 1:50, not turned, and 0 cm median over 500 pairs.
+- **What belongs to the view**: an element whose middle lies within the heights of the view's own elements
+  (their boxes' 10th and 90th percentiles: the storey) and whose centre, on the sheet, lies within the view's
+  crop. The portal knows the storey from the engine; here the elements say it.
+- **The footprint is the element's upward faces**, projected and filled nonzero, all wound one way: seen from
+  above they cover a plain solid once, so no polygon is ever united (there is no shapely here). Its outline is
+  the edges only one face has. An element with nothing facing up, or more than 20 000 triangles, is its box.
+- Drawn dashed, with no stroke on the fill, so what the sheet draws and what the model says can be told apart.
+- The library got `readAttributes`, a batched `boxesOfGuids` and `trianglesOfGuids` for it.
+
+A read of the model while it was still being put up left its open standing at its last step (seen in the
+bench), so the fit waits until no model is opening.
+
+A footprint is the whole element seen from above, not cut at the view's height, and an element reaching
+through several storeys is on the plan its middle lies in, and on no other.
 
 **One page, in the viewer's bundle.** `sheet.html` (`src/sheet/sheet-page.js`) holds the sheet view, the
 viewer and the table, so the three are in step without a message between them, and the app hosts it in the same
@@ -451,5 +472,5 @@ the WebView2 after the class came off, though it drew in a browser (1.0.35's tes
 The page's state (checkmarks, the class, each class's grouping and columns) is a file of the app's,
 `LocalState\state\sheet.json`, not the browser's storage: an update closes the app hard.
 
-**Not built:** the section box drawn on the sheet, draggable column widths, the portal's default columns, a
+**Not built:** fitting sections and elevations, the section box drawn on the sheet, draggable column widths, the portal's default columns, a
 sheet opened by a click on a row another sheet draws (the other sheets are not read until shown).

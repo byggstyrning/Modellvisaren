@@ -275,36 +275,50 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
     paths.clear();
     const found = [];
     for (const item of items) {
+      // What the sheet draws under the element's id; else the outline the host laid on the sheet for it.
       const entry = item.elementId ? drawn.elements.get(item.elementId) : null;
-      if (entry) {
-        const [x0, y0, x1, y1] = entry.box;
-        found.push({ item, entry, area: (x1 - x0) * (y1 - y0) });
+      const box = entry?.box ?? item.outline?.box;
+      if (box) {
+        found.push({ item, entry, box, area: (box[2] - box[0]) * (box[3] - box[1]) });
       }
     }
     // The largest first, so a small element inside a large one is on top and takes the click.
     found.sort((a, b) => b.area - a.area);
-    for (const { item, entry } of found) {
-      const { d, filled } = pathOf(entry);
+    const add = (d, cls, key) => {
       const path = document.createElementNS(SVG, "path");
       path.setAttribute("d", d);
-      path.setAttribute("class", filled ? "sv-item" : "sv-item sv-lines");
-      path.dataset.key = item.key;
+      path.setAttribute("class", cls);
+      path.dataset.key = key;
       group.append(path);
-      paths.set(item.key, { path, box: entry.box });
+      return path;
+    };
+    for (const { item, entry, box } of found) {
+      if (entry) {
+        const { d, filled } = pathOf(entry);
+        paths.set(item.key, { parts: [add(d, filled ? "sv-item" : "sv-item sv-lines", item.key)], box });
+      } else {
+        // Laid from the model: its footprint filled, its outline dashed, to tell it from what the sheet draws.
+        paths.set(item.key, {
+          parts: [add(item.outline.fill, "sv-item sv-placed", item.key), add(item.outline.edge, "sv-item sv-placed-edge", item.key)],
+          box,
+        });
+      }
     }
     paint();
   }
 
   function paint() {
-    for (const [key, { path }] of paths) {
-      path.classList.toggle("sv-lit", lit.has(key));
-      path.classList.toggle("sv-checked", checked.has(key));
+    for (const [key, { parts }] of paths) {
+      for (const path of parts) {
+        path.classList.toggle("sv-lit", lit.has(key));
+        path.classList.toggle("sv-checked", checked.has(key));
+      }
     }
     // The lit ones last: drawn over their neighbours.
     for (const key of lit) {
       const found = paths.get(key);
       if (found) {
-        group.append(found.path);
+        group.append(...found.parts);
       }
     }
   }
@@ -452,7 +466,17 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
     close,
     /** Whether the open sheet draws something under this ElementId. */
     draws: (elementId) => drawn.elements.has(elementId),
-    /** The host's items: `[{ key, elementId }]`. Those the sheet draws are outlined; the rest are not on it. */
+    /** What the open sheet draws, by ElementId, and its views (pdf-elements.js `readElements`). */
+    get drawn() {
+      return drawn;
+    },
+    /**
+     * The host's items: `[{ key, elementId, outline? }]`. Those the sheet draws
+     * are outlined by what it draws. One it does not draw is drawn from
+     * `outline` (`{ fill, edge, box }`, path data in the sheet's space: the
+     * model's footprint laid on the sheet, fit.js), dashed; without one it is
+     * not on the sheet.
+     */
     setItems(next) {
       items = next;
       draw();

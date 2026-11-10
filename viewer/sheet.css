@@ -77,11 +77,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sv-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 .sv-item { fill: rgba(47, 128, 255, 0.16); stroke: rgba(47, 128, 255, 0.85); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: visiblePainted; cursor: pointer; }
 .sv-item.sv-lines { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; }
+/* Laid on the sheet from the model, not drawn by the sheet: no stroke on the fill's triangles, a dashed outline. */
+.sv-item.sv-placed { stroke: none; }
+.sv-item.sv-placed-edge { fill: none; stroke-dasharray: 5 3; pointer-events: none; }
 .sv-item:hover { stroke-width: 2.5; }
 .sv-item.sv-lines:hover { stroke-width: 5; }
 .sv-item.sv-checked { fill: rgba(22, 163, 74, 0.3); stroke: #16a34a; }
 .sv-item.sv-lit { fill: rgba(245, 158, 11, 0.45); stroke: #d97706; stroke-width: 2; }
-.sv-item.sv-lines.sv-checked { fill: none; }
+.sv-item.sv-lines.sv-checked, .sv-item.sv-placed-edge.sv-checked, .sv-item.sv-placed-edge.sv-lit { fill: none; }
+.sv-item.sv-placed.sv-checked, .sv-item.sv-placed.sv-lit { stroke: none; }
 .sv-item.sv-lines.sv-lit { fill: none; stroke-width: 4; }
 
 /* ------------------------------------------------------------ the table */

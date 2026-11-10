@@ -137,6 +137,10 @@ export interface Viewer {
   getClasses(options?: { models?: readonly (string | number)[] }): { key: string; name: string; count: number }[];
   /** Every drawn element of a class, read as a click reads one, 500 at a time; `model` is the id of the open it is from. */
   readClass(key: string, options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<(Item & { model: string | number })[]>;
+  /** The named attributes of every drawn element, without its property sets (one attribute of a whole model: its Tags). */
+  readAttributes(names: readonly string[], options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<{ guid: string; model: string | number; values: Record<string, string> }[]>;
+  /** The elements' geometry in the scene, by GlobalId: triangles, nine numbers each (three corners, x y z, metres, Y up). */
+  trianglesOfGuids(guids: readonly string[]): Promise<Map<string, Float32Array>>;
   /** Turns the camera onto these elements. False when no shown model holds any of them. */
   frameGuids(guids: string[]): Promise<boolean>;
   /**

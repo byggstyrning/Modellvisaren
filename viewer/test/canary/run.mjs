@@ -983,6 +983,42 @@ try {
     return "2 groups, 1 check kept";
   });
 
+  await check("sheet-model-on-the-sheet", "what laying the model on a sheet leans on: getItemsData gives one named attribute without the sets (readAttributes), getBoxes gives each item's own box in the scene (boxesOfGuids), getItemsGeometry gives positions, indices and a transform (trianglesOfGuids)", async () => {
+    const read = await sheetPage.evaluate(async () => {
+      const { viewer } = window.bench;
+      const tags = await viewer.readAttributes(["Tag"]);
+      const walls = tags.filter((t) => ["1001", "1002"].includes(t.values.Tag)).map((t) => t.guid).sort();
+      const boxes = await viewer.boxesOfGuids(walls);
+      const model = window.bench.models()[0].model;
+      const [localId] = await model.localIdsOf([walls[0]]);
+      const single = await model.boxOf([localId]);
+      const triangles = (await viewer.trianglesOfGuids([walls[0]])).get(walls[0]);
+      let inside = true;
+      const box = boxes.get(walls[0]);
+      for (let i = 0; i < triangles.length; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          inside &&= triangles[i + k] >= box.min[k] - 0.001 && triangles[i + k] <= box.max[k] + 0.001;
+        }
+      }
+      return {
+        tags: tags.length,
+        keys: [...new Set(tags.flatMap((t) => Object.keys(t.values)))],
+        walls,
+        box,
+        same: box.min.every((v, k) => Math.abs(v - single.min.toArray()[k]) < 1e-6) && box.max.every((v, k) => Math.abs(v - single.max.toArray()[k]) < 1e-6),
+        triangles: triangles.length / 9,
+        inside,
+      };
+    });
+    expect(read.walls.join() === "1Canary0000000000000WA,1Canary0000000000000WB", `walls by Tag: ${read.walls.join()}`);
+    expect(read.keys.join() === "Tag", `attributes read: ${read.keys.join()}`);
+    expect(read.same, `getBoxes and getMergedBox disagree on wall A: ${JSON.stringify(read.box)}`);
+    // Wall A in the scene: 10 m along x, 3 m high, 0.2 m thick toward -z.
+    expect(Math.abs(read.box.max[0] - read.box.min[0] - 10) < 0.01 && Math.abs(read.box.max[1] - read.box.min[1] - 3) < 0.01, `wall A's box: ${JSON.stringify(read.box)}`);
+    expect(read.triangles === 12 && read.inside, `wall A: ${read.triangles} triangles, inside its box: ${read.inside}`);
+    return `${read.tags} elements' Tags, wall A 12 triangles in its box`;
+  });
+
   await check("sheet-optional", "without a sheet the page is the model and the table: the sheet's pane is gone, every element of the class is listed, and a row still lights the model", async () => {
     const alone = await newPage({ url: `${origin}/sheet.html?model=/model/${NAME}` });
     try {

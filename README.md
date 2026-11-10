@@ -144,11 +144,20 @@ it fills nothing. Both files must come from the same Revit model, or the numbers
 - **A PDF without ids gives an empty table**, and the page says so: a sheet that was printed, or has been
   through Bluebeam, carries no marks. The export must be Revit's own (`Document.Export` with `PDFExportOptions`,
   or *Export → PDF*).
-- **Only what the sheet draws under an element's id is "on the sheet".** A room that the plan does not fill
-  (no colour scheme), or an undertak on a floor plan, is drawn nowhere under its id, so it is not found on that
-  sheet though it lies within it. Measured on the SBUF sheet A-40-1-110-00 against A-40-V-02: 131 of 729 walls,
-  390 of 2 109 coverings, 31 of 171 doors, 36 of 198 windows on the sheet, and 0 of 304 rooms. Laying such
-  elements on the sheet from the model is not built (docs/BESLUT.md 24).
+- **What the sheet does not draw is laid on it from the model, dashed.** A sheet draws far from everything
+  that lies within it: a room without a fill, an undertak on a floor plan, a slab. Whatever the table lists,
+  of any class, is put on the sheet when it lies within one of the sheet's plan views: the elements the sheet
+  DOES draw say where the model lies on it (each plan view gets its scale, turn and offset from them, and the
+  storey it shows), and the element's footprint, seen from above, goes through that. A solid outline is what
+  the sheet draws; a dashed one comes from the model. The line above the sheet says how well the view fitted
+  (*inpassad mot modellen ±n cm*), and the count how many rows were laid in.
+  Measured on the SBUF sheet A-40-1-110-00 against A-40-V-02: the view fitted at 56.693 points a metre (1:50),
+  not turned, ±0 cm over 500 elements; drawn by the sheet 131 of 729 walls, 390 of 2 109 coverings, 31 of 171
+  doors and 0 of 304 rooms, and 53 rooms laid in from the model.
+- **Only plan views are fitted.** A section, an elevation or a 3D view on the sheet does not agree with the
+  model seen from above, gets no fit, and shows only what it draws. So does a view with fewer than eight
+  elements the model knows. A footprint is the element seen from above, whole: not cut at the view's height.
+  A class with more than 1 500 rows to lay in gets boxes for the rest.
 - The first page of a PDF is the sheet. Several PDFs are several sheets, chosen in the list above the sheet.
 
 The page reads the sheet with pdf.js, in the page: there is no engine beside the app (docs/BESLUT.md 2, 24).

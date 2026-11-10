@@ -12,6 +12,11 @@
  * nothing fitted and nothing guessed. The class is the person's choice, from
  * the classes the open models have: walls, doors, rooms, coverings, anything.
  *
+ * A row the sheet does NOT draw is laid on it from the model (sheet/fit.js):
+ * the elements the sheet does draw fit each plan view to the model, and the
+ * row's footprint goes through that fit, dashed. So whatever the table lists
+ * and lies within a view of the sheet can be seen on it, whichever class.
+ *
  * Like page.js, this page decides nothing about files: the app opens them and
  * serves them on the page's own origin.
  *
@@ -33,6 +38,7 @@ import { PROTOCOL } from "../protocol.js";
 import { createAppCache, listen, post, reportErrors, sent, sourceOf, webview } from "../host.js";
 import { classKey } from "../filter.js";
 import { buildTable } from "./rows.js";
+import { boxOutline, fitView, footprint, heightBand, inView, plan, toSheet } from "./fit.js";
 import { createSheetView } from "./sheet-view.js";
 import { createTable } from "./table.js";
 
@@ -184,7 +190,158 @@ let reading = 0;
 /** What is lit: `{ column, value, guids, guid }`, or null. */
 let pick = null;
 
-const onSheet = (row) => Boolean(sheetInfo && row.elementId && sheet.draws(row.elementId));
+/** Whether the open sheet draws the row under its ElementId. */
+const drawnOnSheet = (row) => Boolean(sheetInfo && row.elementId && sheet.draws(row.elementId));
+/** On the sheet: drawn by it, or laid on it from the model. */
+const onSheet = (row) => drawnOnSheet(row) || placed.has(row.guid);
+
+// ------------------------------------------------- the model on the sheet
+
+/** The open sheet's views fitted to the model: `[{ id, clip, fit, band }]`. None until a sheet and a model are both in. */
+let fits = [];
+/** Every element's ElementId (its Tag, digits) -> GlobalId, and the models it was read for. */
+let tags = new Map();
+let tagsFor = null;
+/** The rows of the class the sheet does not draw but a fitted view holds: GlobalId -> `{ fill, edge, box }` on the sheet. */
+let placed = new Map();
+let fitting = 0;
+let placing = 0;
+/** As many elements of a view as this are enough to fit it. */
+const FIT_SAMPLE = 500;
+/** Up to this many rows are laid as their real footprint; the rest of a larger class as their boxes. */
+const FOOTPRINTS = 1500;
+
+/**
+ * Fits the open sheet's views to the open models, from the elements the sheet
+ * draws: each a pair of where it is drawn and where it stands (fit.js).
+ */
+async function fitSheet() {
+  const mine = ++fitting;
+  fits = [];
+  // Not while a model is on its way in: the viewer is still putting it up, and a read of it
+  // then left the open standing at its last step (seen in the bench). Its `opened` fits again.
+  if (!sheetInfo || opening > 0 || viewer.getModels().length === 0) {
+    return;
+  }
+  const signature = viewer.getModels().map((m) => m.id).join(",");
+  if (tagsFor !== signature) {
+    const read = await viewer.readAttributes(["Tag"]);
+    if (mine !== fitting) {
+      return;
+    }
+    tags = new Map();
+    for (const { guid, values } of read) {
+      const tag = values.Tag?.trim();
+      if (tag && /^\d+$/.test(tag) && !tags.has(tag)) {
+        tags.set(tag, guid);
+      }
+    }
+    tagsFor = signature;
+  }
+  const { elements, views } = sheet.drawn;
+  const found = [];
+  for (const view of views.values()) {
+    if (!view.clip) {
+      // The sheet's own region (the title block, the legend): no view of the model.
+      continue;
+    }
+    // Only what this view alone draws: an element drawn in two views has one box around both.
+    let own = [...elements.values()].filter((e) => e.views.length === 1 && e.views[0] === view.id && tags.has(e.id));
+    if (own.length > FIT_SAMPLE) {
+      const step = own.length / FIT_SAMPLE;
+      own = Array.from({ length: FIT_SAMPLE }, (_, i) => own[Math.floor(i * step)]);
+    }
+    const boxes = await viewer.boxesOfGuids(own.map((e) => tags.get(e.id)));
+    if (mine !== fitting) {
+      return;
+    }
+    const pairs = [];
+    for (const e of own) {
+      const box = boxes.get(tags.get(e.id));
+      if (box) {
+        pairs.push({
+          sheet: [(e.box[0] + e.box[2]) / 2, (e.box[1] + e.box[3]) / 2],
+          model: plan([(box.min[0] + box.max[0]) / 2, 0, (box.min[2] + box.max[2]) / 2]),
+          box,
+        });
+      }
+    }
+    const fit = fitView(pairs);
+    if (!fit) {
+      continue;
+    }
+    // The storey the view shows: the heights of the elements that landed where they are drawn.
+    const near = Math.max(fit.residual * 3, 0.3) * fit.scale;
+    const agreeing = pairs.filter((pair) => {
+      const [x, y] = toSheet(fit, pair.model);
+      return Math.hypot(x - pair.sheet[0], y - pair.sheet[1]) <= near;
+    });
+    found.push({ id: view.id, clip: view.clip, fit, band: heightBand(agreeing.map((pair) => pair.box)) });
+  }
+  fits = found;
+}
+
+/** Lays the rows of the class the sheet does not draw on it, where a fitted view holds them. */
+async function placeRows() {
+  const mine = ++placing;
+  placed = new Map();
+  if (fits.length === 0 || !current.key) {
+    return;
+  }
+  const rows = current.rows.filter((row) => !drawnOnSheet(row));
+  const boxes = await viewer.boxesOfGuids(rows.map((row) => row.guid));
+  if (mine !== placing) {
+    return;
+  }
+  const held = [];
+  for (const row of rows) {
+    const box = boxes.get(row.guid);
+    const view = box ? fits.find((v) => inView(box, v.fit, v.band, v.clip)) : null;
+    if (view) {
+      held.push({ guid: row.guid, box, fit: view.fit });
+    }
+  }
+  const next = new Map();
+  for (let at = 0; at < held.length; at += 100) {
+    const batch = held.slice(at, at + 100);
+    const triangles = at < FOOTPRINTS ? await viewer.trianglesOfGuids(batch.map((h) => h.guid)) : new Map();
+    if (mine !== placing) {
+      return;
+    }
+    for (const { guid, box, fit } of batch) {
+      const mesh = triangles.get(guid);
+      next.set(guid, mesh ? footprint(mesh, fit, box) : boxOutline(box, fit));
+    }
+  }
+  placed = next;
+}
+
+/** The sheet or the models changed: fit again, lay the rows again, and show it. */
+async function refit() {
+  await fitSheet();
+  await placeRows();
+  describeSheet();
+  await applyRows();
+}
+
+function describeSheet() {
+  if (!sheetInfo) {
+    return;
+  }
+  const drawnText = sheetInfo.marked === 0
+    ? t("inga ElementId i ritningen", "no ElementIds in the sheet")
+    : t(`${sheetInfo.elements} element med ElementId`, `${sheetInfo.elements} elements with ElementIds`);
+  const worst = fits.length > 0 ? Math.max(...fits.map((v) => v.fit.residual)) : 0;
+  const fitText = viewer.getModels().length === 0 || sheetInfo.marked === 0 ? ""
+    : fits.length > 0
+      ? t(` · inpassad mot modellen (±${Math.round(worst * 100)} cm)`, ` · fitted to the model (±${Math.round(worst * 100)} cm)`)
+      : t(" · ingen vy kunde passas mot modellen", " · no view could be fitted to the model");
+  $(".sp-sheet-info").textContent = drawnText + fitText;
+  $(".sp-sheet-info").title = fits.length > 0
+    ? t("Det ritningen inte ritar under ett elements id läggs in från modellen, streckat. Passningen är beräknad från de element ritningen ritar.",
+      "What the sheet does not draw under an element's id is laid on it from the model, dashed. The fit is worked out from the elements the sheet draws.")
+    : "";
+}
 const onlySheet = () => $(".sp-only-box").checked && Boolean(sheetInfo);
 
 /** The table's rows: every element of the class, or only those the open sheet draws. */
@@ -250,6 +407,10 @@ async function readClass(found) {
   current.byGuid = new Map(built.rows.map((row) => [row.guid, row]));
   // A room is only drawn when it is what the table is about: it hides the building otherwise.
   viewer.setShowSpaces(found.key === SPACES);
+  await placeRows();
+  if (mine !== reading) {
+    return;
+  }
   table.setData({ columns: built.columns, rows: listed(), unit: found.name, layout: kept.layouts[found.key], emptyText: emptyText() });
   await applyRows();
 }
@@ -259,7 +420,7 @@ async function applyRows() {
   const rows = listed();
   table.setRows(rows, emptyText());
   const visible = rows.filter((row) => !hidden.has(row.guid));
-  sheet.setItems(visible.filter(onSheet).map((row) => ({ key: row.guid, elementId: row.elementId })));
+  sheet.setItems(visible.filter(onSheet).map((row) => ({ key: row.guid, elementId: row.elementId, outline: placed.get(row.guid) })));
   describe();
   applyStates();
   // The model shows what the table lists and nothing else; with no class chosen, all of it.
@@ -302,8 +463,8 @@ function describe() {
   $(".sp-only-text").textContent = t(`Bara ${current.name || "element"} på ritningen`, `Only ${current.name || "elements"} on the sheet`);
   $(".sp-only-box").disabled = !sheetInfo;
   $(".sp-count").textContent = current.key
-    ? t(`${rows.length} av ${current.rows.length} ${current.name} · ${table.columnCount} kolumner`,
-      `${rows.length} of ${current.rows.length} ${current.name} · ${table.columnCount} columns`)
+    ? t(`${rows.length} av ${current.rows.length} ${current.name}${placed.size > 0 ? `, ${placed.size} inlagda från modellen` : ""} · ${table.columnCount} kolumner`,
+      `${rows.length} of ${current.rows.length} ${current.name}${placed.size > 0 ? `, ${placed.size} laid from the model` : ""} · ${table.columnCount} columns`)
     : "";
 }
 
@@ -352,9 +513,11 @@ async function showSheet(id) {
   select.value = sheetId ?? "";
   if (!found) {
     sheet.close();
-    await applyRows();
+    await refit();
     return;
   }
+  fits = [];
+  placed = new Map();
   $(".sp-sheet-info").textContent = t("öppnar …", "opening …");
   try {
     const info = await sheet.open({ url: found.url });
@@ -362,11 +525,9 @@ async function showSheet(id) {
       return;
     }
     sheetInfo = info;
-    $(".sp-sheet-info").textContent = info.marked === 0
-      ? t("inga ElementId i ritningen", "no ElementIds in the sheet")
-      : t(`${info.elements} element med ElementId`, `${info.elements} elements with ElementIds`);
+    describeSheet();
     post({ type: "sheet-opened", id: found.id, elements: info.elements, marked: info.marked });
-    await applyRows();
+    await refit();
   } catch (error) {
     if (sheetId === found.id) {
       $(".sp-sheet-info").textContent = t("ritningen kunde inte öppnas", "the sheet could not be opened");
@@ -416,6 +577,10 @@ for (const type of ["progress", "opened", "failed", "cached", "cache-bad"]) {
 viewer.on("opened", () => {
   opening = Math.max(0, opening - 1);
   refreshClasses();
+  // Another model: the sheet is fitted to what is open now.
+  if (sheetInfo) {
+    void refit();
+  }
 });
 viewer.on("failed", () => {
   opening = Math.max(0, opening - 1);
@@ -480,7 +645,10 @@ function receive(message) {
       pick = null;
       hidden = new Set();
       current = { key: null, name: "", rows: [], byGuid: new Map() };
-      viewer.close().then(refreshClasses).catch(report);
+      fits = [];
+      placed = new Map();
+      tagsFor = null;
+      viewer.close().then(refreshClasses).then(describeSheet).catch(report);
       break;
     case "sheets":
       sheets = Array.isArray(message.sheets) ? message.sheets : [];
@@ -503,11 +671,15 @@ function receive(message) {
 
 // The bench and the canary checks drive the page through this.
 const bench = Object.assign(viewer.debug, {
+  viewer,
   sent,
   receive,
   sheet,
   table,
-  page: () => ({ sheetId, sheetInfo, class: current.key, rows: current.rows, listed: listed(), pick, checked: [...checked], hidden: [...hidden] }),
+  page: () => ({
+    sheetId, sheetInfo, class: current.key, rows: current.rows, listed: listed(), pick, checked: [...checked], hidden: [...hidden],
+    fits, placed: [...placed.keys()], tags: tags.size,
+  }),
 });
 window.bench = bench;
 

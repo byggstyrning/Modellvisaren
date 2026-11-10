@@ -217,6 +217,34 @@ export function wrapModel(model, engine) {
       return { parts: (await model.getItemsGeometry(localIds)).flat(), world: model.object.matrixWorld };
     },
 
+    /** Each item's own box, in the scene, in the order of `localIds`: one call for them all. */
+    boxesOf(localIds) {
+      return model.getBoxes(localIds);
+    },
+
+    /**
+     * The named attributes of each of `localIds`, and its GlobalId, without its
+     * property sets: `[{ guid, values: { name: text } }]`, in their order. For
+     * reading one attribute of every element of a model (its Tag), which
+     * through `items` would read every set of every element.
+     */
+    async attributesOf(localIds, names) {
+      const [data, guids] = await Promise.all([
+        model.getItemsData(localIds, { attributesDefault: false, attributes: names, relationsDefault: { attributes: false, relations: false } }),
+        model.getGuidsByLocalIds(localIds),
+      ]);
+      return localIds.map((id, i) => {
+        const values = {};
+        for (const name of names) {
+          const value = data[i]?.[name]?.value;
+          if (value !== undefined && value !== null) {
+            values[name] = String(value);
+          }
+        }
+        return { guid: guids[i] ?? "", values };
+      });
+    },
+
     /** The box around the items `localIds`, in the scene. */
     boxOf(localIds) {
       return model.getMergedBox(localIds);

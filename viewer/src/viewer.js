@@ -1513,13 +1513,85 @@ export function createViewer(container, options = {}) {
       const out = new Map();
       for (const { model } of models.values()) {
         const ids = await model.localIdsOf(guids);
+        const held = [];
         for (const [i, id] of ids.entries()) {
           if (id !== null && id !== undefined && !out.has(guids[i])) {
-            const box = await model.boxOf([id]);
-            if (!box.isEmpty()) {
-              out.set(guids[i], { min: box.min.toArray(), max: box.max.toArray() });
+            held.push({ guid: guids[i], id });
+          }
+        }
+        if (held.length === 0) {
+          continue;
+        }
+        // One call for them all: a table's worth of elements, one at a time, was a worker call each.
+        const boxes = await model.boxesOf(held.map((h) => h.id));
+        for (const [i, { guid }] of held.entries()) {
+          const box = boxes[i];
+          if (box && box.min.x <= box.max.x) {
+            out.set(guid, { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] });
+          }
+        }
+      }
+      return out;
+    },
+
+    /**
+     * The named attributes of EVERY drawn element, without its property sets:
+     * `[{ guid, model, values: { name: text } }]`. For one attribute of a whole
+     * model (its Tags), which `readClass` would read every set for. Read 5 000
+     * at a time; `progress(done, total)` follows it.
+     */
+    async readAttributes(names, { progress, models: scope } = {}) {
+      const work = [];
+      for (const entry of models.values()) {
+        if (!scope || scope.includes(entry.id)) {
+          work.push({ entry, ids: await entry.model.drawnIds() });
+        }
+      }
+      const total = work.reduce((sum, { ids }) => sum + ids.length, 0);
+      const out = [];
+      const mine = generation;
+      for (const { entry, ids } of work) {
+        for (let at = 0; at < ids.length; at += 5000) {
+          if (mine !== generation) {
+            return out;
+          }
+          for (const found of await entry.model.attributesOf(ids.slice(at, at + 5000), names)) {
+            out.push({ ...found, model: entry.id });
+          }
+          progress?.(out.length, total);
+        }
+      }
+      return out;
+    },
+
+    /**
+     * The elements' geometry in the scene, by GlobalId: a `Float32Array` of
+     * triangles, nine numbers each (three corners, x y z, metres, Y up). For a
+     * host that draws an element somewhere else: its footprint on a drawing.
+     */
+    async trianglesOfGuids(guids) {
+      const out = new Map();
+      const point = new THREE.Vector3();
+      const matrix = new THREE.Matrix4();
+      for (const { model } of models.values()) {
+        const ids = await model.localIdsOf(guids);
+        for (const [i, id] of ids.entries()) {
+          if (id === null || id === undefined || out.has(guids[i])) {
+            continue;
+          }
+          const { parts, world } = await model.geometryOf([id]);
+          const flat = [];
+          for (const part of parts) {
+            if (!part.positions || !part.indices) {
+              continue;
+            }
+            matrix.fromArray(part.transform.elements).premultiply(world);
+            for (const index of part.indices) {
+              point.set(part.positions[index * 3], part.positions[index * 3 + 1], part.positions[index * 3 + 2]).applyMatrix4(matrix);
+              flat.push(point.x, point.y, point.z);
             }
           }
+          out.set(guids[i], new Float32Array(flat));
         }
       }
       return out;
