@@ -72,6 +72,8 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
   /** page px -> CSS px of the container. */
   let view = { zoom: 1, tx: 0, ty: 0 };
   let fitted = false;
+  /** What to bring into view once the view has a size: asked for while its pane was closed. */
+  let wanted = null;
   let baseCanvas = null;
   let baseScale = 1;
   let detailCanvas = null;
@@ -109,13 +111,15 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
 
   /** The whole sheet in view. */
   function fit() {
+    // Also asked for while the view has no size (its pane is closed): it is fitted when it gets one.
+    fitted = true;
+    wanted = null;
     const { width, height } = screen();
     if (width === 0 || height === 0) {
       return;
     }
     const zoom = fitZoom();
     view = { zoom, tx: (width - size.width * zoom) / 2, ty: (height - size.height * zoom) / 2 };
-    fitted = true;
     place();
   }
 
@@ -159,6 +163,12 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
       return false;
     }
     const { width, height } = screen();
+    if (width === 0 || height === 0) {
+      // No size (the sheet's pane is closed): a zoom worked out from nothing is nothing. When it opens.
+      wanted = [...keys];
+      return true;
+    }
+    wanted = null;
     const w = Math.max(box[2] - box[0], 40);
     const h = Math.max(box[3] - box[1], 40);
     const zoom = Math.min(MAX_ZOOM, Math.max(fitZoom(), Math.min((width * FRAME_SHARE) / w, (height * FRAME_SHARE) / h)));
@@ -390,7 +400,11 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
     if (now.width === 0 || now.height === 0) {
       return;
     }
-    if (fitted || lastSize.width === 0) {
+    if (wanted) {
+      if (!frame(wanted)) {
+        fit();
+      }
+    } else if (fitted || lastSize.width === 0) {
       fit();
     } else {
       // Keep what is in the middle in the middle.
@@ -403,6 +417,7 @@ export function createSheetView(container, { assets = "./pdfjs/", onPick = () =>
 
   function close() {
     generation++;
+    wanted = null;
     clearTimeout(settle);
     detailTask?.cancel();
     detailTask = null;

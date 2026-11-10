@@ -96,6 +96,63 @@ export function fitView(pairs) {
   return best.residual <= MAX_RESIDUAL ? best : null;
 }
 
+/** Whether a pair lies where a fit puts it: within three times the fit's own residual, and never less than 0.3 m. */
+export function agrees(pair, fit) {
+  const [x, y] = toSheet(fit, pair.model);
+  return Math.hypot(x - pair.sheet[0], y - pair.sheet[1]) <= Math.max(fit.residual * 3, 0.3) * fit.scale;
+}
+
+/**
+ * A view fitted with several models open, each tried by itself: `candidates`
+ * is `[{ model, pairs }]`, the pairs of each model with the view's elements.
+ *
+ * A sheet is ONE Revit file's, and its ElementIds mean that file's elements.
+ * Another model open beside it (the structure beside the architecture) numbers
+ * its own elements, and where a number of its happens to be one the sheet
+ * draws, the pair lies anywhere. So the models are never pooled: the view takes
+ * the fit of the model with the most pairs that fit at all, and every model is
+ * then counted against it. `{ fit, model, agreeing, tallies }`: the pairs of
+ * the fitted model that lie where the fit puts them, and per model how many of
+ * its pairs there are and how many agree. Null when no model fits.
+ */
+export function fitModels(candidates) {
+  let best = null;
+  for (const { model, pairs } of candidates) {
+    const fit = fitView(pairs);
+    if (fit && (!best || pairs.length > best.pairs.length)) {
+      best = { fit, model, pairs };
+    }
+  }
+  if (!best) {
+    return null;
+  }
+  const tallies = new Map();
+  for (const { model, pairs } of candidates) {
+    tallies.set(model, { pairs: pairs.length, agreeing: pairs.filter((pair) => agrees(pair, best.fit)).length });
+  }
+  return { fit: best.fit, model: best.model, agreeing: best.pairs.filter((pair) => agrees(pair, best.fit)), tallies };
+}
+
+/**
+ * The models whose ElementIds a sheet does not mean: those that share numbers
+ * with what the sheet draws, of which fewer than half lie where the sheet's
+ * fitted views put them. `tallies` is one Map per fitted view, as fitModels
+ * gives them. A model with no number in common is not among them: nothing says
+ * it is another file's, and nothing of it is claimed to be drawn.
+ */
+export function foreignModels(tallies) {
+  const total = new Map();
+  for (const view of tallies) {
+    for (const [model, { pairs, agreeing }] of view) {
+      const sum = total.get(model) ?? { pairs: 0, agreeing: 0 };
+      sum.pairs += pairs;
+      sum.agreeing += agreeing;
+      total.set(model, sum);
+    }
+  }
+  return new Set([...total].filter(([, sum]) => sum.pairs > 0 && sum.agreeing * 2 < sum.pairs).map(([model]) => model));
+}
+
 /**
  * The heights a fitted view shows, from the model boxes of the elements it
  * draws (`[{ min: [x, y, z], max }]`): `[low, high]` in metres. A plan draws

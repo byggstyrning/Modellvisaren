@@ -120,14 +120,22 @@ A table beside the model, and a sheet beside both. Open an IFC and choose an IFC
 alone in the model and listed in a table. Open a sheet PDF exported from the same Revit file as well, and the
 elements the sheet draws are outlined on it, the three in step.
 
-**The sheet is optional.** Without one the tab is the model and the table, and the sheet's pane is gone; it
-comes when a sheet is opened.
+**The sheet is optional, and so is each view.** At the right end of the bar are three switches, *Ritning*,
+*3D* and *Tabell*: each closes or opens its view, and the others take its room (one always stays). With a sheet
+open, the list in the bar chooses what is shown: one of the sheets, or *3D-modell (hela modellen)* - no sheet,
+and the table and the model hold every element of the class in the whole model, not only what one sheet shows.
+
+**Several models and several sheets are open together.** The table and the model are of all the open IFCs. An
+element that two of them hold (two exports of one Revit model) is one row, and a *Modell* column says which file
+or files a row is from. One sheet is shown at a time; each is fitted to the model when it is chosen.
 
 | To | Do |
 |---|---|
-| Open sheets and models | *Öppna ritning* and *Öppna IFC* (several files at once work), or drag `.pdf` and `.ifc` files onto the page. They are opened again the next time the app starts. |
+| Open sheets and models | *Öppna ritning* and *Öppna IFC* (several files at once work, and more can be added: *Lägg till …*), or drag `.pdf` and `.ifc` files onto the page. They are opened again the next time the app starts, as they were left. |
+| Choose the sheet, or the whole model | the list in the bar: every open sheet, and *3D-modell (hela modellen)* for no sheet |
+| Close or open a view | the switches *Ritning*, *3D* and *Tabell* at the right end of the bar |
 | Choose what to look at | the IFC class list above the table: every class the open models have elements of, with how many (walls, doors, coverings, rooms, anything) |
-| See only what the sheet draws | *Bara … på ritningen* (on by default). Off, the table and the model hold every element of the class. |
+| See only what is on the sheet | *Bara … på ritningen* (on by default, there while a sheet is chosen). Off, the table and the model hold every element of the class. |
 | Find an element | click it on the sheet, in the model or in the table: it is lit amber in all three, and the other two bring it into view |
 | Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
 | Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes; a click on it lights its elements. |
@@ -149,8 +157,8 @@ it fills nothing. Both files must come from the same Revit model, or the numbers
   of any class, is put on the sheet when it lies within one of the sheet's plan views: the elements the sheet
   DOES draw say where the model lies on it (each plan view gets its scale, turn and offset from them, and the
   storey it shows), and the element's footprint, seen from above, goes through that. A solid outline is what
-  the sheet draws; a dashed one comes from the model. The line above the sheet says how well the view fitted
-  (*inpassad mot modellen ±n cm*), and the count how many rows were laid in.
+  the sheet draws; a dashed one comes from the model. How well the view fitted, and how many rows were laid
+  in, is said when the pointer rests on the line above the sheet and on the count above the table.
   Measured on the SBUF sheet A-40-1-110-00 against A-40-V-02: the view fitted at 56.693 points a metre (1:50),
   not turned, ±0 cm over 500 elements; drawn by the sheet 131 of 729 walls, 390 of 2 109 coverings, 31 of 171
   doors and 0 of 304 rooms, and 53 rooms laid in from the model.
@@ -158,7 +166,12 @@ it fills nothing. Both files must come from the same Revit model, or the numbers
   model seen from above, gets no fit, and shows only what it draws. So does a view with fewer than eight
   elements the model knows. A footprint is the element seen from above, whole: not cut at the view's height.
   A class with more than 1 500 rows to lay in gets boxes for the rest.
-- The first page of a PDF is the sheet. Several PDFs are several sheets, chosen in the list above the sheet.
+- **A sheet's ids are one Revit file's.** With several IFCs open, the sheet's ElementIds are taken to mean
+  only the models whose elements lie where the sheet draws them. A model of another Revit file (the structure
+  beside the architecture) can hold the same numbers for other things: it is not joined by number, and its
+  elements are laid in from the model like anything else the sheet does not draw.
+- The first page of a PDF is the sheet. Several PDFs are several sheets, chosen in the list in the bar.
+- *Stäng* closes every sheet and model; one file cannot be closed by itself.
 
 The page reads the sheet with pdf.js, in the page: there is no engine beside the app (docs/BESLUT.md 2, 24).
 Its own viewer is apart from the Modell tab's: a model open in one is not open in the other.
@@ -193,11 +206,12 @@ Add-AppxPackage -Register app\bin\x64\Debug\net8.0-windows10.0.26100.0\win-x64\A
 ```
 
 **On a machine that has a release installed** the Debug layout cannot be registered: Windows refuses a loose
-registration over a packaged install (`0x80073CFB`). Test there with a signed package of a higher version instead,
-which installs as an update and keeps the app's data: set `version.txt` above the installed version,
-`.\packaging\build_msix.ps1 -Sign`, `Add-AppxPackage -Path app\AppPackages\…\Modellvisaren_<v>.0_x64.msix`, and
-put `version.txt` back. Each further test build needs the next number, and the release that follows must be cut
-above the last one (`new_release.ps1 -Version x.y.z`).
+registration over a packaged install (`0x80073CFB`). `.\tools\dev_copy.ps1 -Start` registers the Debug build as
+a second app instead, *Modellvisaren (dev)*, under an identity of its own (`Modellvisaren.Dev`): it runs beside
+the release with its own data, and the release is neither closed nor replaced. Run it again after a change;
+`-Remove` takes the copy away. `tools\dev_drive.ps1` drives the copy through UI Automation and captures its own
+window, so a change can be tried without taking the mouse, the keyboard or the foreground from whoever is at the
+machine.
 
 ### The bench
 

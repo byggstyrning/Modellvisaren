@@ -1019,6 +1019,83 @@ try {
     return `${read.tags} elements' Tags, wall A 12 triangles in its box`;
   });
 
+  await check("sheet-views-open-and-close", "the app closes and opens each of the three views (`panes`): a closed one is gone with its splitter and the others take its room; what was picked meanwhile is lit in the sheet and the model when they are back", async () => {
+    const state = () => sheetPage.evaluate(() => {
+      const width = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().width);
+      return {
+        sheet: width(".sp-sheet"), model: width(".sp-model"), table: width(".sp-table"),
+        splitters: [...document.querySelectorAll(".sp-split")].filter((s) => s.getBoundingClientRect().width > 0).length,
+      };
+    });
+    const panes = (sheet, model, table) => sheetPage.evaluate((p) => window.bench.receive({ type: "panes", ...p }), { sheet, model, table });
+    const all = await state();
+    expect(all.sheet > 100 && all.model > 100 && all.table > 100 && all.splitters === 2, `all three: ${JSON.stringify(all)}`);
+    await panes(false, true, true);
+    const noSheet = await state();
+    expect(noSheet.sheet === 0 && noSheet.splitters === 1 && noSheet.model > all.model, `without the sheet: ${JSON.stringify(noSheet)}`);
+    await panes(true, false, true);
+    const noModel = await state();
+    expect(noModel.model === 0 && noModel.splitters === 1 && noModel.sheet > 100 && noModel.table > 100, `without the model: ${JSON.stringify(noModel)}`);
+    await panes(false, false, true);
+    const tableOnly = await state();
+    expect(tableOnly.sheet === 0 && tableOnly.model === 0 && tableOnly.splitters === 0 && tableOnly.table > all.table, `the table alone: ${JSON.stringify(tableOnly)}`);
+    // Picked with both other views closed: nothing to turn or frame in, and nothing fails.
+    await sheetPage.locator(".tb-group .tb-value").first().click();
+    await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
+    await panes(true, true, true);
+    await sheetPage.waitForFunction(() => window.bench.sheet.debug.view.zoom > 0 && document.querySelectorAll(".sv-item.sv-lit").length === 1, null, { timeout: 10000 });
+    const back = await state();
+    expect(back.sheet > 100 && back.model > 100 && back.table > 100 && back.splitters === 2, `all three again: ${JSON.stringify(back)}`);
+    const lit = await sheetPage.evaluate(async () => {
+      const [guid] = window.bench.page().pick.guids;
+      const model = window.bench.models()[0].model;
+      const [localId] = await model.localIdsOf([guid]);
+      await new Promise((done) => setTimeout(done, 500));
+      const canvas = window.bench.viewer.canvas;
+      return { colour: (await model.coloursOf([localId]))[0], canvas: [canvas.clientWidth, canvas.clientHeight], sheetZoom: window.bench.sheet.debug.view.zoom };
+    });
+    expect(lit.colour === "f59e0b" && lit.canvas[0] > 100 && lit.canvas[1] > 100, `the model, back: ${JSON.stringify(lit)}`);
+    await sheetPage.keyboard.press("Escape");
+    return `sheet ${back.sheet} px, model ${back.model} px, table ${back.table} px, each closed and opened`;
+  });
+
+  await check("sheet-whole-model", "with no sheet chosen (`sheets` with `current` null, the app's 3D-modell) the sheet's view is gone and the table holds every element of the class, not only the sheet's; choosing the sheet brings both back", async () => {
+    // The slab is in the model and not drawn by the sheet: listed only without the sheet.
+    await choose("IFCSLAB");
+    const list = [{ id: "1", name: "canary-sheet.pdf", url: "/sheet/canary-sheet.pdf" }];
+    const withSheet = await sheetPage.evaluate(() => window.bench.page().listed.length);
+    expect(withSheet === 0, `the slab listed with the sheet chosen: ${withSheet}`);
+    await sheetPage.evaluate((sheets) => window.bench.receive({ type: "sheets", sheets, current: null }), list);
+    await sheetPage.waitForFunction(() => window.bench.page().sheetId === null && window.bench.page().listed.length === 1, null, { timeout: 10000 });
+    const whole = await sheetPage.evaluate(() => ({
+      sheet: document.querySelector(".sp-sheet").getBoundingClientRect().width,
+      asked: !document.querySelector(".sp-only").hidden,
+      count: document.querySelector(".sp-count").textContent,
+    }));
+    expect(whole.sheet === 0 && !whole.asked, `the whole model: ${JSON.stringify(whole)}`);
+    await sheetPage.evaluate((sheets) => window.bench.receive({ type: "sheets", sheets, current: "1" }), list);
+    await sheetPage.waitForFunction(() => window.bench.page().sheetInfo && window.bench.page().listed.length === 0
+      && document.querySelector(".sp-sheet").getBoundingClientRect().width > 100, null, { timeout: 30000 });
+    await choose("IFCWALL");
+    return whole.count;
+  });
+
+  await check("sheet-several-models", "a second model beside the first: the classes count both, an element both hold is ONE row naming both files, and the sheet outlines it once", async () => {
+    await sheetPage.evaluate(() => window.bench.add("/model/canary.ifc"));
+    await sheetPage.waitForFunction(() => window.bench.models().length === 2
+      && /\(4\)/.test([...document.querySelector(".sp-class").options].find((o) => o.value === "IFCWALL")?.textContent ?? "")
+      && window.bench.page().rows.length === 2 && window.bench.page().rows.every((r) => r.models.length === 2), null, { timeout: 60000 });
+    await sheetPage.waitForFunction(() => window.bench.sheet.debug.paths === 2, null, { timeout: 10000 });
+    const state = await sheetPage.evaluate(() => {
+      const page = window.bench.page();
+      return { rows: page.rows.length, listed: page.listed.length, outlines: window.bench.sheet.debug.paths, foreign: page.foreign, tags: page.tags };
+    });
+    expect(state.rows === 2 && state.listed === 2 && state.outlines === 2, `two models, one building: ${JSON.stringify(state)}`);
+    // Two walls drawn are too few to fit a view, so nothing says either model is another file's.
+    expect(state.foreign.length === 0, `foreign: ${state.foreign.join()}`);
+    return `2 models, 2 rows, ${state.tags} Tags read`;
+  });
+
   await check("sheet-optional", "without a sheet the page is the model and the table: the sheet's pane is gone, every element of the class is listed, and a row still lights the model", async () => {
     const alone = await newPage({ url: `${origin}/sheet.html?model=/model/${NAME}` });
     try {
@@ -1060,6 +1137,11 @@ try {
       await hosted.page.waitForFunction(() => window.bench.page().listed.length === 2 && document.querySelectorAll(".sv-item.sv-checked").length === 1, null, { timeout: 60000 });
       await hosted.page.locator(".tb-row[data-guid] input[data-check]").first().click();
       await said("state");
+      // The app's switches: a view closed, and opened again.
+      await hosted.page.evaluate(() => window.host.send({ type: "panes", sheet: true, model: false, table: true }));
+      const closed = await hosted.page.evaluate(() => document.querySelector(".sp-model").getBoundingClientRect().width);
+      expect(closed === 0, `the model's view, closed by the app: ${closed} px`);
+      await hosted.page.evaluate(() => window.host.send({ type: "panes", sheet: true, model: true, table: true }));
       const told = await hosted.page.evaluate(() => ({
         sheet: window.host.posted.find((m) => m.type === "sheet-opened"),
         state: window.host.posted.filter((m) => m.type === "state").at(-1).value,

@@ -34,7 +34,8 @@ namespace Modellvisaren.Views;
 /// The control hosts either of the bundle's two pages (<see cref="PageFile"/>):
 /// <c>index.html</c>, the model alone, or <c>sheet.html</c>, the Ritning page,
 /// which also takes sheet PDFs (<see cref="SetSheets"/>, served whole on
-/// <c>/sheet/</c>) and asks to have its state kept (<see cref="StateName"/>).
+/// <c>/sheet/</c>), is told which of its three views are open
+/// (<see cref="SetPanes"/>) and asks to have its state kept (<see cref="StateName"/>).
 /// </summary>
 public sealed partial class ModelViewer : UserControl
 {
@@ -156,17 +157,28 @@ public sealed partial class ModelViewer : UserControl
 
     /// <summary>
     /// The sheet PDFs of the Ritning page, replacing the ones before, and the
-    /// one to show (the last when null). Kept while the page is not ready yet.
+    /// one to show; null shows none: the whole model, without the sheet's view.
+    /// Kept while the page is not ready yet. A sheet that was among them
+    /// before keeps its id and its URL, so the page knows the one it shows is
+    /// the same and does not read it again.
     /// </summary>
     public void SetSheets(IReadOnlyList<string> paths, string? current)
     {
-        _sheets.Clear();
+        var next = new List<(string Id, string Path, string Url)>();
         foreach (var path in paths)
         {
+            var known = _sheets.FindIndex(sheet => string.Equals(sheet.Path, path, StringComparison.OrdinalIgnoreCase));
+            if (known >= 0)
+            {
+                next.Add(_sheets[known]);
+                continue;
+            }
             _count++;
-            _sheets.Add((_count.ToString(System.Globalization.CultureInfo.InvariantCulture), path,
+            next.Add((_count.ToString(System.Globalization.CultureInfo.InvariantCulture), path,
                 $"https://{ViewerHost}{SheetPath}{_count}/{Uri.EscapeDataString(Path.GetFileName(path))}"));
         }
+        _sheets.Clear();
+        _sheets.AddRange(next);
         _currentSheet = current;
         if (!_started)
         {
@@ -190,6 +202,31 @@ public sealed partial class ModelViewer : UserControl
         }
         Post(new JsonObject { ["type"] = "sheets", ["sheets"] = list, ["current"] = shown }.ToJsonString());
     }
+
+    /// <summary>
+    /// Which of the Ritning page's three views are open: the sheet's, the
+    /// model's, the table's. Kept while the page is not ready yet, and told
+    /// again to a page that reloads.
+    /// </summary>
+    public void SetPanes(bool sheet, bool model, bool table)
+    {
+        if (_panes == (sheet, model, table))
+        {
+            return;
+        }
+        _panes = (sheet, model, table);
+        PostPanes();
+    }
+
+    private (bool Sheet, bool Model, bool Table) _panes = (true, true, true);
+
+    private void PostPanes() => Post(new JsonObject
+    {
+        ["type"] = "panes",
+        ["sheet"] = _panes.Sheet,
+        ["model"] = _panes.Model,
+        ["table"] = _panes.Table,
+    }.ToJsonString());
 
     private string? StateFile => StateName is { } name ? Path.Combine(AppPaths.UserData, "state", name + ".json") : null;
 
@@ -499,8 +536,12 @@ public sealed partial class ModelViewer : UserControl
             case "ready":
                 _ready = true;
                 _format = message.TryGetProperty("format", out var format) ? format.GetString() : null;
-                // The Ritning page: its kept state first, then its sheets.
+                // The Ritning page: its kept state first, then which views are open, then its sheets.
                 PostState();
+                if (_panes != (true, true, true))
+                {
+                    PostPanes();
+                }
                 if (_sheets.Count > 0)
                 {
                     PostSheets();

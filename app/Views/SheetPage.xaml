@@ -15,24 +15,28 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- The bar: the sheets, the models, close, and what is open. -->
+        <!-- The bar: open sheets and models, close; what to look at (a sheet, or the
+             whole model); what is open; and the three views, each on or off. -->
         <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="OpenSheetButton" Click="OnOpenSheets" Style="{StaticResource AccentButtonStyle}"
                     AutomationProperties.AutomationId="OpenSheet"
-                    ToolTipService.ToolTip="{loc:T Sv='Ritningar som PDF, exporterade från Revit (med ElementId)', En='Sheets as PDF, exported from Revit (with ElementIds)'}">
+                    ToolTipService.ToolTip="{loc:T Sv='Ritningar som PDF, exporterade från Revit (med ElementId). Flera kan öppnas.', En='Sheets as PDF, exported from Revit (with ElementIds). Several can be opened.'}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE8A5;" FontSize="14" />
                     <TextBlock x:Name="OpenSheetText" Text="{loc:T Sv='Öppna ritning', En='Open sheet'}" />
                 </StackPanel>
             </Button>
             <Button Grid.Column="1" x:Name="OpenModelButton" Click="OnOpenModels"
-                    AutomationProperties.AutomationId="OpenSheetModel">
+                    AutomationProperties.AutomationId="OpenSheetModel"
+                    ToolTipService.ToolTip="{loc:T Sv='IFC-modeller. Flera kan öppnas och visas tillsammans.', En='IFC models. Several can be opened and are shown together.'}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xF158;" FontSize="14" />
                     <TextBlock x:Name="OpenModelText" Text="{loc:T Sv='Öppna IFC', En='Open IFC'}" />
@@ -46,12 +50,46 @@
                     <TextBlock Text="{loc:T Sv='Stäng', En='Close'}" />
                 </StackPanel>
             </Button>
-            <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
+
+            <!-- What is shown: one of the open sheets, or "3D-modell" - no sheet, the
+                 whole model. Filled in code (ShowChoice); there only with a sheet open. -->
+            <ComboBox Grid.Column="3" x:Name="SheetChoice" Visibility="Collapsed" VerticalAlignment="Center"
+                      MinWidth="220" MaxWidth="360"
+                      AutomationProperties.AutomationId="SheetChoice"
+                      ToolTipService.ToolTip="{loc:T Sv='Vad som visas: en av ritningarna, eller 3D-modell för hela modellen utan ritning', En='What is shown: one of the sheets, or 3D model for the whole model without a sheet'}" />
+
+            <StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="4">
                 <TextBlock x:Name="FileText" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AutomationId="SheetFiles" />
                 <ProgressBar x:Name="Progress" Visibility="Collapsed" Maximum="1" MaxWidth="320"
                              HorizontalAlignment="Left" Width="320" />
+            </StackPanel>
+
+            <!-- The three views, each on or off. Set and listened to in code: an event
+                 hooked here would fire while the page is still being built. -->
+            <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <ToggleButton x:Name="SheetPaneToggle" AutomationProperties.AutomationId="PaneSheet"
+                              ToolTipService.ToolTip="{loc:T Sv='Visa eller stäng ritningen', En='Show or close the sheet'}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE8A5;" FontSize="14" />
+                        <TextBlock Text="{loc:T Sv='Ritning', En='Sheet'}" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton x:Name="ModelPaneToggle" AutomationProperties.AutomationId="PaneModel"
+                              ToolTipService.ToolTip="{loc:T Sv='Visa eller stäng 3D-modellen', En='Show or close the 3D model'}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xF158;" FontSize="14" />
+                        <TextBlock Text="3D" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton x:Name="TablePaneToggle" AutomationProperties.AutomationId="PaneTable"
+                              ToolTipService.ToolTip="{loc:T Sv='Visa eller stäng tabellen', En='Show or close the table'}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE8FD;" FontSize="14" />
+                        <TextBlock Text="{loc:T Sv='Tabell', En='Table'}" />
+                    </StackPanel>
+                </ToggleButton>
             </StackPanel>
         </Grid>
 
@@ -69,7 +107,7 @@
                                Text="{loc:T Sv='Inget öppet', En='Nothing open'}" />
                     <TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="440" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="{loc:T Sv='Öppna en IFC-modell och välj en IFC-klass: dess element visas i modellen och i en tabell. Öppna också en ritning (PDF exporterad från Revit, ur samma Revit-fil) om du vill se dem på ritningen. Filerna kan dras hit.', En='Open an IFC model and choose an IFC class: its elements are shown in the model and in a table. Open a sheet too (a PDF exported from Revit, from the same Revit file) to see them on the sheet. The files can be dragged here.'}" />
+                               Text="{loc:T Sv='Öppna en IFC-modell och välj en IFC-klass: dess element visas i modellen och i en tabell. Öppna också en ritning (PDF exporterad från Revit, ur samma Revit-fil) om du vill se dem på ritningen. Flera modeller och ritningar kan vara öppna samtidigt, och filerna kan dras hit.', En='Open an IFC model and choose an IFC class: its elements are shown in the model and in a table. Open a sheet too (a PDF exported from Revit, from the same Revit file) to see them on the sheet. Several models and sheets can be open together, and the files can be dragged here.'}" />
                 </StackPanel>
             </Grid>
         </Border>

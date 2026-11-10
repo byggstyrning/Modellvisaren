@@ -2,8 +2,14 @@
  * The app's Ritning page: a sheet PDF, the model in 3D and a table of the
  * elements of one IFC class, side by side and in step (BESLUT 24).
  *
- * The sheet is optional. Without one the page is the model and the table, the
- * sheet's pane gone; it comes when a sheet is opened.
+ * The sheet is optional, and so is each view. With no sheet chosen (none open,
+ * or the app's "3D-modell" chosen in place of one) the page is the model and
+ * the table, over the whole model. Each of the three views can be closed by
+ * the app (`panes`), and the others take its room.
+ *
+ * Several models and several sheets are open together. The table is of all the
+ * models, one row an element; one sheet is shown at a time, and it knows which
+ * of the models its ElementIds mean (sheet/fit.js `foreignModels`).
  *
  * The three are joined by the Revit ElementId. The sheet draws each element
  * inside a mark that names its id (sheet/pdf-elements.js); the model carries
@@ -21,7 +27,9 @@
  * serves them on the page's own origin.
  *
  * host -> page   {type:"open", ...}   {type:"close"}   {type:"settings", theme}      as page.js
- *                {type:"sheets", sheets:[{id, name, url}], current}   every sheet PDF the app holds, and the one to show
+ *                {type:"sheets", sheets:[{id, name, url}], current}   every sheet PDF the app holds, and the one to show;
+ *                                                                      `current` null: none, the whole model
+ *                {type:"panes", sheet, model, table}                   which of the three views are open
  *                {type:"state", value}                                 what the page last asked to have kept
  * page -> host   {type:"ready", format, protocol}   {type:"progress" | "opened" | "failed" | "cached" | "cache-bad"}   as page.js
  *                {type:"sheet-opened", id, elements, marked}   the sheet is on screen: ids with geometry, ids marked at all
@@ -38,7 +46,7 @@ import { PROTOCOL } from "../protocol.js";
 import { createAppCache, listen, post, reportErrors, sent, sourceOf, webview } from "../host.js";
 import { classKey } from "../filter.js";
 import { buildTable } from "./rows.js";
-import { boxOutline, fitView, footprint, heightBand, inView, plan, toSheet } from "./fit.js";
+import { boxOutline, fitModels, footprint, foreignModels, heightBand, inView, plan } from "./fit.js";
 import { createSheetView } from "./sheet-view.js";
 import { createTable } from "./table.js";
 
@@ -57,12 +65,10 @@ app.dataset.theme = query.get("theme") === "light" ? "light" : "dark";
 app.innerHTML = `
   <section class="sp-pane sp-sheet" style="flex-grow:34">
     <div class="sp-bar">
-      <select class="sp-sheets" hidden></select>
-      <button type="button" class="sp-fit" hidden>${t("Hela bladet", "Whole sheet")}</button>
+      <button type="button" class="sp-fit">${t("Hela bladet", "Whole sheet")}</button>
       <span class="sp-sheet-info"></span>
     </div>
     <div class="sp-fill" id="sheet"></div>
-    <div class="sp-hint sp-sheet-hint">${t("Öppna en ritning (PDF) som är exporterad från Revit.", "Open a sheet (PDF) exported from Revit.")}</div>
   </section>
   <div class="sp-split" data-split="0"></div>
   <section class="sp-pane sp-model" style="flex-grow:26">
@@ -189,9 +195,16 @@ let current = { key: null, name: "", rows: [], byGuid: new Map() };
 let reading = 0;
 /** What is lit: `{ column, value, guids, guid }`, or null. */
 let pick = null;
+/** The views the app has open (`panes`). The sheet's also needs a sheet to show. */
+let shown = { sheet: true, model: true, table: true };
 
-/** Whether the open sheet draws the row under its ElementId. */
-const drawnOnSheet = (row) => Boolean(sheetInfo && row.elementId && sheet.draws(row.elementId));
+/**
+ * Whether the open sheet draws the row under its ElementId. Not a row of a
+ * model the sheet's ids do not mean (`foreign`): the number is the same, the
+ * element another.
+ */
+const drawnOnSheet = (row) => Boolean(sheetInfo && row.elementId && sheet.draws(row.elementId)
+  && row.models.some((model) => !foreign.has(model)));
 /** On the sheet: drawn by it, or laid on it from the model. */
 const onSheet = (row) => drawnOnSheet(row) || placed.has(row.guid);
 
@@ -199,9 +212,11 @@ const onSheet = (row) => drawnOnSheet(row) || placed.has(row.guid);
 
 /** The open sheet's views fitted to the model: `[{ id, clip, fit, band }]`. None until a sheet and a model are both in. */
 let fits = [];
-/** Every element's ElementId (its Tag, digits) -> GlobalId, and the models it was read for. */
+/** Per model, every element's ElementId (its Tag, digits) -> GlobalId; and the models they were read for. */
 let tags = new Map();
 let tagsFor = null;
+/** The open models whose ElementIds the sheet does not mean (fit.js `foreignModels`): another Revit file's. */
+let foreign = new Set();
 /** The rows of the class the sheet does not draw but a fitted view holds: GlobalId -> `{ fill, edge, box }` on the sheet. */
 let placed = new Map();
 let fitting = 0;
@@ -218,6 +233,7 @@ const FOOTPRINTS = 1500;
 async function fitSheet() {
   const mine = ++fitting;
   fits = [];
+  foreign = new Set();
   // Not while a model is on its way in: the viewer is still putting it up, and a read of it
   // then left the open standing at its last step (seen in the bench). Its `opened` fits again.
   if (!sheetInfo || opening > 0 || viewer.getModels().length === 0) {
@@ -230,55 +246,66 @@ async function fitSheet() {
       return;
     }
     tags = new Map();
-    for (const { guid, values } of read) {
+    for (const { guid, model, values } of read) {
       const tag = values.Tag?.trim();
-      if (tag && /^\d+$/.test(tag) && !tags.has(tag)) {
-        tags.set(tag, guid);
+      if (tag && /^\d+$/.test(tag)) {
+        const own = tags.get(model) ?? new Map();
+        if (!own.has(tag)) {
+          own.set(tag, guid);
+        }
+        tags.set(model, own);
       }
     }
     tagsFor = signature;
   }
   const { elements, views } = sheet.drawn;
   const found = [];
+  const tallies = [];
   for (const view of views.values()) {
     if (!view.clip) {
       // The sheet's own region (the title block, the legend): no view of the model.
       continue;
     }
     // Only what this view alone draws: an element drawn in two views has one box around both.
-    let own = [...elements.values()].filter((e) => e.views.length === 1 && e.views[0] === view.id && tags.has(e.id));
-    if (own.length > FIT_SAMPLE) {
-      const step = own.length / FIT_SAMPLE;
-      own = Array.from({ length: FIT_SAMPLE }, (_, i) => own[Math.floor(i * step)]);
-    }
-    const boxes = await viewer.boxesOfGuids(own.map((e) => tags.get(e.id)));
-    if (mine !== fitting) {
-      return;
-    }
-    const pairs = [];
-    for (const e of own) {
-      const box = boxes.get(tags.get(e.id));
-      if (box) {
-        pairs.push({
-          sheet: [(e.box[0] + e.box[2]) / 2, (e.box[1] + e.box[3]) / 2],
-          model: plan([(box.min[0] + box.max[0]) / 2, 0, (box.min[2] + box.max[2]) / 2]),
-          box,
-        });
+    const own = [...elements.values()].filter((e) => e.views.length === 1 && e.views[0] === view.id);
+    // Each model by itself: the sheet's ids are one Revit file's, and the models are never pooled (fit.js).
+    const candidates = [];
+    for (const [model, ids] of tags) {
+      let theirs = own.filter((e) => ids.has(e.id));
+      if (theirs.length === 0) {
+        continue;
       }
+      if (theirs.length > FIT_SAMPLE) {
+        const step = theirs.length / FIT_SAMPLE;
+        theirs = Array.from({ length: FIT_SAMPLE }, (_, i) => theirs[Math.floor(i * step)]);
+      }
+      const boxes = await viewer.boxesOfGuids(theirs.map((e) => ids.get(e.id)));
+      if (mine !== fitting) {
+        return;
+      }
+      const pairs = [];
+      for (const e of theirs) {
+        const box = boxes.get(ids.get(e.id));
+        if (box) {
+          pairs.push({
+            sheet: [(e.box[0] + e.box[2]) / 2, (e.box[1] + e.box[3]) / 2],
+            model: plan([(box.min[0] + box.max[0]) / 2, 0, (box.min[2] + box.max[2]) / 2]),
+            box,
+          });
+        }
+      }
+      candidates.push({ model, pairs });
     }
-    const fit = fitView(pairs);
-    if (!fit) {
+    const fitted = fitModels(candidates);
+    if (!fitted) {
       continue;
     }
+    tallies.push(fitted.tallies);
     // The storey the view shows: the heights of the elements that landed where they are drawn.
-    const near = Math.max(fit.residual * 3, 0.3) * fit.scale;
-    const agreeing = pairs.filter((pair) => {
-      const [x, y] = toSheet(fit, pair.model);
-      return Math.hypot(x - pair.sheet[0], y - pair.sheet[1]) <= near;
-    });
-    found.push({ id: view.id, clip: view.clip, fit, band: heightBand(agreeing.map((pair) => pair.box)) });
+    found.push({ id: view.id, clip: view.clip, fit: fitted.fit, band: heightBand(fitted.agreeing.map((pair) => pair.box)), model: fitted.model });
   }
   fits = found;
+  foreign = foreignModels(tallies);
 }
 
 /** Lays the rows of the class the sheet does not draw on it, where a fitted view holds them. */
@@ -328,19 +355,19 @@ function describeSheet() {
   if (!sheetInfo) {
     return;
   }
-  const drawnText = sheetInfo.marked === 0
+  const info = $(".sp-sheet-info");
+  info.textContent = sheetInfo.marked === 0
     ? t("inga ElementId i ritningen", "no ElementIds in the sheet")
     : t(`${sheetInfo.elements} element med ElementId`, `${sheetInfo.elements} elements with ElementIds`);
+  // How the sheet lies on the model is said on hover, not in the line: it is the page's own
+  // working, and written out it was in the way (user, 2026-11-10).
   const worst = fits.length > 0 ? Math.max(...fits.map((v) => v.fit.residual)) : 0;
-  const fitText = viewer.getModels().length === 0 || sheetInfo.marked === 0 ? ""
+  info.title = viewer.getModels().length === 0 || sheetInfo.marked === 0 ? ""
     : fits.length > 0
-      ? t(` · inpassad mot modellen (±${Math.round(worst * 100)} cm)`, ` · fitted to the model (±${Math.round(worst * 100)} cm)`)
-      : t(" · ingen vy kunde passas mot modellen", " · no view could be fitted to the model");
-  $(".sp-sheet-info").textContent = drawnText + fitText;
-  $(".sp-sheet-info").title = fits.length > 0
-    ? t("Det ritningen inte ritar under ett elements id läggs in från modellen, streckat. Passningen är beräknad från de element ritningen ritar.",
-      "What the sheet does not draw under an element's id is laid on it from the model, dashed. The fit is worked out from the elements the sheet draws.")
-    : "";
+      ? t(`Ritningen är inpassad mot modellen (±${Math.round(worst * 100)} cm), ur de element den ritar. Det den inte ritar under ett elements id läggs in från modellen, streckat.`,
+        `The sheet is fitted to the model (±${Math.round(worst * 100)} cm), from the elements it draws. What it does not draw under an element's id is laid on it from the model, dashed.`)
+      : t("Ingen vy på ritningen kunde passas mot modellen: bara det ritningen själv ritar visas på den.",
+        "No view of the sheet could be fitted to the model: only what the sheet itself draws is shown on it.");
 }
 const onlySheet = () => $(".sp-only-box").checked && Boolean(sheetInfo);
 
@@ -420,7 +447,12 @@ async function applyRows() {
   const rows = listed();
   table.setRows(rows, emptyText());
   const visible = rows.filter((row) => !hidden.has(row.guid));
-  sheet.setItems(visible.filter(onSheet).map((row) => ({ key: row.guid, elementId: row.elementId, outline: placed.get(row.guid) })));
+  sheet.setItems(visible.filter(onSheet).map((row) => ({
+    key: row.guid,
+    // The sheet's own outline only where its id means this row; else the outline laid from the model.
+    elementId: drawnOnSheet(row) ? row.elementId : null,
+    outline: placed.get(row.guid),
+  })));
   describe();
   applyStates();
   // The model shows what the table lists and nothing else; with no class chosen, all of it.
@@ -428,7 +460,8 @@ async function applyRows() {
   await viewer.showOnlyGuids(guids);
   // Another set of elements (another class, another sheet, the box): the camera goes to it.
   const key = `${current.key}|${onlySheet() ? sheetId : ""}`;
-  if (key !== framed && guids && guids.length > 0) {
+  // Not while the model's view is closed: it has no size to turn a camera in. It is turned when it opens (setPanes).
+  if (key !== framed && guids && guids.length > 0 && shown.model) {
     framed = key;
     await viewer.frameGuids(guids);
   }
@@ -456,16 +489,49 @@ function applyStates() {
   }
 }
 
+/**
+ * Which of the three views are on screen: those the app has open, the sheet's
+ * only with a sheet to show. A splitter stands between two views that are both
+ * there. Gives the views that are: `{ sheet, model, table }`.
+ */
+function layout() {
+  const visible = { sheet: shown.sheet && sheetId !== null, model: shown.model, table: shown.table };
+  $(".sp-sheet").hidden = !visible.sheet;
+  $(".sp-model").hidden = !visible.model;
+  $(".sp-table").hidden = !visible.table;
+  const [first, second] = app.querySelectorAll(".sp-split");
+  first.hidden = !(visible.sheet && (visible.model || visible.table));
+  second.hidden = !(visible.model && visible.table);
+  return visible;
+}
+
 function describe() {
-  // No sheet: the model and the table have the page to themselves.
-  app.classList.toggle("sp-no-sheet", sheets.length === 0);
+  layout();
   const rows = listed();
+  // "Only what is on the sheet" is a question for a sheet: with none chosen it is not asked.
+  $(".sp-only").hidden = sheetId === null;
   $(".sp-only-text").textContent = t(`Bara ${current.name || "element"} på ritningen`, `Only ${current.name || "elements"} on the sheet`);
   $(".sp-only-box").disabled = !sheetInfo;
-  $(".sp-count").textContent = current.key
-    ? t(`${rows.length} av ${current.rows.length} ${current.name}${placed.size > 0 ? `, ${placed.size} inlagda från modellen` : ""} · ${table.columnCount} kolumner`,
-      `${rows.length} of ${current.rows.length} ${current.name}${placed.size > 0 ? `, ${placed.size} laid from the model` : ""} · ${table.columnCount} columns`)
+  const count = $(".sp-count");
+  count.textContent = current.key
+    ? t(`${rows.length} av ${current.rows.length} ${current.name} · ${table.columnCount} kolumner`,
+      `${rows.length} of ${current.rows.length} ${current.name} · ${table.columnCount} columns`)
     : "";
+  count.title = current.key && placed.size > 0
+    ? t(`${placed.size} av dem ritar ritningen inte själv: de är inlagda från modellen, streckade.`,
+      `${placed.size} of them the sheet does not draw itself: they are laid on it from the model, dashed.`)
+    : "";
+}
+
+/** The app opened or closed a view. One that opens is brought up to date: nothing was turned or framed in it while it had no size. */
+function setPanes(next) {
+  const opened = next.model && !shown.model;
+  shown = next;
+  describe();
+  if (opened) {
+    framed = "";
+    applyRows().then(() => (pick ? viewer.frameGuids(pick.guids) : null)).catch(report);
+  }
 }
 
 /**
@@ -481,7 +547,7 @@ function setPick(next, from) {
   if (from !== "sheet") {
     sheet.frame(pick.guids);
   }
-  if (from !== "model") {
+  if (from !== "model" && shown.model) {
     viewer.frameGuids(pick.guids).catch(report);
   }
   if (from !== "table" && pick.guid) {
@@ -499,26 +565,38 @@ function report(error) {
 
 // ----------------------------------------------------------------- the sheet
 
+/** While a sheet is being opened: the same sheet asked for again is not opened twice. */
+let sheetOpening = false;
+
+/**
+ * Shows the sheet `id`, or none (null): the whole model, without the sheet's
+ * view (the app's "3D-modell"). The sheet that is already shown stays as it is.
+ */
 async function showSheet(id) {
   const found = sheets.find((s) => s.id === id) ?? null;
+  if (found && found.id === sheetId && (sheetInfo || sheetOpening)) {
+    describe();
+    return;
+  }
   sheetId = found?.id ?? null;
   sheetInfo = null;
-  describe();
-  $(".sp-sheet-hint").hidden = Boolean(found);
-  $(".sp-fit").hidden = !found;
+  fits = [];
+  foreign = new Set();
+  placed = new Map();
   $(".sp-sheet-info").textContent = "";
-  const select = $(".sp-sheets");
-  select.hidden = sheets.length < 2;
-  select.innerHTML = sheets.map((s) => `<option value="${s.id}">${s.name.replace(/[&<>]/g, "")}</option>`).join("");
-  select.value = sheetId ?? "";
+  $(".sp-sheet-info").title = "";
+  // What was outlined belongs to the sheet that is going: not left lying over the next one while
+  // it opens (the outlines laid from the model are the page's, and the sheet view would keep them).
+  sheet.setItems([]);
+  layout();
   if (!found) {
+    sheetOpening = false;
     sheet.close();
     await refit();
     return;
   }
-  fits = [];
-  placed = new Map();
   $(".sp-sheet-info").textContent = t("öppnar …", "opening …");
+  sheetOpening = true;
   try {
     const info = await sheet.open({ url: found.url });
     if (!info || sheetId !== found.id) {
@@ -533,10 +611,13 @@ async function showSheet(id) {
       $(".sp-sheet-info").textContent = t("ritningen kunde inte öppnas", "the sheet could not be opened");
       post({ type: "sheet-failed", id: found.id, message: String(error?.message ?? error) });
     }
+  } finally {
+    if (sheetId === found.id) {
+      sheetOpening = false;
+    }
   }
 }
 
-$(".sp-sheets").addEventListener("change", (event) => void showSheet(event.target.value));
 $(".sp-fit").addEventListener("click", () => sheet.fit());
 $(".sp-class").addEventListener("change", (event) => {
   const found = viewer.getClasses().find((c) => c.key === event.target.value);
@@ -600,7 +681,12 @@ const panes = [...app.querySelectorAll(".sp-pane")];
 for (const split of app.querySelectorAll(".sp-split")) {
   split.addEventListener("pointerdown", (event) => {
     const index = Number(split.dataset.split);
-    const [left, right] = [panes[index], panes[index + 1]];
+    // The open views on either side: with the model's closed, the first splitter stands between the sheet and the table.
+    const left = panes.slice(0, index + 1).reverse().find((pane) => !pane.hidden);
+    const right = panes.slice(index + 1).find((pane) => !pane.hidden);
+    if (!left || !right) {
+      return;
+    }
     const start = event.clientX;
     const widths = [left.getBoundingClientRect().width, right.getBoundingClientRect().width];
     const grow = [Number(left.style.flexGrow), Number(right.style.flexGrow)];
@@ -646,14 +732,19 @@ function receive(message) {
       hidden = new Set();
       current = { key: null, name: "", rows: [], byGuid: new Map() };
       fits = [];
+      foreign = new Set();
       placed = new Map();
+      tags = new Map();
       tagsFor = null;
       viewer.close().then(refreshClasses).then(describeSheet).catch(report);
       break;
     case "sheets":
       sheets = Array.isArray(message.sheets) ? message.sheets : [];
-      describe();
-      void showSheet(message.current ?? sheets[sheets.length - 1]?.id ?? null);
+      // `current` null is a choice too: no sheet, the whole model.
+      void showSheet(message.current ?? null);
+      break;
+    case "panes":
+      setPanes({ sheet: message.sheet !== false, model: message.model !== false, table: message.table !== false });
       break;
     case "state":
       restore(message.value);
@@ -678,7 +769,8 @@ const bench = Object.assign(viewer.debug, {
   table,
   page: () => ({
     sheetId, sheetInfo, class: current.key, rows: current.rows, listed: listed(), pick, checked: [...checked], hidden: [...hidden],
-    fits, placed: [...placed.keys()], tags: tags.size,
+    fits, placed: [...placed.keys()], tags: [...tags.values()].reduce((sum, own) => sum + own.size, 0),
+    foreign: [...foreign], shown, visible: layout(),
   }),
 });
 window.bench = bench;

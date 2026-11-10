@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boxOutline, fitView, footprint, heightBand, inView, plan, quantile, toSheet } from "../src/sheet/fit.js";
+import {
+  agrees, boxOutline, fitModels, fitView, footprint, foreignModels, heightBand, inView, plan, quantile, toSheet,
+} from "../src/sheet/fit.js";
 
 /** Elements spread over a 40 x 25 m plan, as pairs through a known fit. */
 function pairsThrough(fit, count = 60) {
@@ -100,4 +102,25 @@ test("an element with nothing facing up is laid as its box", () => {
   assert.deepEqual(footprint(side, fit, box), boxOutline(box, fit));
   assert.deepEqual(boxOutline(box, fit).box, [0, 0, 20, 30]);
   assert.equal(boxOutline(box, fit).fill, "M0 30L20 30L20 0L0 0Z");
+});
+
+test("with several models open a view takes the fit of the one whose elements are where the sheet draws them", () => {
+  const known = { scale: 56.693, turn: [1, 0, 0, 1], offset: [-2000, -800] };
+  const own = pairsThrough(known, 40);
+  // Another Revit file's model: some of the same ElementIds by chance, its elements anywhere.
+  const stranger = pairsThrough(known, 12).map((pair, i) => ({ sheet: pair.sheet, model: [((i * 17.7) % 90) - 40, ((i * 29.3) % 70) - 30] }));
+  // A second export of the sheet's own model, with only a few of its elements drawn.
+  const companion = pairsThrough(known, 3);
+  const fitted = fitModels([{ model: "K", pairs: stranger }, { model: "A", pairs: own }, { model: "A-rum", pairs: companion }]);
+  assert.equal(fitted.model, "A");
+  close(fitted.fit.scale, 56.693, 1e-6);
+  assert.equal(fitted.agreeing.length, 40);
+  assert.ok(agrees(own[7], fitted.fit));
+  assert.deepEqual(fitted.tallies.get("A-rum"), { pairs: 3, agreeing: 3 });
+  assert.ok(fitted.tallies.get("K").agreeing < 6, `the stranger's pairs that agree: ${fitted.tallies.get("K").agreeing}`);
+  // The stranger is not the sheet's; the companion, too few to fit by itself, is.
+  assert.deepEqual([...foreignModels([fitted.tallies])], ["K"]);
+  // Alone, the stranger fits nothing, and nothing is said about it.
+  assert.equal(fitModels([{ model: "K", pairs: stranger }]), null);
+  assert.deepEqual([...foreignModels([])], []);
 });

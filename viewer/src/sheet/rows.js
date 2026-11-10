@@ -66,7 +66,10 @@ export function elementIdOf(item) {
 }
 
 /**
- * The table of a class: `{ columns: [{ key, group, name }], rows: [{ guid, model, file, elementId, values }] }`.
+ * The table of a class: `{ columns: [{ key, group, name }], rows: [{ guid, models, files, elementId, values }] }`.
+ * ONE ROW AN ELEMENT: the same GlobalId from several files (two exports of one
+ * Revit model, each holding the element) is one row, with what the first file
+ * does not say taken from the next, and `models` and `files` naming them all.
  * A value is a number where the model has one (property and quantity sets
  * only: an attribute is text, so a room named "101" sorts as a name), else
  * text. Where an element and its type both carry a set of the same name, the
@@ -84,6 +87,8 @@ export function buildTable(items) {
   };
   const rows = [];
   const files = new Set(items.map((item) => item.file));
+  /** The rows so far, by GlobalId: the same element from another file joins its row. */
+  const known = new Map();
   for (const item of items) {
     const values = {};
     for (const { name, value } of item.attributes ?? []) {
@@ -93,9 +98,6 @@ export function buildTable(items) {
     }
     if (item.type) {
       values[column(ATTRIBUTES, "Typ")] = item.type;
-    }
-    if (files.size > 1) {
-      values[column(ATTRIBUTES, "Modell")] = item.file;
     }
     for (const origin of ["type", "instance"]) {
       for (const group of item.groups ?? []) {
@@ -110,7 +112,31 @@ export function buildTable(items) {
         }
       }
     }
-    rows.push({ guid: item.guid, model: item.model, file: item.file, elementId: elementIdOf(item), values });
+    const row = item.guid ? known.get(item.guid) : null;
+    if (row) {
+      for (const [key, value] of Object.entries(values)) {
+        if (!(key in row.values)) {
+          row.values[key] = value;
+        }
+      }
+      row.elementId ??= elementIdOf(item);
+      row.models.push(item.model);
+      row.files.push(item.file);
+      continue;
+    }
+    const next = {
+      guid: item.guid, model: item.model, models: [item.model], file: item.file, files: [item.file],
+      elementId: elementIdOf(item), values,
+    };
+    known.set(item.guid, next);
+    rows.push(next);
+  }
+  if (files.size > 1) {
+    // Which file, or files, an element is from: worth a column only when there are several.
+    const key = column(ATTRIBUTES, "Modell");
+    for (const row of rows) {
+      row.values[key] = [...new Set(row.files)].join(", ");
+    }
   }
   const lead = ["Name", "Typ", "ObjectType", "Tag", "Modell"];
   const rank = (c) => {

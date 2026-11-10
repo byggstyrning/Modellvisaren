@@ -99,3 +99,31 @@ test("the table draws a group's rows only while it is open, nested groups in tur
   assert.equal(allGroupKeys(groups).length, 3 + 4);
   assert.deepEqual(displayList(rows, [], new Set()).map((e) => e.row.guid), ["g1", "g2", "g3", "g4"]);
 });
+
+test("the same element from two files is one row, each file filling what the other lacks", () => {
+  const whole = {
+    guid: "g1", model: 1, file: "a.ifc", type: "Rum",
+    attributes: [{ name: "Name", value: "Rum 101" }, { name: "Tag", value: "101" }],
+    groups: [{ name: "BaseQuantities", origin: "instance", properties: [{ name: "GrossArea", value: "13.35" }] }],
+  };
+  const rooms = {
+    guid: "g1", model: 2, file: "a_ROOMS.ifc", type: null,
+    attributes: [{ name: "Name", value: "101" }],
+    groups: [{ name: "BIP", origin: "instance", properties: [{ name: "Number", value: "101" }] }],
+  };
+  const other = { guid: "g2", model: 2, file: "a_ROOMS.ifc", attributes: [{ name: "Name", value: "102" }], groups: [] };
+  const { columns, rows } = buildTable([whole, rooms, other]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].models, [1, 2]);
+  // What both say, the first file says.
+  assert.equal(rows[0].values[columnKey(ATTRIBUTES, "Name")], "Rum 101");
+  assert.equal(rows[0].values[AREA], 13.35);
+  assert.equal(rows[0].values[columnKey("BIP", "Number")], 101);
+  assert.equal(rows[0].elementId, "101");
+  // Several files: a column says which an element is from.
+  assert.equal(rows[0].values[columnKey(ATTRIBUTES, "Modell")], "a.ifc, a_ROOMS.ifc");
+  assert.equal(rows[1].values[columnKey(ATTRIBUTES, "Modell")], "a_ROOMS.ifc");
+  assert.ok(columns.some((c) => c.name === "Modell"));
+  // Elements without a GlobalId are never one another.
+  assert.equal(buildTable([{ guid: "", file: "a.ifc", attributes: [], groups: [] }, { guid: "", file: "a.ifc", attributes: [], groups: [] }]).rows.length, 2);
+});

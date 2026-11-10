@@ -405,6 +405,32 @@ place of the portal's five fixed layers (Rum, Golv, Vägg, Undertak, Areor).
 sheet's pane is not there. The table of a class is useful by itself, and not every model has its sheets as
 Revit PDFs.
 
+**Each view can be closed, and "3D-modell" is a choice beside the sheets** (user, 2026-11-10: "click 3D, tabell
+and ritning to close down the different views", and "where you choose pdfs you choose like 3d model instead, and
+the ritning view goes away", to "watch the entire model instead of only one plane"). The bar is the app's, in
+WinUI: three switches, and a list of *3D-modell (hela modellen)* and every open sheet. The page is told
+(`panes`, and `sheets` with `current` null) and decides nothing. With no sheet chosen the table and the model
+hold every element of the class in the whole model. One view always stays: the switch turned off last comes
+back. A closed view has no size, so the sheet view frames what was asked for when it gets one, and the camera is
+turned when the model's view opens.
+
+**Several models and several sheets together** (user, same day). All the open IFCs are one table and one model.
+An element two files hold (the same GlobalId: two exports of one Revit model) is ONE row, the first file's
+values and the next file's where the first has none, and a *Modell* column names the files; as two rows it
+doubled every count. One sheet is shown at a time. A sheet is one Revit file's, so with several models open
+each is fitted to a view by itself (`fitModels`): the view takes the fit of the model with the most pairs, and
+a model whose pairs mostly lie elsewhere (`foreignModels`: another Revit file's numbers) is not joined by number
+at all; its elements are laid in from the model. Tried on the SBUF project with A-40-V-01 and A-40-V-02
+together, the two house bodies: sheet 110-00 shows the rooms of both, 106 laid in, where one model gave 53.
+
+**No "inpassad" text** (user, same day, seeing 1.0.38: "Jag vill ej ha inpassad texten"). How the sheet fitted
+and how many rows were laid in are tooltips, on the line above the sheet and on the count.
+
+The chooser's items are rebuilt only when the sheets change, never from its own SelectionChanged: rebuilt
+there, the app went down a few seconds after the second choice (COMException 0x8000FFFF in Microsoft.UI.Xaml,
+no stack). It was caught in the dev copy (`tools/dev_copy.ps1`), which is how the tab is tried on a machine
+that has the release: a second app beside it, driven without the mouse (`tools/dev_drive.ps1`).
+
 **No engine, still (decision 2).** The portal's page is fed by published runs of Taggverktyget's Python engine,
 and the Rumsdata app carries that engine: 203 MB unpacked, a 137 MB package, a second runtime and a PyInstaller
 step in the release. What the tab needs from a sheet is what each element draws on it, and pdf.js gives that in
@@ -472,5 +498,6 @@ the WebView2 after the class came off, though it drew in a browser (1.0.35's tes
 The page's state (checkmarks, the class, each class's grouping and columns) is a file of the app's,
 `LocalState\state\sheet.json`, not the browser's storage: an update closes the app hard.
 
-**Not built:** fitting sections and elevations, the section box drawn on the sheet, draggable column widths, the portal's default columns, a
+**Not built:** closing one model or one sheet (Stäng empties all), several sheets on screen at once, fitting
+sections and elevations, the section box drawn on the sheet, draggable column widths, the portal's default columns, a
 sheet opened by a click on a row another sheet draws (the other sheets are not read until shown).

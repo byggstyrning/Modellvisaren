@@ -39,7 +39,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
   --sp-paper: #e6e6e6;
 }
 .sp-root [hidden] { display: none !important; }
-.sp-root.sp-no-sheet .sp-sheet, .sp-root.sp-no-sheet .sp-split[data-split="0"] { display: none; }
 .sp-root.sp-dragging { cursor: col-resize; }
 .sp-root.sp-dragging .sp-pane { pointer-events: none; }
 
@@ -65,7 +64,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-root button:hover:not(:disabled), .sp-root select:hover:not(:disabled) { background: var(--sp-hover); }
 .sp-root button:disabled, .sp-root select:disabled { opacity: 0.45; cursor: default; }
 .sp-class { max-width: 220px; }
-.sp-sheets { max-width: 260px; }
 
 /* ------------------------------------------------------------ the sheet */
 
