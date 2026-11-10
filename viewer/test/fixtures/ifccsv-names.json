@@ -1,0 +1,373 @@
+[
+ {
+  "name": "Pset_WallCommon",
+  "spelled": "Pset_WallCommon",
+  "as": "bare"
+ },
+ {
+  "name": "BaseQuantities",
+  "spelled": "BaseQuantities",
+  "as": "bare"
+ },
+ {
+  "name": "\u00e5\u00e4\u00f6",
+  "spelled": "\u00e5\u00e4\u00f6",
+  "as": "bare"
+ },
+ {
+  "name": "100%",
+  "spelled": "100%",
+  "as": "bare"
+ },
+ {
+  "name": "a,b",
+  "spelled": "a,b",
+  "as": "bare"
+ },
+ {
+  "name": "a+b",
+  "spelled": "a+b",
+  "as": "bare"
+ },
+ {
+  "name": "a*b",
+  "spelled": "a*b",
+  "as": "bare"
+ },
+ {
+  "name": "~tilde",
+  "spelled": "~tilde",
+  "as": "bare"
+ },
+ {
+  "name": "#hash",
+  "spelled": "#hash",
+  "as": "bare"
+ },
+ {
+  "name": "'apos'",
+  "spelled": "'apos'",
+  "as": "bare"
+ },
+ {
+  "name": "$money^",
+  "spelled": "$money^",
+  "as": "bare"
+ },
+ {
+  "name": "123",
+  "spelled": "123",
+  "as": "bare"
+ },
+ {
+  "name": "-",
+  "spelled": "-",
+  "as": "bare"
+ },
+ {
+  "name": "Brandklass(EI)",
+  "spelled": "Brandklass(EI)",
+  "as": "bare"
+ },
+ {
+  "name": "Yta[m\u00b2]",
+  "spelled": "Yta[m\u00b2]",
+  "as": "bare"
+ },
+ {
+  "name": "a:b;c|d",
+  "spelled": "a:b;c|d",
+  "as": "bare"
+ },
+ {
+  "name": "a>b<c!d?e&f@g",
+  "spelled": "a>b<c!d?e&f@g",
+  "as": "bare"
+ },
+ {
+  "name": "back\\slash",
+  "spelled": "back\\slash",
+  "as": "bare"
+ },
+ {
+  "name": "\\",
+  "spelled": "\\",
+  "as": "bare"
+ },
+ {
+  "name": "With space",
+  "spelled": "\"With space\"",
+  "as": "quoted"
+ },
+ {
+  "name": "Brandklass (EI)",
+  "spelled": "\"Brandklass (EI)\"",
+  "as": "quoted"
+ },
+ {
+  "name": "Yta (m\u00b2)",
+  "spelled": "\"Yta (m\u00b2)\"",
+  "as": "quoted"
+ },
+ {
+  "name": "Anm.",
+  "spelled": "\"Anm.\"",
+  "as": "quoted"
+ },
+ {
+  "name": "Dot.ted",
+  "spelled": "\"Dot.ted\"",
+  "as": "quoted"
+ },
+ {
+  "name": "1.5",
+  "spelled": "\"1.5\"",
+  "as": "quoted"
+ },
+ {
+  "name": "a=b",
+  "spelled": "\"a=b\"",
+  "as": "quoted"
+ },
+ {
+  "name": "a/b",
+  "spelled": "\"a/b\"",
+  "as": "quoted"
+ },
+ {
+  "name": "tab\there",
+  "spelled": "\"tab\there\"",
+  "as": "quoted"
+ },
+ {
+  "name": "nb\u00a0sp",
+  "spelled": "\"nb\u00a0sp\"",
+  "as": "quoted"
+ },
+ {
+  "name": "trailing ",
+  "spelled": "\"trailing \"",
+  "as": "quoted"
+ },
+ {
+  "name": " leading",
+  "spelled": "\" leading\"",
+  "as": "quoted"
+ },
+ {
+  "name": "Door_Solid:D10/21 med tr\u00f6skel (ytterd\u00f6rr):1234567:1",
+  "spelled": "\"Door_Solid:D10/21 med tr\u00f6skel (ytterd\u00f6rr):1234567:1\"",
+  "as": "quoted"
+ },
+ {
+  "name": "say \"hi\"",
+  "spelled": "\"say \\\"hi\\\"\"",
+  "as": "quoted"
+ },
+ {
+  "name": "q\"uo.te",
+  "spelled": "\"q\\\"uo.te\"",
+  "as": "quoted"
+ },
+ {
+  "name": "count",
+  "spelled": "/^count$/",
+  "as": "pattern"
+ },
+ {
+  "name": "type",
+  "spelled": "/^type$/",
+  "as": "pattern"
+ },
+ {
+  "name": "class",
+  "spelled": "/^class$/",
+  "as": "pattern"
+ },
+ {
+  "name": "x",
+  "spelled": "/^x$/",
+  "as": "pattern"
+ },
+ {
+  "name": "y",
+  "spelled": "/^y$/",
+  "as": "pattern"
+ },
+ {
+  "name": "z",
+  "spelled": "/^z$/",
+  "as": "pattern"
+ },
+ {
+  "name": "item",
+  "spelled": "/^item$/",
+  "as": "pattern"
+ },
+ {
+  "name": "i",
+  "spelled": "/^i$/",
+  "as": "pattern"
+ },
+ {
+  "name": "material",
+  "spelled": "/^material$/",
+  "as": "pattern"
+ },
+ {
+  "name": "mat",
+  "spelled": "/^mat$/",
+  "as": "pattern"
+ },
+ {
+  "name": "storey",
+  "spelled": "/^storey$/",
+  "as": "pattern"
+ },
+ {
+  "name": "group",
+  "spelled": "/^group$/",
+  "as": "pattern"
+ },
+ {
+  "name": "space",
+  "spelled": "/^space$/",
+  "as": "pattern"
+ },
+ {
+  "name": "parent",
+  "spelled": "/^parent$/",
+  "as": "pattern"
+ },
+ {
+  "name": "site",
+  "spelled": "/^site$/",
+  "as": "pattern"
+ },
+ {
+  "name": "building",
+  "spelled": "/^building$/",
+  "as": "pattern"
+ },
+ {
+  "name": "zone",
+  "spelled": "/^zone$/",
+  "as": "pattern"
+ },
+ {
+  "name": "system",
+  "spelled": "/^system$/",
+  "as": "pattern"
+ },
+ {
+  "name": "elevation",
+  "spelled": "/^elevation$/",
+  "as": "pattern"
+ },
+ {
+  "name": "container",
+  "spelled": "/^container$/",
+  "as": "pattern"
+ },
+ {
+  "name": "classification",
+  "spelled": "/^classification$/",
+  "as": "pattern"
+ },
+ {
+  "name": "styles",
+  "spelled": "/^styles$/",
+  "as": "pattern"
+ },
+ {
+  "name": "profiles",
+  "spelled": "/^profiles$/",
+  "as": "pattern"
+ },
+ {
+  "name": "types",
+  "spelled": "/^types$/",
+  "as": "pattern"
+ },
+ {
+  "name": "occurrences",
+  "spelled": "/^occurrences$/",
+  "as": "pattern"
+ },
+ {
+  "name": "materials",
+  "spelled": "/^materials$/",
+  "as": "pattern"
+ },
+ {
+  "name": "mats",
+  "spelled": "/^mats$/",
+  "as": "pattern"
+ },
+ {
+  "name": "easting",
+  "spelled": "/^easting$/",
+  "as": "pattern"
+ },
+ {
+  "name": "northing",
+  "spelled": "/^northing$/",
+  "as": "pattern"
+ },
+ {
+  "name": "predefined_type",
+  "spelled": "/^predefined_type$/",
+  "as": "pattern"
+ },
+ {
+  "name": "rotation_x",
+  "spelled": "/^rotation_x$/",
+  "as": "pattern"
+ },
+ {
+  "name": "rotation_y",
+  "spelled": "/^rotation_y$/",
+  "as": "pattern"
+ },
+ {
+  "name": "rotation_z",
+  "spelled": "/^rotation_z$/",
+  "as": "pattern"
+ },
+ {
+  "name": "id",
+  "spelled": "/^id$/",
+  "as": "pattern",
+  "property": false
+ },
+ {
+  "name": "new\nline",
+  "spelled": "/^new\\x0aline$/",
+  "as": "pattern"
+ },
+ {
+  "name": "sla/sh\\and space",
+  "spelled": "/^sla\\x2fsh\\x5cand\\x20space$/",
+  "as": "pattern"
+ },
+ {
+  "name": "back\\slash space",
+  "spelled": "/^back\\x5cslash\\x20space$/",
+  "as": "pattern"
+ },
+ {
+  "name": "quote\"and\\back",
+  "spelled": "/^quote\\x22and\\x5cback$/",
+  "as": "pattern"
+ },
+ {
+  "name": "em\u2003\\x",
+  "spelled": "/^em\\u2003\\x5cx$/",
+  "as": "pattern"
+ },
+ {
+  "name": "\u00e5\\ b",
+  "spelled": "/^\\xe5\\x5c\\x20b$/",
+  "as": "pattern"
+ }
+]

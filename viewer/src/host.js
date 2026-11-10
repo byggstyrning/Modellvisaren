@@ -80,6 +80,38 @@ export function createAppCache() {
   return { offered, cache };
 }
 
+/**
+ * Hands the person a file the page has made (the table as Excel, its mall).
+ * In the app the bytes are POSTed to ./export/{name} and the APP asks where to
+ * save them: a download would be the browser's to keep or refuse, and the app
+ * has no downloads. Out of the app (the bench) the browser downloads it.
+ * Resolves to `{ saved, name?, path? }`; `saved` false when the person said no.
+ */
+export async function saveFile(name, bytes, type = "application/octet-stream") {
+  const blob = new Blob([bytes], { type });
+  if (!webview) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return { saved: true, name };
+  }
+  const response = await fetch(`./export/${encodeURIComponent(name)}`, { method: "POST", body: blob });
+  if (!response.ok) {
+    throw new Error((await response.text().catch(() => "")) || `${response.status} ${response.statusText}`);
+  }
+  const answer = await response.json();
+  if (!answer.saved && answer.message) {
+    // Asked where, and then it could not be written (the file is open in Excel): not the same as "no".
+    throw new Error(answer.message);
+  }
+  return answer;
+}
+
 /** An app `open` message as the viewer's open source. */
 export function sourceOf(message, offered) {
   offered.set(message.cacheKey, { frag: message.frag, slice: message.slice });

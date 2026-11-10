@@ -20,9 +20,11 @@
 
 import { chromium } from "playwright-core";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startBench } from "../../harness.mjs";
+import { unzip } from "../unzip.mjs";
 import { asApp } from "./as-app.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -934,6 +936,43 @@ try {
     return state.count;
   });
 
+  await check("sheet-export-files", "the page writes the table out itself: CompressionStream(\"deflate-raw\") packs a workbook that reads back, web-ifc's classes still say which class has classes under it (the mall's query, after minifying), and the export menu hands the file over as a download", async () => {
+    const made = await sheetPage.evaluate(async () => {
+      const out = {};
+      for (const kind of ["xlsx", "csv", "mall"]) {
+        const file = await window.bench.export(kind);
+        let binary = "";
+        for (let at = 0; at < file.bytes.length; at += 0x8000) {
+          binary += String.fromCharCode(...file.bytes.subarray(at, at + 0x8000));
+        }
+        out[kind] = { name: file.name, base64: btoa(binary) };
+      }
+      return out;
+    });
+    const bytes = (kind) => new Uint8Array(Buffer.from(made[kind].base64, "base64"));
+    const book = unzip(bytes("xlsx"));
+    expect(book[0].name === "[Content_Types].xml" && book.some((f) => f.method === 8), `the workbook's parts: ${book.map((f) => `${f.name}:${f.method}`).join(" ")}`);
+    const table = book.find((f) => f.name === "xl/worksheets/sheet1.xml").text;
+    // Wall A: its Tag is text, its length a number, and yes is the IFC word.
+    expect(table.includes(">1001</t>") && table.includes("<v>10000</v>") && table.includes(">TRUE</t>"), `the table's sheet: ${table.slice(0, 600)}`);
+    expect(book.some((f) => f.name === "xl/worksheets/sheet2.xml" && f.text.includes("IfcCSV")), "the sheet that explains the table");
+    const csv = new TextDecoder().decode(bytes("csv"));
+    expect(csv.startsWith("GlobalId,Name,type.Name,") && csv.includes("Pset_WallCommon.FireRating") && csv.includes("Qto_WallBaseQuantities.Length")
+      && csv.split("\r\n").length === 4, `the CSV: ${csv.slice(0, 300)}`);
+    const mall = unzip(bytes("mall"));
+    const template = JSON.parse(mall.find((f) => f.name.endsWith(".json")).text);
+    expect(template.query === "IfcWall, query:class=IfcWall", `the mall's query: ${template.query}`);
+    expect(mall.length === 4 && mall.some((f) => f.name.endsWith(".py")) && mall.some((f) => f.name.endsWith(".xlsx")), `the mall's files: ${mall.map((f) => f.name).join(", ")}`);
+    expect(template.attributes.some((a) => a.name === "type.Name") && template.attributes.every((a) => a.header === a.name), "the template's columns");
+    // Through the menu: out of the app, the file is a download.
+    const [download] = await Promise.all([sheetPage.waitForEvent("download", { timeout: 30000 }), sheetPage.selectOption(".sp-export", "csv")]);
+    const saved = await readFile(await download.path(), "utf8");
+    expect(download.suggestedFilename() === made.csv.name && saved === csv, `downloaded ${download.suggestedFilename()}, ${saved.length} characters`);
+    await sheetPage.waitForFunction(() => /Sparad/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 10000 });
+    expect(await sheetPage.evaluate(() => document.querySelector(".sp-export").value) === "", "the menu shows its heading again");
+    return `${made.xlsx.name}, ${made.csv.name}, ${made.mall.name}; ${template.query}`;
+  });
+
   await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {
     const outline = sheetPage.locator(".sv-item").first();
     const box = await outline.boundingBox();
@@ -1154,6 +1193,49 @@ try {
       expect(told.visible === "visible", `the page's root is ${told.visible}`);
       expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));
       return `sheet 7 opened, state kept with ${told.state.checked.length} checks`;
+    } finally {
+      await hosted.page.close();
+    }
+  });
+
+  await check("sheet-export-as-the-app", "in the app the page hands a file over by POSTing it to ./export/{name} and shows where the app says it was saved; its button asks the app to show the file (`reveal`), as Views/ModelViewer.xaml.cs SaveExport answers", async () => {
+    const hosted = await newPage({ url: `${origin}/sheet.html?lang=sv&theme=dark&spaces=0&version=9.9.9`, before: asApp });
+    try {
+      const said = (type) => hosted.page.waitForFunction((t) => window.host.posted.some((m) => m.type === t), type, { timeout: 60000 });
+      await said("ready");
+      await hosted.page.evaluate(async () => {
+        const { size } = await fetch("/model/canary.ifc?size").then((r) => r.json());
+        window.host.send({ type: "state", value: { class: "IFCWALL" } });
+        window.host.send({ type: "open", id: 1, url: "/model/canary.ifc", name: "canary.ifc", size, slice: 33554432, cacheKey: "export-as-the-app" });
+      });
+      await said("opened");
+      await hosted.page.waitForFunction(() => window.bench.page().listed.length === 2 && !document.querySelector(".sp-export").disabled, null, { timeout: 60000 });
+      await hosted.page.selectOption(".sp-export", "xlsx");
+      await hosted.page.waitForFunction(() => /Sparad/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 30000 });
+      const told = await hosted.page.evaluate(async () => {
+        const text = document.querySelector(".sp-saved-text");
+        const button = document.querySelector(".sp-reveal");
+        const shown = !button.hidden;
+        button.click();
+        const kept = await fetch(`/export/${encodeURIComponent("canary - IfcWall.xlsx")}`);
+        return {
+          said: text.textContent,
+          path: text.title,
+          shown,
+          kept: kept.ok ? new Uint8Array(await kept.arrayBuffer()).length : 0,
+          reveal: window.host.posted.filter((m) => m.type === "reveal").length,
+          failed: window.host.posted.filter((m) => m.type === "failed").map((m) => m.message),
+        };
+      });
+      expect(told.said === "Sparad: canary - IfcWall.xlsx" && told.path.endsWith("canary - IfcWall.xlsx"), `the page says: ${JSON.stringify(told)}`);
+      expect(told.kept > 2000, `the app was handed ${told.kept} bytes`);
+      expect(told.shown && told.reveal === 1, `the button: shown ${told.shown}, reveal asked ${told.reveal} times`);
+      // What it was handed is the workbook, and it says which app made it.
+      const book = unzip(new Uint8Array(await (await fetch(`${origin}/export/${encodeURIComponent("canary - IfcWall.xlsx")}`)).arrayBuffer()));
+      expect(book.find((f) => f.name === "docProps/core.xml").text.includes("Modellvisaren 9.9.9"), "the file's made-with");
+      expect(told.failed.length === 0, told.failed.join("; "));
+      expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));
+      return `${told.said} (${told.kept} bytes), reveal asked`;
     } finally {
       await hosted.page.close();
     }

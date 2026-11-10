@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ATTRIBUTES, allGroupKeys, buildTable, columnKey, displayList, elementIdOf, filterRows, formatCell, groupPath, groupRows,
-  numericColumns, sortRows, summedColumns, sumsOf,
+  ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, allGroupKeys, buildTable, columnKey, displayList, elementIdOf, filterRows, formatCell,
+  groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns, sumsOf,
 } from "../src/sheet/rows.js";
+
+/** A property the model holds as a number (props.js marks it so), as text. */
+const number = (name, value) => (value === "" ? { name, value } : { name, value, number: true });
 
 const covering = (guid, tag, type, area, height) => ({
   guid, model: 1, file: "a.ifc",
@@ -11,7 +14,7 @@ const covering = (guid, tag, type, area, height) => ({
   attributes: [{ name: "Name", value: `Undertak ${guid}` }, { name: "Tag", value: tag }, { name: "GlobalId", value: guid }],
   typeAttributes: [],
   groups: [
-    { name: "BaseQuantities", origin: "instance", properties: [{ name: "GrossArea", value: area }, { name: "Height", value: height }] },
+    { name: "BaseQuantities", origin: "instance", properties: [number("GrossArea", area), number("Height", height)] },
     { name: "Pset_CoveringCommon", origin: "type", properties: [{ name: "FireRating", value: "A2" }] },
   ],
 });
@@ -23,7 +26,7 @@ const items = [
 ];
 const AREA = columnKey("BaseQuantities", "GrossArea");
 const HEIGHT = columnKey("BaseQuantities", "Height");
-const TYPE = columnKey(ATTRIBUTES, "Typ");
+const TYPE = columnKey(ATTRIBUTES, TYPE_COLUMN);
 
 test("the ElementId is the Tag, else the type's Tag, else a property named ElementId - digits only", () => {
   assert.equal(elementIdOf(items[0]), "101");
@@ -32,7 +35,24 @@ test("the ElementId is the Tag, else the type's Tag, else a property named Eleme
   assert.equal(elementIdOf({ attributes: [{ name: "Tag", value: "A-12" }], groups: [] }), null);
 });
 
-test("the table has a column per attribute and property, numbers as numbers, attributes as text", () => {
+test("a value is a number where the model holds one, and text where it holds text - whatever the text looks like", () => {
+  const { rows } = buildTable([{
+    guid: "x", file: "a.ifc",
+    attributes: [{ name: "Name", value: "101" }, { name: "OverallHeight", value: "2510", number: true }],
+    groups: [{
+      name: "BIP", origin: "instance",
+      // A littera that is all digits is a name: read as a number it would lose its zero.
+      properties: [{ name: "SpaceNumber", value: "0101" }, number("Count", "3"), { name: "Version", value: "1e5" }],
+    }],
+  }]);
+  assert.equal(rows[0].values[columnKey(ATTRIBUTES, "Name")], "101");
+  assert.equal(rows[0].values[columnKey(ATTRIBUTES, "OverallHeight")], 2510);
+  assert.equal(rows[0].values[columnKey("BIP", "SpaceNumber")], "0101");
+  assert.equal(rows[0].values[columnKey("BIP", "Count")], 3);
+  assert.equal(rows[0].values[columnKey("BIP", "Version")], "1e5");
+});
+
+test("the table has a column per attribute and property", () => {
   const { columns, rows } = buildTable(items);
   assert.deepEqual(columns.slice(0, 3).map((c) => c.name), ["Name", "Typ", "Tag"]);
   assert.ok(!columns.some((c) => c.name === "GlobalId"));
@@ -98,18 +118,21 @@ test("the table draws a group's rows only while it is open, nested groups in tur
     ["g:UT3a", "g:UT5a", "g:2 300", "g2", "g:2 500", "g:"]);
   assert.equal(allGroupKeys(groups).length, 3 + 4);
   assert.deepEqual(displayList(rows, [], new Set()).map((e) => e.row.guid), ["g1", "g2", "g3", "g4"]);
+  // Written out, the rows come group by group, open or not.
+  assert.deepEqual(rowsInOrder(rows, groups).map((r) => r.guid), ["g3", "g2", "g1", "g4"]);
+  assert.deepEqual(rowsInOrder(rows, []).map((r) => r.guid), ["g1", "g2", "g3", "g4"]);
 });
 
 test("the same element from two files is one row, each file filling what the other lacks", () => {
   const whole = {
     guid: "g1", model: 1, file: "a.ifc", type: "Rum",
     attributes: [{ name: "Name", value: "Rum 101" }, { name: "Tag", value: "101" }],
-    groups: [{ name: "BaseQuantities", origin: "instance", properties: [{ name: "GrossArea", value: "13.35" }] }],
+    groups: [{ name: "BaseQuantities", origin: "instance", properties: [number("GrossArea", "13.35")] }],
   };
   const rooms = {
     guid: "g1", model: 2, file: "a_ROOMS.ifc", type: null,
     attributes: [{ name: "Name", value: "101" }],
-    groups: [{ name: "BIP", origin: "instance", properties: [{ name: "Number", value: "101" }] }],
+    groups: [{ name: "BIP", origin: "instance", properties: [number("Number", "101")] }],
   };
   const other = { guid: "g2", model: 2, file: "a_ROOMS.ifc", attributes: [{ name: "Name", value: "102" }], groups: [] };
   const { columns, rows } = buildTable([whole, rooms, other]);
@@ -121,8 +144,8 @@ test("the same element from two files is one row, each file filling what the oth
   assert.equal(rows[0].values[columnKey("BIP", "Number")], 101);
   assert.equal(rows[0].elementId, "101");
   // Several files: a column says which an element is from.
-  assert.equal(rows[0].values[columnKey(ATTRIBUTES, "Modell")], "a.ifc, a_ROOMS.ifc");
-  assert.equal(rows[1].values[columnKey(ATTRIBUTES, "Modell")], "a_ROOMS.ifc");
+  assert.equal(rows[0].values[columnKey(ATTRIBUTES, FILE_COLUMN)], "a.ifc, a_ROOMS.ifc");
+  assert.equal(rows[1].values[columnKey(ATTRIBUTES, FILE_COLUMN)], "a_ROOMS.ifc");
   assert.ok(columns.some((c) => c.name === "Modell"));
   // Elements without a GlobalId are never one another.
   assert.equal(buildTable([{ guid: "", file: "a.ifc", attributes: [], groups: [] }, { guid: "", file: "a.ifc", attributes: [], groups: [] }]).rows.length, 2);

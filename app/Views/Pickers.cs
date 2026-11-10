@@ -42,6 +42,20 @@ public static class Pickers
         return paths;
     }
 
+    /// <summary>
+    /// Asks where to save a file: <paramref name="name"/> is the suggestion, its
+    /// extension the one kind offered, <paramref name="kind"/> what the dialog
+    /// calls that kind. The path chosen, or null when the dialog is cancelled.
+    /// The dialog has asked about a file that is already there.
+    /// </summary>
+    public static async Task<string?> SaveFileAsync(string name, string kind)
+    {
+        var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
+        picker.FileTypeChoices.Add(kind, new System.Collections.Generic.List<string> { Path.GetExtension(name) });
+        Bind(picker);
+        return (await picker.PickSaveFileAsync())?.Path;
+    }
+
     /// <summary>Explorer with the file selected, or the folder opened.</summary>
     public static void Reveal(string path)
     {

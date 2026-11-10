@@ -12,7 +12,8 @@
  */
 
 import {
-  allGroupKeys, displayList, filterRows, formatCell, groupPath, groupRows, numericColumns, sortRows, summedColumns, sumsOf,
+  allGroupKeys, displayList, filterRows, formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns,
+  sumsOf,
 } from "./rows.js";
 
 const ROW = 28;
@@ -507,6 +508,15 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     },
     get columnCount() {
       return columns.length;
+    },
+    /**
+     * The table as it is arranged now, for whoever writes it out: the columns
+     * shown, the rows listed in their order (searched, sorted, group by group),
+     * and the sorting, grouping and search that made them so.
+     */
+    get arrangement() {
+      derive();
+      return { columns: [...columns], rows: rowsInOrder(shown, groups), sort, groupBy: [...groupBy], query, of: rows.length };
     },
     destroy() {
       root.remove();

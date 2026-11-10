@@ -14,19 +14,24 @@
 export const ATTRIBUTES = "Attribut";
 
 /**
+ * The two columns of that group that are not attributes of the element: the
+ * name of its type, and - with several files open - the file it is from.
+ */
+export const TYPE_COLUMN = "Typ";
+export const FILE_COLUMN = "Modell";
+
+/**
  * Between a column's group and its name in a key: never in either. Not NUL or
  * another control character: the keys are written into the table's markup, and
  * HTML turns a NUL into U+FFFD. Invisible separators instead.
  */
-const SEP = "⁣";
-const LEVEL = "⁤";
+const SEP = String.fromCharCode(0x2063);
+const LEVEL = String.fromCharCode(0x2064);
 
 export const columnKey = (group, name) => `${group}${SEP}${name}`;
 
 /** The attributes that are not worth a column: bookkeeping, or the same on every row. */
 const DROP = new Set(["GlobalId", "OwnerHistory", "ObjectPlacement", "Representation", "CompositionType"]);
-
-const NUMBER = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
 
 /**
  * Names of the quantities a sum means something for: lengths, areas and
@@ -70,11 +75,12 @@ export function elementIdOf(item) {
  * ONE ROW AN ELEMENT: the same GlobalId from several files (two exports of one
  * Revit model, each holding the element) is one row, with what the first file
  * does not say taken from the next, and `models` and `files` naming them all.
- * A value is a number where the model has one (property and quantity sets
- * only: an attribute is text, so a room named "101" sorts as a name), else
- * text. Where an element and its type both carry a set of the same name, the
- * element's value counts, as in IFC. Columns: the attributes first, Name in
- * front, then the sets by name.
+ * A value is a number where the MODEL holds a number (the Item says so,
+ * props.js `number`), else text: a room named "101" and a littera "0101" are
+ * names and stay as they are written, a count of 101 is a number. Where an
+ * element and its type both carry a set of the same name, the element's value
+ * counts, as in IFC. Columns: the attributes first, Name in front, then the
+ * sets by name.
  */
 export function buildTable(items) {
   const columns = new Map();
@@ -91,24 +97,24 @@ export function buildTable(items) {
   const known = new Map();
   for (const item of items) {
     const values = {};
-    for (const { name, value } of item.attributes ?? []) {
+    for (const { name, value, number } of item.attributes ?? []) {
       if (!DROP.has(name) && value !== "") {
-        values[column(ATTRIBUTES, name)] = value;
+        values[column(ATTRIBUTES, name)] = number ? Number(value) : value;
       }
     }
     if (item.type) {
-      values[column(ATTRIBUTES, "Typ")] = item.type;
+      values[column(ATTRIBUTES, TYPE_COLUMN)] = item.type;
     }
     for (const origin of ["type", "instance"]) {
       for (const group of item.groups ?? []) {
         if (group.origin !== origin) {
           continue;
         }
-        for (const { name, value } of group.properties) {
+        for (const { name, value, number } of group.properties) {
           if (value === "") {
             continue;
           }
-          values[column(group.name, name)] = NUMBER.test(value) ? Number(value) : value;
+          values[column(group.name, name)] = number ? Number(value) : value;
         }
       }
     }
@@ -133,12 +139,12 @@ export function buildTable(items) {
   }
   if (files.size > 1) {
     // Which file, or files, an element is from: worth a column only when there are several.
-    const key = column(ATTRIBUTES, "Modell");
+    const key = column(ATTRIBUTES, FILE_COLUMN);
     for (const row of rows) {
       row.values[key] = [...new Set(row.files)].join(", ");
     }
   }
-  const lead = ["Name", "Typ", "ObjectType", "Tag", "Modell"];
+  const lead = ["Name", TYPE_COLUMN, "ObjectType", "Tag", FILE_COLUMN];
   const rank = (c) => {
     if (c.group !== ATTRIBUTES) {
       return lead.length + 1;
@@ -302,6 +308,28 @@ export function groupPath(groups, guid) {
     }
   }
   return [];
+}
+
+/**
+ * The rows in the order the table lists them: group by group when it is
+ * grouped, whether a group is open or not. For writing the table out.
+ */
+export function rowsInOrder(rows, groups) {
+  if (groups.length === 0) {
+    return rows;
+  }
+  const out = [];
+  const walk = (list) => {
+    for (const group of list) {
+      if (group.groups.length > 0) {
+        walk(group.groups);
+      } else {
+        out.push(...group.rows);
+      }
+    }
+  };
+  walk(groups);
+  return out;
 }
 
 /**

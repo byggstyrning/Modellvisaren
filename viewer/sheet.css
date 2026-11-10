@@ -51,6 +51,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 36px; padding: 0 8px; border-bottom: 1px solid var(--sp-border); white-space: nowrap; overflow: hidden; }
 .sp-grow { flex: 1 1 0; }
 .sp-count, .sp-sheet-info { color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; }
+.sp-count { flex: 0 1 auto; min-width: 0; }
+/* What was last written out, and the way to write the table out: at the bar's right end. */
+.sp-saved { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--sp-muted); }
+.sp-saved-text { overflow: hidden; text-overflow: ellipsis; }
+.sp-export, .sp-reveal { flex: 0 0 auto; }
 .sp-only { display: inline-flex; align-items: center; gap: 4px; }
 .sp-pick { overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; border-radius: 4px; background: var(--sp-lit); }
 .sp-hint { position: absolute; inset: 36px 0 0 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--sp-muted); pointer-events: none; }

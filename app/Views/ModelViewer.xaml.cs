@@ -36,6 +36,9 @@ namespace Modellvisaren.Views;
 /// which also takes sheet PDFs (<see cref="SetSheets"/>, served whole on
 /// <c>/sheet/</c>), is told which of its three views are open
 /// (<see cref="SetPanes"/>) and asks to have its state kept (<see cref="StateName"/>).
+/// A page can also hand over a file it has made for the person to keep (the
+/// Ritning page's table as Excel or CSV, and its mall): it POSTs the file to
+/// <c>/export/</c> and the app asks where to save it (<see cref="SaveExport"/>).
 /// </summary>
 public sealed partial class ModelViewer : UserControl
 {
@@ -44,6 +47,22 @@ public sealed partial class ModelViewer : UserControl
     private const string ModelPath = "/model/";
 
     private const string SheetPath = "/sheet/";
+
+    private const string ExportPath = "/export/";
+
+    /// <summary>
+    /// The kinds of file a page may hand over to be saved, and what the save
+    /// dialog calls each. Nothing else is taken: a table, and a zip of a mall.
+    /// </summary>
+    private static readonly Dictionary<string, (string Sv, string En)> Exportable = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".xlsx"] = ("Excel-arbetsbok", "Excel workbook"),
+        [".csv"] = ("CSV-fil", "CSV file"),
+        [".zip"] = ("Zip-arkiv", "Zip archive"),
+    };
+
+    /// <summary>The file a page last handed over and the person saved: what its <c>reveal</c> shows.</summary>
+    private string? _lastExport;
 
     /// <summary>The page of the bundle this control shows: <c>index.html</c> or <c>sheet.html</c>. Set in XAML, before the control loads.</summary>
     public string PageFile { get; set; } = "index.html";
@@ -401,10 +420,14 @@ public sealed partial class ModelViewer : UserControl
             // (claude-kit patterns/webview2-canvas-gpu-stalls.md). The model is
             // WebGL and is not touched by it. The same options for both pages:
             // they share one user data folder, and so one browser process.
+            var arguments = "--disable-accelerated-2d-canvas";
+#if DEBUG
+            arguments += PagePortArgument();
+#endif
             var environment = await CoreWebView2Environment.CreateWithOptionsAsync(
                 browserExecutableFolder: null,
                 userDataFolder: Path.Combine(AppPaths.UserData, "EBWebView"),
-                options: new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--disable-accelerated-2d-canvas" });
+                options: new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = arguments });
             View.DefaultBackgroundColor = Colors.Transparent;
             await View.EnsureCoreWebView2Async(environment);
             var core = View.CoreWebView2;
@@ -443,7 +466,9 @@ public sealed partial class ModelViewer : UserControl
             core.WebResourceRequested += OnResourceRequested;
             await WatchPageErrorsAsync(core);
 
-            core.Navigate($"https://{ViewerHost}/{PageFile}?lang={Lang.Code}&theme={ThemeCode()}&spaces={(ViewerSettings.ShowSpaces ? 1 : 0)}");
+            // The version: the Ritning page writes it into the files it makes ("made with").
+            core.Navigate($"https://{ViewerHost}/{PageFile}?lang={Lang.Code}&theme={ThemeCode()}&spaces={(ViewerSettings.ShowSpaces ? 1 : 0)}"
+                + $"&version={Uri.EscapeDataString(MainWindow.AppVersion)}");
             View.Visibility = Visibility.Visible;
             Fallback.Visibility = Visibility.Collapsed;
             _started = true;
@@ -461,6 +486,33 @@ public sealed partial class ModelViewer : UserControl
             _starting = false;
         }
     }
+
+#if DEBUG
+    /// <summary>
+    /// A Debug build's pages can be driven from outside: with a port written in
+    /// <c>LocalState\devtools-port.txt</c> the browser listens on it, on this
+    /// machine only, for the DevTools protocol. That is how a change in a page
+    /// is tried in the real app without the mouse (tools\dev_drive.ps1
+    /// Set-MvPagePort, viewer\tools\dev-page.mjs): the Windows automation sees
+    /// the WebView2 as one element and nothing inside it. Not compiled into a
+    /// release, like the DevTools themselves. The same answer for both pages:
+    /// they share one browser, which takes one set of arguments.
+    /// </summary>
+    private static string PagePortArgument()
+    {
+        try
+        {
+            var file = Path.Combine(AppPaths.UserData, "devtools-port.txt");
+            return File.Exists(file) && int.TryParse(File.ReadAllText(file).Trim(), out var port) && port is > 1023 and < 65536
+                ? $" --remote-debugging-port={port}"
+                : string.Empty;
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+    }
+#endif
 
     /// <summary>
     /// The theme the page draws its section tool in: the app's choice, or
@@ -621,6 +673,13 @@ public sealed partial class ModelViewer : UserControl
                     KeepState(kept);
                 }
                 break;
+            case "reveal":
+                // Only the file the person just saved: the page names no path, and is shown none but that one.
+                if (_lastExport is { } saved)
+                {
+                    Pickers.Reveal(saved);
+                }
+                break;
             default:
                 DiagnosticLog.Write("modellvisare", null, new[] { text });
                 break;
@@ -729,11 +788,18 @@ public sealed partial class ModelViewer : UserControl
             }
         }
         if (string.Equals(args.Request.Method, "POST", StringComparison.OrdinalIgnoreCase)
-            && Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var posted)
-            && posted.AbsolutePath.StartsWith("/cache/", StringComparison.Ordinal))
+            && Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var posted))
         {
-            StoreSlice(sender, args, posted);
-            return;
+            if (posted.AbsolutePath.StartsWith("/cache/", StringComparison.Ordinal))
+            {
+                StoreSlice(sender, args, posted);
+                return;
+            }
+            if (posted.AbsolutePath.StartsWith(ExportPath, StringComparison.Ordinal))
+            {
+                SaveExport(sender, args, posted);
+                return;
+            }
         }
         var path = Resolve(args.Request.Uri);
         if (path is null)
@@ -795,6 +861,85 @@ public sealed partial class ModelViewer : UserControl
                     args.Response = stored
                         ? sender.Environment.CreateWebResourceResponse(null, 200, "OK", string.Empty)
                         : sender.Environment.CreateWebResourceResponse(null, 400, "Not stored", string.Empty);
+                }
+                finally
+                {
+                    deferral.Complete();
+                }
+            });
+        });
+    }
+
+    /// <summary>
+    /// A file the page has made for the person to keep - the Ritning page's
+    /// table as Excel or CSV, its mall: <c>POST /export/{file name}</c>, body =
+    /// the file. The app asks where to save it and answers
+    /// <c>{saved, name, path}</c>, or <c>{saved: false}</c> when the dialog was
+    /// closed, with a <c>message</c> when the file could not be written.
+    ///
+    /// The name is a SUGGESTION and nothing more: where the file goes is the
+    /// person's choice in the dialog, the page never names a folder, and only
+    /// the kinds in <see cref="Exportable"/> are taken. Not a browser download:
+    /// the app has no downloads, and what becomes of one would be the browser's
+    /// to decide. The body is read off the UI thread, like a cache slice.
+    /// </summary>
+    private void SaveExport(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args, Uri posted)
+    {
+        var name = Path.GetFileName(Uri.UnescapeDataString(posted.AbsolutePath[ExportPath.Length..]));
+        foreach (var invalid in Path.GetInvalidFileNameChars())
+        {
+            name = name.Replace(invalid, '_');
+        }
+        if (name.Length == 0 || !Exportable.TryGetValue(Path.GetExtension(name), out var kind) || args.Request.Content is not { } content)
+        {
+            args.Response = sender.Environment.CreateWebResourceResponse(null, 400, "Not this file", string.Empty);
+            return;
+        }
+        var deferral = args.GetDeferral();
+        var queue = DispatcherQueue;
+        _ = Task.Run(() =>
+        {
+            byte[]? bytes = null;
+            string? problem = null;
+            try
+            {
+                using var body = content.AsStreamForRead();
+                using var held = new MemoryStream();
+                body.CopyTo(held);
+                bytes = held.ToArray();
+            }
+            catch (Exception exception)
+            {
+                DiagnosticLog.Write("export: läs", exception, new[] { name });
+                problem = exception.Message;
+            }
+            queue.TryEnqueue(async () =>
+            {
+                var answer = new JsonObject { ["saved"] = false };
+                try
+                {
+                    if (bytes is not null && await Pickers.SaveFileAsync(name, Lang.T(kind.Sv, kind.En)) is { } path)
+                    {
+                        await File.WriteAllBytesAsync(path, bytes);
+                        _lastExport = path;
+                        answer = new JsonObject { ["saved"] = true, ["name"] = Path.GetFileName(path), ["path"] = path };
+                    }
+                }
+                catch (Exception exception)
+                {
+                    // In practice: the file is open in Excel, or the folder cannot be written to.
+                    DiagnosticLog.Write("export: spara", exception, new[] { name });
+                    problem = exception.Message;
+                }
+                if (problem is not null)
+                {
+                    answer["message"] = Lang.T($"Kunde inte spara {name}: {problem}", $"Could not save {name}: {problem}");
+                }
+                try
+                {
+                    var text = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(answer.ToJsonString()));
+                    args.Response = sender.Environment.CreateWebResourceResponse(
+                        text.AsRandomAccessStream(), 200, "OK", "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store");
                 }
                 finally
                 {

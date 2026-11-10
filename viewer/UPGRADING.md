@@ -29,7 +29,7 @@ used freely: it is the scene the viewer draws in.
 | `src/engine/props.js` | fragments' item data turned into the properties pane's JSON |
 | `src/engine/caps.js` | the section caps: a chunk spliced into three's mesh shader |
 | `src/engine/convert.js` | the conversion in the worker: IfcImporter, and the IfcAnnotations read from web-ifc |
-| `src/engine/schema.js` | the IFC class names as web-ifc lists them |
+| `src/engine/schema.js` | the IFC class names as web-ifc lists them, and which class has classes under it (`hasSubclasses`: web-ifc's classes are derived from one another as the schema's are) |
 | `src/annotations.js` | reads IfcAnnotation through web-ifc's IfcAPI (handed in; tested in Node with the real web-ifc) |
 
 ## What the viewer leans on, and the check that watches it
@@ -84,7 +84,30 @@ whose shape is not a public promise and changed between major versions (the path
 | `sheet-optional` | nothing of a dependency's: without a sheet the page is the model and the table | `sheet/sheet-page.js`, `sheet.css` (`sp-no-sheet`) |
 | `sheet-as-the-app` | nothing of a dependency's: the page's messages with the app, played by a stand-in `chrome.webview` (`test/canary/as-app.mjs`), which the bench's own way in does not exercise | `sheet/sheet-page.js`, `host.js`, `app/Views/ModelViewer.xaml.cs` |
 | `sheet-table-groups-and-checks` | nothing of a dependency's: the table and the kept state | `sheet/table.js` |
+| `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
+| `sheet-export-as-the-app` | nothing of a dependency's: in the app the file is POSTed to `./export/{name}` and the answer says where it was saved; `reveal` asks the app to show it | `host.js` (`saveFile`), `sheet/sheet-page.js` (`exportTable`), `app/Views/ModelViewer.xaml.cs` (`SaveExport`) |
 | `sheet-offline-and-clean` | pdf.js fetches its worker, character maps, fonts and decoders from `pdfjs/` beside the page, and nothing else | `build.mjs` (`PDFJS_FILES`, `PDFJS_FOLDERS`), `sheet/sheet-view.js` (`pdfOptions`) |
+
+### IfcCSV (the Ritning page's export)
+
+Not a dependency: nothing of IfcCSV or IfcOpenShell is in the bundle. The page writes its table "as IfcCSV
+writes it" and makes a template IfcCSV reads, by its own hand (`sheet/ifccsv.js`, `sheet/mall.js`; BESLUT 25).
+What it leans on is IfcCSV's and IfcOpenShell's BEHAVIOUR, which no check in the release can see, because the
+release has no Python:
+
+- how the selector reads an attribute path (`get_element_grammar`, `_get_element_value`): which characters a
+  name can hold as it stands, that a quoted name loses its backslashes, the words it reads as its own (`type`,
+  `count`, `class` ...), that a property named `id` is thrown away;
+- the `query:` facet, which is how the mall asks for one class without its subclasses;
+- `IfcCsv.export`'s arguments and what it writes for a missing value, yes and no, and a list;
+- Bonsai's template: the fields `ImportCsvAttributes` asks for by name.
+
+`python tools/check_ifccsv.py` checks all of it against whatever IfcCSV is installed (it needs
+`pip install ifcopenshell ifccsv pandas openpyxl`, and node). `test/fixtures/ifccsv-names.json` is the list of
+awkward names with the spelling each must have: `npm test` holds the code to the file, the script holds the
+file to IfcCSV. **Run it when IfcCSV or IfcOpenShell has a new version**, and when `ifccsv.js` or `mall.js`
+changes; then write the version it passed with into `CHECKED_WITH` (`sheet/ifccsv.js`), which the mall prints.
+Last passed: IfcCSV 0.9.0, IfcOpenShell 0.9.0.post1, 2026-11-10.
 
 ## After an upgrade
 

@@ -35,16 +35,21 @@
  *                {type:"sheet-opened", id, elements, marked}   the sheet is on screen: ids with geometry, ids marked at all
  *                {type:"sheet-failed", id, message}
  *                {type:"state", value}                          keep this (the checkmarks, the table's arrangement)
+ *                {type:"reveal"}                                the file last saved: show it in its folder
+ *                POST ./export/{file name}, the file as the body: a file for the person to keep (the table as Excel
+ *                or CSV, its mall); the app asks where and answers {saved, name, path} (host.js `saveFile`)
  *
- * The page is opened with ?lang=sv|en and ?theme=light|dark. In the bench
+ * The page is opened with ?lang=sv|en, ?theme=light|dark and ?version= (the app's, for what it writes out). In the bench
  * (harness.mjs), `?model=/model/x.ifc&sheet=/sheet/x.pdf` opens both, and the
  * state is kept in localStorage.
  */
 
 import { FORMAT, createViewer } from "../viewer.js";
 import { PROTOCOL } from "../protocol.js";
-import { createAppCache, listen, post, reportErrors, sent, sourceOf, webview } from "../host.js";
+import { createAppCache, listen, post, reportErrors, saveFile, sent, sourceOf, webview } from "../host.js";
 import { classKey } from "../filter.js";
+import { hasSubclasses } from "../engine/schema.js";
+import { buildExport } from "./mall.js";
 import { buildTable } from "./rows.js";
 import { boxOutline, fitModels, footprint, foreignModels, heightBand, inView, plan } from "./fit.js";
 import { createSheetView } from "./sheet-view.js";
@@ -54,6 +59,8 @@ const query = new URLSearchParams(location.search);
 const lang = query.get("lang") === "en" ? "en" : "sv";
 document.documentElement.lang = lang;
 const t = (sv, en) => (lang === "en" ? en : sv);
+/** The app and its version, for the files the page writes out: "made with". */
+const MADE_WITH = query.get("version") ? `Modellvisaren ${query.get("version")}` : "Modellvisaren";
 
 const LIT = "#f59e0b";
 const CHECKED = "#16a34a";
@@ -81,6 +88,18 @@ app.innerHTML = `
       <select class="sp-class" title="${t("IFC-klass", "IFC class")}"></select>
       <label class="sp-only"><input type="checkbox" class="sp-only-box" checked /> <span class="sp-only-text"></span></label>
       <span class="sp-count"></span>
+      <span class="sp-grow"></span>
+      <span class="sp-saved" hidden><span class="sp-saved-text"></span><button type="button" class="sp-reveal" hidden>${t("Visa i mappen", "Show in folder")}</button></span>
+      <select class="sp-export" title="${t("Skriv ut tabellen som en fil, eller dess mall: det som behövs för att skapa samma tabell ur en IFC-fil med IfcCSV", "Write the table out as a file, or its template: what it takes to make the same table from an IFC file with IfcCSV")}">
+        <option value="">${t("Exportera…", "Export…")}</option>
+        <optgroup label="${t("Tabellen", "The table")}">
+          <option value="xlsx">Excel (.xlsx)</option>
+          <option value="csv">CSV (.csv)</option>
+        </optgroup>
+        <optgroup label="${t("Mall: skapa tabellen ur en IFC", "Template: make the table from an IFC")}">
+          <option value="mall">${t("Mall för IfcCSV (.zip)", "Template for IfcCSV (.zip)")}</option>
+        </optgroup>
+      </select>
     </div>
     <div class="sp-bar sp-pickbar" hidden>
       <span class="sp-pick"></span>
@@ -418,6 +437,7 @@ async function readClass(found) {
   kept.class = found.key;
   save();
   pick = null;
+  $(".sp-saved").hidden = true;
   $(".sp-count").textContent = t("läser …", "reading …");
   const items = await viewer.readClass(found.key, {
     progress: (done, total) => {
@@ -489,6 +509,67 @@ function applyStates() {
   }
 }
 
+// ------------------------------------------------------------- written out
+
+/**
+ * What an export is told (mall.js): the class, the table as the person has
+ * arranged it - the columns shown, the rows listed, in their order - and where
+ * it is from.
+ */
+function exportInput() {
+  const arranged = table.arrangement;
+  return {
+    t,
+    lang,
+    className: current.name,
+    subclassed: hasSubclasses(current.name),
+    columns: arranged.columns,
+    rows: arranged.rows,
+    sort: arranged.sort,
+    groupBy: arranged.groupBy,
+    search: arranged.query.trim(),
+    total: current.rows.length,
+    onSheet: onlySheet() ? sheets.find((s) => s.id === sheetId)?.name ?? null : null,
+    models: viewer.getModels().map((model) => model.name),
+    app: MADE_WITH,
+    now: new Date(),
+  };
+}
+
+let exporting = false;
+
+/** Writes the table out as `kind` ("xlsx", "csv" or "mall") and hands the file to the person. */
+async function exportTable(kind) {
+  if (exporting || !current.key) {
+    return;
+  }
+  exporting = true;
+  const note = $(".sp-saved");
+  const text = $(".sp-saved-text");
+  note.hidden = false;
+  $(".sp-reveal").hidden = true;
+  text.textContent = t("skriver …", "writing …");
+  text.title = "";
+  try {
+    const file = await buildExport(kind, exportInput());
+    const result = await saveFile(file.name, file.bytes, file.type);
+    if (!result.saved) {
+      // The person closed the dialog: nothing was written, and nothing is said.
+      note.hidden = true;
+      return;
+    }
+    text.textContent = t(`Sparad: ${result.name ?? file.name}`, `Saved: ${result.name ?? file.name}`);
+    text.title = result.path ?? "";
+    $(".sp-reveal").hidden = !(webview && result.path);
+  } catch (error) {
+    text.textContent = t("Kunde inte exportera", "Could not export");
+    text.title = String(error?.message ?? error);
+    report(error);
+  } finally {
+    exporting = false;
+  }
+}
+
 /**
  * Which of the three views are on screen: those the app has open, the sheet's
  * only with a sheet to show. A splitter stands between two views that are both
@@ -517,6 +598,7 @@ function describe() {
     ? t(`${rows.length} av ${current.rows.length} ${current.name} · ${table.columnCount} kolumner`,
       `${rows.length} of ${current.rows.length} ${current.name} · ${table.columnCount} columns`)
     : "";
+  $(".sp-export").disabled = !current.key;
   count.title = current.key && placed.size > 0
     ? t(`${placed.size} av dem ritar ritningen inte själv: de är inlagda från modellen, streckade.`,
       `${placed.size} of them the sheet does not draw itself: they are laid on it from the model, dashed.`)
@@ -640,6 +722,15 @@ $(".sp-only-box").addEventListener("change", (event) => {
   void applyRows();
 });
 $(".sp-clear").addEventListener("click", () => setPick(null, "table"));
+$(".sp-export").addEventListener("change", (event) => {
+  // A menu, not a choice: it shows "Exportera…" again at once.
+  const kind = event.target.value;
+  event.target.value = "";
+  if (kind) {
+    void exportTable(kind);
+  }
+});
+$(".sp-reveal").addEventListener("click", () => post({ type: "reveal" }));
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && pick) {
     setPick(null, "table");
@@ -772,6 +863,9 @@ const bench = Object.assign(viewer.debug, {
     fits, placed: [...placed.keys()], tags: [...tags.values()].reduce((sum, own) => sum + own.size, 0),
     foreign: [...foreign], shown, visible: layout(),
   }),
+  /** An export as the file it would be: `{ name, bytes, type }`, without saving it. */
+  export: (kind) => buildExport(kind, exportInput()),
+  exportTable,
 });
 window.bench = bench;
 

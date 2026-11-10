@@ -18,11 +18,18 @@
     captures the copy's OWN window with PrintWindow (full content, so the WebView2's page is in it),
     whatever covers it, and nothing of any other window.
 
-    What it cannot do: reach INTO the page. The managed UI Automation client sees the WebView2 as one
-    element, not the page's controls. The page's own choices are preset instead (its state file,
-    LocalState\state\sheet.json, written by a process started in the package: Invoke-CommandInDesktopPackage),
-    and so are the files the Ritning tab opens (LocalSettings SheetPagePdfs and SheetPageIfcs, written by a
-    small .NET exe run the same way; PowerShell cannot write a package's LocalSettings).
+    UI Automation does not reach INTO the page: the managed client sees the WebView2 as one element,
+    not the page's controls. The page is driven through the DevTools protocol instead, which a Debug
+    build listens for on the port Set-MvPagePort names (before Start-Mv):
+
+        Set-MvPagePort 9339
+        Start-Mv
+        Select-Mv NavSheet
+        Invoke-Mv OpenSheetModel; Complete-MvFileDialog C:\models\a.ifc      # the app's own file dialog
+        node viewer\tools\dev-page.mjs select .sp-class IFCDOOR              # the page, from outside
+        node viewer\tools\dev-page.mjs select .sp-export xlsx; Complete-MvFileDialog C:\out\doors.xlsx
+
+    Complete-MvFileDialog answers the open or save dialog the copy has up, also through UI Automation.
 
     Windows PowerShell 5.1.
 #>
@@ -33,6 +40,17 @@ if (-not ('Mv.Native' -as [type])) {
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PrintWindow(System.IntPtr hwnd, System.IntPtr hdc, uint flags);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hwnd, out RECT rect);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetWindow(System.IntPtr hwnd, uint command);
+public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr lparam);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, System.IntPtr lparam);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr hwnd);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern int GetClassName(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool EnumChildWindows(System.IntPtr parent, EnumProc callback, System.IntPtr lparam);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern int GetDlgCtrlID(System.IntPtr hwnd);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetDlgItem(System.IntPtr dialog, int id);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr SendMessage(System.IntPtr hwnd, uint message, System.IntPtr wparam, string lparam);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr hwnd, uint message, System.IntPtr wparam, System.IntPtr lparam);
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@
 }
@@ -144,4 +162,89 @@ function Save-MvWindow([string]$path, [double]$scale = 0.5) {
     $small.Save($path)
     $graphics.Dispose(); $bitmap.Dispose(); $small.Dispose()
     "$path ($width x $height, printed: $printed)"
+}
+
+# The port a Debug build's browser listens on for the DevTools protocol (127.0.0.1 only), which is how
+# the PAGE is driven: viewer\tools\dev-page.mjs. Written into the copy's LocalState, read when the copy
+# starts (Views\ModelViewer.xaml.cs, Debug only), so set it before Start-Mv. 0 takes it away.
+function Set-MvPagePort([int]$port = 9339) {
+    $family = (Get-AppxPackage Modellvisaren.Dev).PackageFamilyName
+    if (-not $family) { throw "the dev copy is not registered: .\tools\dev_copy.ps1" }
+    $state = Join-Path $env:LOCALAPPDATA "Packages\$family\LocalState"
+    $file = Join-Path $state "devtools-port.txt"
+    if ($port -le 0) {
+        if (Test-Path $file) { Remove-Item $file -Confirm:$false }
+        return "the page port is off"
+    }
+    New-Item -ItemType Directory -Force $state | Out-Null
+    Set-Content -Path $file -Value $port -Encoding ascii
+    "the copy's pages listen on 127.0.0.1:$port from its next start"
+}
+
+# The file dialog the copy has up (Open IFC, Open sheet, the page's export): its window handle, or
+# zero. A dialog of the copy's alone: the one whose OWNER is the copy's window, whatever other
+# dialogs are open on the machine (the installed release's too). It is another process's window
+# (PickerHost). UI Automation is no help with it: it does not list the dialog among the desktop's
+# children (an owned window hangs under its owner there), and it sees the dialog's file name box and
+# its buttons as bare panes without a pattern to drive them by. So it is found with EnumWindows.
+function Get-MvFileDialog {
+    $process = Get-MvProcess
+    if (-not $process) { throw "the dev copy is not running" }
+    $main = $process.MainWindowHandle
+    $script:MvDialog = [IntPtr]::Zero
+    $each = [Mv.Native+EnumProc]{
+        param($hwnd, $unused)
+        # 4 = GW_OWNER
+        if ([Mv.Native]::IsWindowVisible($hwnd) -and [Mv.Native]::GetWindow($hwnd, 4) -eq $main) {
+            $class = New-Object System.Text.StringBuilder 64
+            [void][Mv.Native]::GetClassName($hwnd, $class, 64)
+            if ("$class" -eq "#32770") { $script:MvDialog = $hwnd; return $false }
+        }
+        $true
+    }
+    [void][Mv.Native]::EnumWindows($each, [IntPtr]::Zero)
+    $script:MvDialog
+}
+
+# Answers that dialog: puts $path in its file name box and presses its own button (Open or Save).
+# With window messages to the dialog's own controls - the text set as typing sets it, the button's
+# command posted as a click posts it - so no key is sent, the mouse stays where it is and the dialog
+# need not be in front. Waits for the dialog to come and to go. A save over a file that is there
+# asks once more, and this does not answer that: save to a name that is free.
+function Complete-MvFileDialog([string]$path, [int]$seconds = 20) {
+    $dialog = [IntPtr]::Zero
+    for ($i = 0; $i -lt $seconds * 4 -and $dialog -eq [IntPtr]::Zero; $i++) {
+        $dialog = Get-MvFileDialog
+        if ($dialog -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 250 }
+    }
+    if ($dialog -eq [IntPtr]::Zero) { throw "the copy has no file dialog up" }
+    $text = New-Object System.Text.StringBuilder 256
+    [void][Mv.Native]::GetWindowText($dialog, $text, 256)
+    $title = "$text"
+    # The file name box: the Edit with the id 1148 (an open dialog) or 1001 (a save dialog).
+    $script:MvEdit = [IntPtr]::Zero
+    $each = [Mv.Native+EnumProc]{
+        param($hwnd, $unused)
+        $id = [Mv.Native]::GetDlgCtrlID($hwnd)
+        if ($id -eq 1148 -or $id -eq 1001) {
+            $class = New-Object System.Text.StringBuilder 64
+            [void][Mv.Native]::GetClassName($hwnd, $class, 64)
+            if ("$class" -eq "Edit") { $script:MvEdit = $hwnd; return $false }
+        }
+        $true
+    }
+    [void][Mv.Native]::EnumChildWindows($dialog, $each, [IntPtr]::Zero)
+    if ($script:MvEdit -eq [IntPtr]::Zero) { throw "the dialog '$title' has no file name box" }
+    # 0x000C = WM_SETTEXT
+    [void][Mv.Native]::SendMessage($script:MvEdit, 0x000C, [IntPtr]::Zero, $path)
+    Start-Sleep -Milliseconds 300
+    # 0x0111 = WM_COMMAND with the id 1 (IDOK): the dialog's default button, Open or Save.
+    $button = [Mv.Native]::GetDlgItem($dialog, 1)
+    if ($button -eq [IntPtr]::Zero) { throw "the dialog '$title' has no button to press" }
+    [void][Mv.Native]::PostMessage($dialog, 0x0111, [IntPtr]1, $button)
+    for ($i = 0; $i -lt $seconds * 4; $i++) {
+        Start-Sleep -Milliseconds 250
+        if ((Get-MvFileDialog) -eq [IntPtr]::Zero) { return "'$title' answered with $path" }
+    }
+    throw "the dialog '$title' is still up after ${path}: it asked something more"
 }

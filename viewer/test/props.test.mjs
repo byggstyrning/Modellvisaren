@@ -58,9 +58,42 @@ test("attributes, instance sets and type sets come out grouped and in order", ()
     { name: "IsExternal", value: "TRUE" },
     { name: "LoadBearing", value: "FALSE" },
   ]);
+  // A value the model holds as a number says so; its text is still what is shown.
   assert.deepEqual(out.groups[1].properties, [
-    { name: "GrossSideArea", value: "11.34" },
-    { name: "Length", value: "4.2" },
+    { name: "GrossSideArea", value: "11.34", number: true },
+    { name: "Length", value: "4.2", number: true },
+  ]);
+});
+
+test("a number is what the model holds as one: digits in a text are not", () => {
+  const out = describe({
+    Name: v("101"),
+    Tag: v("0101"),
+    OverallHeight: v(2510.000000000012),
+    IsDefinedBy: [{
+      Name: v("BIP"),
+      HasProperties: [
+        { Name: v("SpaceNumber"), NominalValue: v("0101") },
+        { Name: v("Count"), NominalValue: v(3) },
+        { Name: v("IsExternal"), NominalValue: v(true) },
+      ],
+    }],
+    IsTypedBy: [{ Name: v("D10"), Tag: v("2817052"), OverallWidth: v(1010) }],
+  }, 1);
+  assert.deepEqual(out.attributes, [
+    { name: "Name", value: "101" },
+    { name: "Tag", value: "0101" },
+    { name: "OverallHeight", value: "2510", number: true },
+  ]);
+  assert.deepEqual(out.groups[0].properties, [
+    { name: "Count", value: "3", number: true },
+    { name: "IsExternal", value: "TRUE" },
+    { name: "SpaceNumber", value: "0101" },
+  ]);
+  assert.deepEqual(out.typeAttributes, [
+    { name: "Name", value: "D10" },
+    { name: "Tag", value: "2817052" },
+    { name: "OverallWidth", value: "1010", number: true },
   ]);
 });
 
@@ -74,6 +107,18 @@ test("a type filed under IsDefinedBy (fragments' default import) is read as the 
   assert.deepEqual(out.groups, [{ name: "Pset_WallCommon", origin: "type", properties: [{ name: "FireRating", value: "EI30" }] }]);
 });
 
+test("an IfcDoorStyle is read as the type it is, where the data holds one", () => {
+  const out = describe({
+    IsDefinedBy: [
+      { _category: v("IFCDOORSTYLE"), Name: v("D10/21"), Tag: v("2817052") },
+      { _category: v("IFCPROPERTYSET"), Name: v("Pset_DoorCommon"), HasProperties: [{ Name: v("IsExternal"), NominalValue: v(false) }] },
+    ],
+  }, 9);
+  assert.equal(out.type, "D10/21");
+  assert.deepEqual(out.typeAttributes, [{ name: "Name", value: "D10/21" }, { name: "Tag", value: "2817052" }]);
+  assert.deepEqual(out.groups.map((g) => [g.origin, g.name]), [["instance", "Pset_DoorCommon"]]);
+});
+
 test("an item with no sets still describes", () => {
   const out = describe({ _category: v("IFCSLAB"), GlobalId: v("abc") }, 3);
   assert.equal(out.guid, "abc");
@@ -84,5 +129,5 @@ test("show handles lists and nulls; an unknown property kind keeps its value", (
   assert.equal(show(null), "");
   assert.equal(show([v("A"), v("B")]), "A, B");
   const out = describe({ IsDefinedBy: [{ Name: v("X"), HasProperties: [{ Name: v("Odd"), Whatever: v(7) }] }] }, 1);
-  assert.deepEqual(out.groups[0].properties, [{ name: "Odd", value: "7" }]);
+  assert.deepEqual(out.groups[0].properties, [{ name: "Odd", value: "7", number: true }]);
 });

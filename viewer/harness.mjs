@@ -46,11 +46,30 @@ export function startBench({ models = [], port = 5180, mounts = {} } = {}) {
   /** The bench's stand-in for the app's .frag cache: in memory, keyed by file name. */
   const cached = new Map();
   const pending = new Map();
+  /** The files a page has handed over to be saved, by name: the bench keeps them where the app would ask for a place. */
+  const exported = new Map();
 
   const server = createServer(async (request, response) => {
     const address = new URL(request.url, "http://x");
     const path = decodeURIComponent(address.pathname);
     try {
+      if (path.startsWith("/export/") && request.method === "POST") {
+        // A file for the person to keep, as the page hands it to the app (host.js saveFile).
+        const chunks = [];
+        for await (const chunk of request) {
+          chunks.push(chunk);
+        }
+        const name = path.slice("/export/".length);
+        exported.set(name, Buffer.concat(chunks));
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ saved: true, name, path: `C:\\bench\\${name}` }));
+        return;
+      }
+      if (path.startsWith("/export/") && exported.has(path.slice("/export/".length))) {
+        response.writeHead(200, { "Content-Type": "application/octet-stream" });
+        response.end(exported.get(path.slice("/export/".length)));
+        return;
+      }
       if (path.startsWith("/cache/") && request.method === "POST") {
         // A slice of a converted model, as the page hands it to the app.
         const chunks = [];
