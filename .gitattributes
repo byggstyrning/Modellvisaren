@@ -6,3 +6,6 @@
 *.ps1                           text eol=crlf
 *.cmd                           text eol=crlf
 packaging/delivery/README.txt   text eol=crlf
+
+# A PDF is bytes: its xref table holds offsets, and a converted line ending moves them.
+*.pdf                           -text
