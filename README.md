@@ -152,7 +152,7 @@ only when IfcSpace itself is chosen: they would hide the building.
 | Find an element | click it on the sheet, in the model or in the table: it is lit amber in all three, and the other two bring it into view |
 | Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
 | Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes, each in its column; a click on it lights its elements. When the first column shown is itself a summed one, its sum stands beside the group's label, in a cell made wider for the two. |
-| Sort, search, choose columns | a click on a column header; the search box; the gear |
+| Sort, search, choose columns | a click on a column header; the search box; the gear. A few columns are widened to fill the table's width; more than it holds, and it scrolls sideways. |
 | Have the GlobalId, or how many, as a column | the gear: *Attribut GlobalId* and *Attribut Antal*. Every table has the two, and shows them when they are ticked. *Antal* is 1 on a row, and a group's row and *Totalt* say how many they hold. Written out, the table has them when it shows them (*Antal* under the heading `st`). |
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
 | Hide an element | the eye on its row or its group: it goes from the sheet and the model, and it is in no export (below) |

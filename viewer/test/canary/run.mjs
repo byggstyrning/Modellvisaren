@@ -1098,16 +1098,56 @@ try {
     });
     const number = (text) => Number(String(text).replace(/\s/g, "").replace(",", "."));
     const sum = seen.open.numbers.reduce((total, text) => total + number(text), 0);
-    // The label's 250 and a column's 150.
-    expect(seen.closed.head.join() === "Length 400", `the head: ${seen.closed.head.join()}`);
+    // The label's 250 and a column's 150 - and, as every table, as wide as the view (lineLayout's room).
+    expect(/^Length \d+$/.test(seen.closed.head.join()) && Number(seen.closed.head[0].split(" ")[1]) >= 400, `the head: ${seen.closed.head.join()}`);
     expect(seen.open.numbers.length === 2 && sum > 0, `the walls' lengths: ${seen.open.numbers.join(" + ")}`);
-    expect(seen.closed.group[0] === "Wall type 200" && number(seen.closed.group[1]) === sum && seen.closed.group[2] === 400,
+    expect(seen.closed.group[0] === "Wall type 200" && number(seen.closed.group[1]) === sum && `Length ${seen.closed.group[2]}` === seen.closed.head[0],
       `the group's row: ${JSON.stringify(seen.closed.group)}, the walls' lengths add to ${sum}`);
     expect(/^Totalt · 2 /.test(seen.closed.total[0] ?? "") && number(seen.closed.total[1]) === sum, `the total's row: ${JSON.stringify(seen.closed.total)}`);
     expect(seen.open.edges.length >= 2 && seen.open.edges.every((edge) => Math.abs(edge - seen.open.edges[0]) <= 1),
       `the right edges of the sum and of the numbers under it: ${seen.open.edges.join(", ")}`);
-    expect(seen.after.columns === seen.before && seen.after.first === 250 && seen.after.shut && seen.after.sums === 0, `put back: ${JSON.stringify(seen.after)} (${seen.before} columns before)`);
+    expect(seen.after.columns === seen.before && seen.after.first >= 250 && seen.after.shut && seen.after.sums === 0, `put back: ${JSON.stringify(seen.after)} (${seen.before} columns before)`);
     return `Wall type 200: ${seen.closed.group[1]} = ${seen.open.numbers.join(" + ")}, under a head of ${seen.closed.head.join()} px`;
+  });
+
+  await check("sheet-table-fills-its-view", "nothing of a dependency's: the table's columns reach to its right edge when they are fewer than its width, and again when the view is resized; more than it holds, they scroll sideways", async () => {
+    const measure = () => sheetPage.evaluate(() => {
+      const scroll = document.querySelector(".tb-scroll");
+      const head = document.querySelector(".tb-head");
+      return { view: scroll.clientWidth, line: head.offsetWidth, scrolls: scroll.scrollWidth > scroll.clientWidth + 1, columns: head.querySelectorAll(".tb-cell[data-sort]").length };
+    });
+    await sheetPage.evaluate(async () => {
+      const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+      document.querySelector(".tb-gear").click();
+      await pause(50);
+      document.querySelector(".tb-columns-none").click();
+      await pause(50);
+      document.querySelector(".tb-gear").click();
+      await pause(100);
+    });
+    const one = await measure();
+    expect(one.columns === 1 && one.line === one.view && !one.scrolls, `one column: ${JSON.stringify(one)}`);
+    // Another width: the panes' splitter is dragged, and the line follows the view.
+    const before = await sheetPage.viewportSize();
+    await sheetPage.setViewportSize({ width: before.width - 180, height: before.height });
+    await sheetPage.waitForTimeout(400);
+    const narrower = await measure();
+    expect(narrower.view < one.view && narrower.line === narrower.view && !narrower.scrolls, `narrower: ${JSON.stringify(narrower)}, from ${JSON.stringify(one)}`);
+    await sheetPage.setViewportSize(before);
+    await sheetPage.waitForTimeout(400);
+    await sheetPage.evaluate(async () => {
+      const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+      document.querySelector(".tb-gear").click();
+      await pause(50);
+      document.querySelector(".tb-columns-all").click();
+      await pause(50);
+      document.querySelector(".tb-gear").click();
+      await pause(100);
+    });
+    const all = await measure();
+    // Every column: wider than the view, at their own widths, and it scrolls.
+    expect(all.columns > 1 && (all.scrolls ? all.line > all.view : all.line === all.view), `every column: ${JSON.stringify(all)}`);
+    return `one column ${one.line} of ${one.view} px, ${narrower.line} of ${narrower.view} px narrower; ${all.columns} columns ${all.line} px in ${all.view}`;
   });
 
   await check("sheet-whole-building", "fragments' getSpatialStructure still gives the tree the engine reads an element's storey from (classes and items in turn, a storey's elements under it); and the page's first choice is the whole building: every class in one table, each row with its class, grouped on it to begin with, written out with the classes as its query", async () => {

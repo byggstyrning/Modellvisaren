@@ -39,12 +39,30 @@ const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;",
  * sum at its right end, where that column's numbers stand (`sumInLabel`), and
  * the column is a column's width wider, so the label keeps the room it has
  * everywhere else.
+ *
+ * `room`: the width the table has (its scrolling view, without a scroll bar).
+ * Where the columns and the pinned eye and checkbox do not reach across it,
+ * the columns are widened, each by its share of what is left, to its right
+ * edge (user, 2026-11-11: "the table fill out the entire side"). Where they
+ * reach past it they keep their widths, and the table scrolls sideways.
  */
-export function lineLayout(columns, summed) {
+export function lineLayout(columns, summed, room = 0) {
   const firstSum = columns.findIndex((c) => summed.has(c.key));
   const sumInLabel = firstSum === 0;
+  const widths = columns.map((c, i) => (i === 0 ? FIRST_WIDTH + (sumInLabel ? WIDTH : 0) : WIDTH));
+  const used = widths.reduce((sum, w) => sum + w, 0);
+  const spare = Math.floor(room) - PIN_WIDTH - used;
+  if (spare > 0 && used > 0) {
+    // In whole pixels, each in proportion to its width; what the rounding leaves goes to the last.
+    let given = 0;
+    for (let i = 0; i < widths.length; i++) {
+      const more = i === widths.length - 1 ? spare - given : Math.floor((spare * widths[i]) / used);
+      widths[i] += more;
+      given += more;
+    }
+  }
   return {
-    widths: columns.map((c, i) => (i === 0 ? FIRST_WIDTH + (sumInLabel ? WIDTH : 0) : WIDTH)),
+    widths,
     labelSpan: Math.max(1, firstSum < 0 ? columns.length : firstSum),
     sumInLabel,
   };
@@ -146,8 +164,11 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     groups = groupRows(shown, groupBy, summed, sort);
     list = displayList(shown, groups, expanded);
     totals = sumsOf(shown, summed);
-    ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed));
+    laidFor = scroll.clientWidth;
+    ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor));
   }
+  /** The width the columns were last laid out for (`lineLayout`'s `room`). */
+  let laidFor = 0;
 
   const lineWidth = () => widths.reduce((sum, w) => sum + w, 0) + PIN_WIDTH;
 
@@ -317,7 +338,17 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
   // ------------------------------------------------------------------- input
 
   scroll.addEventListener("scroll", renderWindow, { passive: true });
-  new ResizeObserver(renderWindow).observe(scroll);
+  // Another size: more rows to draw, and - another width - the columns laid out across it again. Only the
+  // widths: the rows, their order and groups are as they were.
+  new ResizeObserver(() => {
+    if (scroll.clientWidth !== laidFor) {
+      laidFor = scroll.clientWidth;
+      ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor));
+      renderHead();
+      body.style.width = `${lineWidth()}px`;
+    }
+    renderWindow();
+  }).observe(scroll);
 
   windowEl.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;

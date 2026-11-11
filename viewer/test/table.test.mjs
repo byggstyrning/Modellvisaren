@@ -19,3 +19,17 @@ test("when the first column is the summed one, its sum shares the label's cell, 
   assert.deepEqual(lineLayout(COLUMNS.slice(3), SUMMED), { widths: [250, 150], labelSpan: 1, sumInLabel: false });
   assert.deepEqual(lineLayout([], new Set()), { widths: [], labelSpan: 1, sumInLabel: false });
 });
+
+test("the columns are widened to the table's right edge, each by its share; wider than the table, they keep their widths", () => {
+  // Three columns, 250 + 150 + 150, and the eye and checkbox's 68: 618 px. In 1 000 px, 382 more, as 250 : 150 : 150.
+  const wide = lineLayout(COLUMNS.slice(0, 3), new Set(), 1000);
+  assert.deepEqual(wide.widths, [423, 254, 255]);
+  assert.equal(wide.widths.reduce((sum, w) => sum + w, 0) + 68, 1000);
+  // A fraction of a pixel of room is no pixel.
+  assert.equal(lineLayout(COLUMNS.slice(0, 3), new Set(), 1000.7).widths.reduce((sum, w) => sum + w, 0) + 68, 1000);
+  // Too narrow, or no room said (a closed view): as before, and it scrolls sideways.
+  assert.deepEqual(lineLayout(COLUMNS, SUMMED, 500).widths, [250, 150, 150, 150, 150]);
+  assert.deepEqual(lineLayout(COLUMNS, SUMMED, 0).widths, [250, 150, 150, 150, 150]);
+  // Nothing to widen.
+  assert.deepEqual(lineLayout([], new Set(), 1000).widths, []);
+});
