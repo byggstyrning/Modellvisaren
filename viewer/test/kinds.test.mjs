@@ -101,3 +101,32 @@ test("they are columns of the table, and IfcCSV is asked for the material in its
   assert.deepEqual(attributeOf({ key: columnKey("Material", "Finish"), group: "Material", name: "Finish" }), { attribute: "Material.Finish", from: "set" });
   assert.ok(columns.some((c) => c.group === ATTRIBUTES && c.name === "Typ"));
 });
+
+test("a quantity made of others says what it is made of: a wall's layer is its width", () => {
+  const out = describe({
+    _category: attr("IFCWALL"),
+    IsDefinedBy: [{
+      _category: attr("IFCELEMENTQUANTITY"), Name: attr("Qto_WallBaseQuantities"),
+      Quantities: [
+        { _category: attr("IFCQUANTITYLENGTH"), Name: attr("Length"), LengthValue: attr(4200) },
+        { _category: attr("IFCPHYSICALCOMPLEXQUANTITY"), Name: attr("Gips"), Discrimination: attr("Layer"),
+          HasQuantities: [{ _category: attr("IFCQUANTITYLENGTH"), Name: attr("Width"), LengthValue: attr(13.000000000000002) }] },
+        { _category: attr("IFCPHYSICALCOMPLEXQUANTITY"), Name: attr("Regel"), Discrimination: attr("Layer"),
+          HasQuantities: [{ _category: attr("IFCQUANTITYLENGTH"), Name: attr("Width"), LengthValue: attr(45) }, { _category: attr("IFCQUANTITYAREA"), Name: attr("Area"), AreaValue: attr(2.5) }] },
+      ],
+    }],
+  }, 1);
+  assert.deepEqual(out.groups[0].properties, [
+    // One member: its value, still a number. Not the word that says what kind of part it is (Layer).
+    { name: "Gips", value: "13", number: true, complex: true },
+    { name: "Length", value: "4200", number: true },
+    { name: "Regel", value: "Width: 45, Area: 2.5", complex: true },
+  ]);
+  const { columns, rows } = buildTable([{ ...out, guid: "g", file: "a.ifc", model: 1 }]);
+  const layer = columns.find((c) => c.name === "Gips");
+  assert.equal(layer.kind, "complex");
+  assert.equal(rows[0].values[layer.key], 13);
+  // IfcCSV has only a dump of its insides for it: the column is the app's own, and not in a mall.
+  assert.deepEqual(attributeOf(layer), { attribute: null, from: "complex" });
+  assert.deepEqual(attributeOf(columns.find((c) => c.name === "Length")), { attribute: "Qto_WallBaseQuantities.Length", from: "set" });
+});

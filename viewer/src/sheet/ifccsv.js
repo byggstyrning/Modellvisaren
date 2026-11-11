@@ -139,6 +139,11 @@ export function attributeOf(column, attributes = new Set()) {
     // IfcCSV gives an element's classifications as one list across every system, not a system a column.
     return { attribute: null, from: column.kind };
   }
+  if (column.kind === "complex") {
+    // A quantity made of others (IFC4: a wall's layer and its width). IfcCSV's value for it is a dump of its
+    // insides ({'id': 41486, 'type': 'IfcPhysicalComplexQuantity', ...}), which is no value of a table.
+    return { attribute: null, from: "complex" };
+  }
   if (column.name === "id") {
     return { attribute: null, from: "unreadable" };
   }

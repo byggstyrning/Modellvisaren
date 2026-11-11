@@ -286,7 +286,8 @@ format - and the script follows what it says:
   and grouped in. Those three are columns too: *Klassificering*, a system a column (`CoClass_KO`: *QQC Dörr*),
   *Material* (the materials' names, a layer set's layer by layer; IfcCSV's `materials.Name`) and *Grupp*. A
   classification system a column is not something IfcCSV gives, so those columns are written last and are not
-  in the mall. A model opened before 1.0.45 is converted once more the next time it is opened.
+  in the mall. The same goes for a quantity made of others (IFC4: a wall's layers, each with its width): the
+  table shows what it is made of, and IfcCSV has only a dump of its insides for it. A model opened before 1.0.45 is converted once more the next time it is opened.
 - **The mall is read as the pipeline reads it.** The same check reads every mall with the pipeline script's own
   lines - the sheet the workbook opens on, B1, rows 4 to 6 across the sheet's whole width - and gets a type and
   a name for every column and nothing else. And the pipeline's own template runs through

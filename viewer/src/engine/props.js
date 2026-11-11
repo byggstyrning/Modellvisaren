@@ -214,6 +214,17 @@ function named(name, value) {
 /** One property or quantity: its name and its value, wherever the value is kept. */
 function property(item) {
   const name = isAttribute(item.Name) ? show(item.Name.value) : "";
+  // A quantity or a property made of others (IFC4: a wall's layer, with its width): what it is made of. One
+  // member is its value, as the number it is; several are said by name. `complex` marks it: IfcCSV has
+  // nothing to give for such a one but a dump of its insides.
+  const members = Array.isArray(item.HasQuantities) ? item.HasQuantities : Array.isArray(item.HasProperties) ? item.HasProperties : null;
+  if (members) {
+    const parts = members.map(property);
+    if (parts.length === 1) {
+      return { ...parts[0], name, complex: true };
+    }
+    return { name, value: parts.map((p) => `${p.name}: ${p.value}`).join(", "), complex: true };
+  }
   for (const key of VALUE_KEYS) {
     if (isAttribute(item[key])) {
       return named(name, item[key].value);

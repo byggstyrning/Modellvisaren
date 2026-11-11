@@ -100,8 +100,9 @@ export function elementIdOf(item) {
  */
 export function tableBuilder({ classes = null } = {}) {
   const columns = new Map();
-  // `kind`: what a column is when it is no property of a set - what the element is classified as
-  // ("classification"), made of ("material") or grouped in ("group"); props.js describe says which.
+  // `kind`: what a column is when it is no plain property of a set - what the element is classified as
+  // ("classification"), made of ("material") or grouped in ("group"), or a quantity made of others
+  // ("complex": a wall's layer); props.js describe says which.
   const column = (group, name, kind) => {
     const key = columnKey(group, name);
     if (!columns.has(key)) {
@@ -144,11 +145,11 @@ export function tableBuilder({ classes = null } = {}) {
             if (group.origin !== origin) {
               continue;
             }
-            for (const { name, value, number } of group.properties) {
+            for (const { name, value, number, complex } of group.properties) {
               if (value === "") {
                 continue;
               }
-              values[column(group.name, name, group.kind)] = number ? Number(value) : value;
+              values[column(group.name, name, group.kind ?? (complex ? "complex" : undefined))] = number ? Number(value) : value;
             }
           }
         }
