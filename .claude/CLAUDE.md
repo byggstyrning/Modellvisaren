@@ -10,8 +10,8 @@ Every push to `main` that changes the app is followed, in the same turn and with
 
 It runs the viewer's tests and the updater check, bumps `version.txt`, tags, builds, signs, publishes on
 `byggstyrning/Modellvisaren` (private), mirrors the zip and the signed package to the update channel
-(`VilhelmH-git/Modellvisaren-releases`, private since 2026-10-21 — what the installed apps ask for their next
-version, through the GitHub App) (README, *Releasing*; docs/BESLUT.md 7 and 8). Installed apps update from the
+(`VilhelmH-git/Modellvisaren-releases`, PUBLIC since 2026-11-11 at the user's word, private 2026-10-21 to then —
+what the installed apps ask for their next version, openly, and through the GitHub App where refused) (README, *Releasing*; docs/BESLUT.md 7 and 8). Installed apps update from the
 channel, so a change that is pushed but not released has not reached anyone.
 
 - **What counts as changing the app:** anything under `app/`, `viewer/` or `packaging/`, and `version.txt`. A
@@ -34,7 +34,8 @@ channel, so a change that is pushed but not released has not reached anyone.
 - **Never pass `-NewCertificate` or `-CreateCertificate` on your own.** `-CreateCertificate` was for the first
   release only (`-Version 1.0.0 -CreateCertificate`). A new key makes every recipient import a new certificate
   with admin rights and breaks the in-app update.
-- **The only key in a package is the GitHub App's.** The channel is private; the app asks openly, then through
+- **The only key in a package is the GitHub App's.** The channel is public (2026-11-11), so every package on it -
+  and the App's read-only key inside each - can be downloaded by anyone (docs/BESLUT.md 7). The app asks openly, then through
   the GitHub App "Byggstyrning Releases" (`app/Services/GitHubApp.cs`), whose read-only credentials the csproj
   embeds from `%USERPROFILE%\keys\boomerhubb-github-app.json`. The release refuses to run without that file and
   refuses a package that lacks it, or that carries a personal token (`Assets\update-token.txt`). Never put the

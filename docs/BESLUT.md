@@ -69,6 +69,14 @@ every sideloaded package, the same exposure BoomerHubb already has; it reads rel
 `packaging/new_release.ps1` refuses to release without the credentials and checks the signed package carries
 them. A Store upload must be built without it (`-p:GitHubAppFile=none`).
 
+**Amended 2026-11-11: the channel is public again** (user: "Öppna Modellvisaren release-sidan så den är
+public"). Put to the user before it was done: every package on the channel carries the GitHub App's read-only
+key, and with it anyone who downloads one can read what the App is installed on - the catalog and every other
+`*-releases` repository, the private ones too. The user chose "public as it is" over making new releases without
+the key, removing the old packages and replacing the App's key. Checked after: without a login the release page
+answered 200 and `releases/latest` gave v1.0.50 with its zip and signed package. Nothing in the app changed: it
+asks openly first, which is now answered, and the App is there for a channel that refuses.
+
 ## 8 · The shared OneDrive folder is on by default
 
 Like Koordinatverktyget, every release copies the zip into the OneDrive folder `Modellvisaren`

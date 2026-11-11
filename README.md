@@ -435,7 +435,7 @@ carries a personal update key (`Assets\update-token.txt`) and that the signed on
 | Where | What |
 |---|---|
 | `byggstyrning/Modellvisaren` (private) | the zip, the **unsigned** package (for a Store upload later) and the library's `byggstyrning-viewer-<version>.tgz`; and the tag `viewer-v<version>`, the library that apps install (below) |
-| `VilhelmH-git/Modellvisaren-releases` (private, read through the GitHub App) | the zip and the **signed** package — the update channel the installed apps ask (they take the `.msix` only) |
+| `VilhelmH-git/Modellvisaren-releases` (public since 2026-11-11) | the zip and the **signed** package — the update channel the installed apps ask (they take the `.msix` only) |
 
 ### The viewer in other apps
 
@@ -468,8 +468,9 @@ a self-signed certificate, which has to be trusted on the machine before Windows
 machine. The app is then in the Start menu as *Modellvisaren*.
 
 After that the app updates itself: it asks the update channel for a newer version and installs the signed
-package from there. The channel is private (since 2026-10-21) and is read through the GitHub App *Byggstyrning
-Releases* (`app/Services/GitHubApp.cs`): the app asks openly first, and when GitHub refuses (401/403/404) again
+package from there. The channel is public (since 2026-11-11; private from 2026-10-21 to then), so the app's open
+question is answered. It still carries the GitHub App *Byggstyrning Releases* (`app/Services/GitHubApp.cs`) for a
+channel that refuses: the app asks openly first, and when GitHub refuses (401/403/404) again
 with an installation token minted from the app's read-only key. The csproj embeds that key as `github-app.json`
 from `%USERPROFILE%\keys\boomerhubb-github-app.json` (never in the repository); a build without it only asks
 openly and finds nothing. `tools\UpdatesCheck` with `live` checks the private channel when
