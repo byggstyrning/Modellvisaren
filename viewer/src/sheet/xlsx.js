@@ -19,7 +19,7 @@
  *            Excel offers the words in the cell, and refuses another unless the list is `open`
  */
 
-import { zip } from "./zip.js";
+import { unzip, zip } from "./zip.js";
 
 /** The looks a cell can have, by name: their place in styles.xml's cellXfs. */
 export const STYLES = { plain: 0, head: 1, title: 2, bold: 3, code: 4, muted: 5, italic: 6, name: 7 };
@@ -249,4 +249,213 @@ export function workbookParts(sheets, { creator = "", created = new Date() } = {
 /** The workbook's bytes. */
 export function toXlsx(sheets, options = {}) {
   return zip(workbookParts(sheets, options), { date: options.created ?? new Date() });
+}
+
+// ---------------------------------------------------------------- reading a workbook
+
+/** The XML's five entities and its character references, as text. */
+function unescapeXml(text) {
+  return text.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (_, hex, dec, name) => {
+    if (hex) {
+      return String.fromCodePoint(parseInt(hex, 16));
+    }
+    if (dec) {
+      return String.fromCodePoint(Number(dec));
+    }
+    return { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[name];
+  });
+}
+
+/**
+ * XML as a list of tokens: `{ open, close, name, attrs }` for a tag (its name
+ * without a namespace's prefix), `{ text }` between them. Enough for the parts
+ * of a workbook, which hold no CDATA a table's reader needs.
+ */
+function tokens(xmlText) {
+  const out = [];
+  const pattern = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(\/?)([\w.:-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+  for (const found of xmlText.matchAll(pattern)) {
+    if (found[1] !== undefined) {
+      out.push({ text: found[1] });
+    } else if (found[3]) {
+      const attrs = {};
+      for (const [, key, double, single] of found[4].matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+        attrs[key.replace(/^.*:/, "")] = unescapeXml(double ?? single);
+        attrs[key] = attrs[key.replace(/^.*:/, "")];
+      }
+      const name = found[3].replace(/^.*:/, "");
+      out.push({ open: found[2] !== "/", close: found[2] === "/" || found[5] === "/", name, attrs });
+    } else if (found[6] !== undefined) {
+      out.push({ text: unescapeXml(found[6]) });
+    }
+  }
+  return out;
+}
+
+/** The text of every <t> inside a string item, without the phonetic runs (<rPh>): as openpyxl reads one. */
+function stringItems(list) {
+  const out = [];
+  let current = null;
+  let inText = false;
+  let phonetic = 0;
+  for (const token of list) {
+    if (token.name === "si") {
+      if (token.open) {
+        current = "";
+      }
+      if (token.close && current !== null) {
+        out.push(current);
+        current = null;
+      }
+    } else if (token.name === "rPh") {
+      phonetic += token.open && !token.close ? 1 : !token.open ? -1 : 0;
+    } else if (token.name === "t") {
+      inText = token.open && !token.close;
+    } else if (token.text !== undefined && inText && phonetic === 0 && current !== null) {
+      current += token.text;
+    }
+  }
+  return out;
+}
+
+/** A cell's place: "C5" -> { row: 5, column: 3 }. */
+function place(ref) {
+  const found = /^([A-Z]+)(\d+)$/.exec(String(ref ?? "").toUpperCase());
+  if (!found) {
+    return null;
+  }
+  let column = 0;
+  for (const letter of found[1]) {
+    column = column * 26 + (letter.charCodeAt(0) - 64);
+  }
+  return { row: Number(found[2]), column };
+}
+
+/**
+ * One sheet's cells: a Map, "row:column" -> value, the value as openpyxl gives
+ * it: a text, a number (a whole one as the BigInt it is, else a float), true
+ * or false, a formula as its text with "=" in front.
+ */
+function sheetCells(xmlText, shared) {
+  const cells = new Map();
+  let cell = null;
+  let part = null;
+  let inline = false;
+  let lastRow = 0;
+  let lastColumn = 0;
+  for (const token of tokens(xmlText)) {
+    if (token.name === "row" && token.open) {
+      lastRow = Number(token.attrs.r) || lastRow + 1;
+      lastColumn = 0;
+    } else if (token.name === "c" && token.open) {
+      const at = place(token.attrs.r) ?? { row: lastRow, column: lastColumn + 1 };
+      lastColumn = at.column;
+      cell = { at, type: token.attrs.t ?? "n", value: "", formula: null, text: "" };
+      if (token.close) {
+        cell = null;
+      }
+    } else if (token.name === "c" && !token.open && cell) {
+      let value;
+      if (cell.formula !== null) {
+        value = `=${cell.formula}`;
+      } else if (cell.type === "s") {
+        value = shared[Number(cell.value)] ?? "";
+      } else if (cell.type === "inlineStr") {
+        value = cell.text;
+      } else if (cell.type === "b") {
+        value = cell.value.trim() === "1";
+      } else if (cell.type === "str" || cell.type === "e") {
+        value = cell.value;
+      } else if (cell.value.trim() === "") {
+        value = null;
+      } else if (/^[+-]?\d+$/.test(cell.value.trim())) {
+        value = BigInt(cell.value.trim());
+      } else {
+        value = Number(cell.value);
+      }
+      if (value !== null && value !== "") {
+        cells.set(`${cell.at.row}:${cell.at.column}`, value);
+      }
+      cell = null;
+    } else if (cell && (token.name === "v" || token.name === "f" || token.name === "t") && token.open && !token.close) {
+      part = token.name;
+      inline = token.name === "t";
+      if (token.name === "f") {
+        cell.formula = "";
+      }
+    } else if (cell && (token.name === "v" || token.name === "f" || token.name === "t") && !token.open) {
+      part = null;
+      inline = false;
+    } else if (cell && token.name === "is" && token.open) {
+      cell.text = "";
+    } else if (cell && token.text !== undefined && part) {
+      if (part === "v") {
+        cell.value += token.text;
+      } else if (part === "f") {
+        cell.formula += token.text;
+      } else if (inline) {
+        cell.text += token.text;
+      }
+    }
+  }
+  return cells;
+}
+
+/** A path inside the zip, from a part's relationship target. */
+function partPath(target, base = "xl/") {
+  if (target.startsWith("/")) {
+    return target.slice(1);
+  }
+  const parts = `${base}${target}`.split("/");
+  const out = [];
+  for (const piece of parts) {
+    if (piece === "..") {
+      out.pop();
+    } else if (piece !== ".") {
+      out.push(piece);
+    }
+  }
+  return out.join("/");
+}
+
+/**
+ * A workbook's sheets, read back: `{ sheets: [{ name, cell(row, column) }], active }`,
+ * `active` the sheet it opens on. Values as openpyxl gives them (sheetCells),
+ * null for an empty cell. What Excel, openpyxl and this file write.
+ */
+export async function readXlsx(bytes) {
+  const files = await unzip(bytes, (name) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(name)
+    || /\.xml$/i.test(name));
+  const decoder = new TextDecoder();
+  const text = (name) => {
+    const found = [...files.keys()].find((key) => key.toLowerCase() === name.toLowerCase());
+    return found ? decoder.decode(files.get(found)) : null;
+  };
+  const workbook = text("xl/workbook.xml");
+  if (workbook === null) {
+    throw new Error("not an Excel workbook (it has no xl/workbook.xml)");
+  }
+  const rels = new Map();
+  for (const token of tokens(text("xl/_rels/workbook.xml.rels") ?? "")) {
+    if (token.name === "Relationship" && token.open) {
+      rels.set(token.attrs.Id, token.attrs.Target);
+    }
+  }
+  const shared = stringItems(tokens(text("xl/sharedStrings.xml") ?? ""));
+  let active = 0;
+  const listed = [];
+  for (const token of tokens(workbook)) {
+    if (token.name === "workbookView" && token.open && token.attrs.activeTab) {
+      active = Number(token.attrs.activeTab) || 0;
+    }
+    if (token.name === "sheet" && token.open) {
+      listed.push({ name: token.attrs.name, target: rels.get(token.attrs.id) });
+    }
+  }
+  const sheets = listed.map(({ name, target }) => {
+    const xmlText = target ? text(partPath(target)) : null;
+    const cells = xmlText === null ? new Map() : sheetCells(xmlText, shared);
+    return { name, cell: (row, column) => cells.get(`${row}:${column}`) ?? null, cells };
+  });
+  return { sheets, active: Math.min(active, Math.max(0, sheets.length - 1)) };
 }

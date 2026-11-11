@@ -31,8 +31,13 @@
  * gives back a file's name and bytes.
  */
 
-import { TYPES, designOf, exclusionOf, foldedOf, queryOf, tableOf, toCsv } from "./ifccsv.js";
-import { columnName, toXlsx } from "./xlsx.js";
+import { TYPES, attributeOf, designOf, exclusionOf, foldedOf, queryOf, tableOf, toCsv } from "./ifccsv.js";
+import { pyFloatRepr } from "./format.js";
+import {
+  ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, COUNT_COLUMN, FILE_COLUMN, ID_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey,
+} from "./rows.js";
+import { parsePath, readQuery, valueAt, withFacets } from "./selector.js";
+import { columnName, readXlsx, toXlsx } from "./xlsx.js";
 
 /** The mall's rows, as the template has them and as its readers look for them. */
 export const ROWS = { query: 1, types: 4, names: 5, formats: 6 };
@@ -63,6 +68,11 @@ export function fileName(text) {
  *   models        the names of the open IFC files (for a table with no rows to say it)
  *   app           the app's name and version, for the files' "made with"
  *   now           a Date
+ *   formats       a column's key -> its format (row 6; format.js), where the person or a mall gave one
+ *   types         a column's key -> what a mall opened in the table said it is to a group (ifccsv.js designOf)
+ *   countName     the heading a mall gave the count (its COUNT column's name)
+ *   mall          the mall the table was set up from, `{ query }`: its query is the export's, the rows the
+ *                 eye put out left out of it as of any other
  */
 function gather(x) {
   const { t, className } = x;
@@ -70,12 +80,17 @@ function gather(x) {
   const groupColumns = x.groupColumns ?? [];
   // What the eye has put out is not in the table: not as a row, and not in a group's sum or count.
   const rows = hidden.size > 0 ? x.rows.filter((row) => !hidden.has(row.guid)) : x.rows;
-  const design = designOf({ columns: x.columns, groupColumns, rows, count: t("st", "count") });
+  const design = designOf({
+    columns: x.columns, groupColumns, rows, count: x.countName || t("st", "count"), types: x.types ?? {}, formats: x.formats ?? {},
+  });
   const table = tableOf(design, rows);
   // What IfcCSV gives of the design: the mall is these columns, and the table made from an IFC has no others.
   const given = design.columns.filter((spec) => spec.attribute !== null);
-  const without = exclusionOf({ rows: x.rows, hidden, groupColumns, columns: x.columns, classes: x.classes });
-  const query = queryOf(className, { subclassed: x.subclassed, classes: without.classes, without });
+  // A mall's query says its own classes: none is dropped from it, the rows go by value or one by one.
+  const without = exclusionOf({ rows: x.rows, hidden, groupColumns, columns: x.columns, classes: x.mall ? null : x.classes });
+  const query = x.mall
+    ? withFacets(readQuery(x.mall.query), [...without.conditions.map((c) => c.facet), ...without.guids.map((guid) => `! ${guid}`)], x.mall.query)
+    : queryOf(className, { subclassed: x.subclassed, classes: without.classes, without });
   const listed = [...new Set(rows.flatMap((row) => row.files ?? []))];
   const files = listed.length > 0 ? listed : [...(x.models ?? [])];
   return { ...x, rows, groupColumns, design, given, table, query, without, files, sheet: x.lang === "en" ? "Template" : "Mall" };
@@ -111,8 +126,8 @@ function tableSheet(g) {
 /**
  * The mall's sheet, in the template's layout and its looks: the query in
  * italics beside its label, the types in italics, the names bold, centred and
- * boxed. The formats' row is there and empty: the app has none to give, and a
- * person writes them in.
+ * boxed, and under each the column's format where it has one (row 6, set in
+ * the table's gear or brought by a mall).
  */
 function mallSheet(g) {
   const cell = (value, style) => ({ value, style });
@@ -126,7 +141,7 @@ function mallSheet(g) {
       ["IFC Excel Table:"],
       specs.map((spec) => (spec.type ? cell(spec.type, "italic") : "")),
       specs.map((spec) => cell(spec.name, "name")),
-      [],
+      specs.map((spec) => spec.format ?? ""),
     ],
     // Wide enough for a name to be read; the first for its two labels too, the second for the query over it.
     widths: specs.map((spec, c) => Math.max(c === 0 ? 17 : 14,
@@ -170,3 +185,277 @@ export async function buildExport(kind, x) {
 
 /** For tests and the check against IfcCSV: the parts an export is put together from. */
 export const parts = { gather, tableSheet, mallSheet };
+
+// ---------------------------------------------------------------- a mall in the table
+
+/** The group of the columns a mall names that the model has no column of its own for: they are its IfcCSV paths. */
+export const MALL_GROUP = "IfcCSV";
+
+/** A value a path gave, as a cell: a number, text (a truth as TRUE/FALSE, a list joined), or undefined; null: not a cell at all. */
+function asCell(value) {
+  if (value === null || value === undefined || value === "") {
+    return undefined;
+  }
+  if (typeof value === "boolean") {
+    return value ? "TRUE" : "FALSE";
+  }
+  if (typeof value === "number") {
+    return Number.isInteger(value) || !Number.isFinite(value) ? value : Number(value.toPrecision(12));
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const parts = value.map(asCell);
+    if (parts.some((part) => part === null)) {
+      return null;
+    }
+    const kept = parts.filter((part) => part !== undefined).map(String);
+    return kept.length > 0 ? kept.join(", ") : undefined;
+  }
+  // An entity, a set as a whole: what IfcCSV would write is a dump of it, no value of a table.
+  return null;
+}
+
+/**
+ * The table a mall sets up (`mall`, readMall's) over the model's own (`built`,
+ * rows.js `tableBuilder`'s, its rows those the mall's query selects; `ctx`,
+ * selector.js `contextOf`'s): `{ columns, layout, missing }`.
+ *
+ * Each of the mall's columns is the model's column of the same IfcCSV path
+ * (ifccsv.js attributeOf, the spelling the app writes; else what the path
+ * means: `"Pset".Prop` is Pset.Prop), its count (COUNT) the table's Antal and
+ * GlobalId its GlobalId. A path that is no column of the model's - a pattern
+ * (`/Pset_.*Common/.FireRating`), a value within a value - is worked out for
+ * every row (selector.js valueAt) and is a column of its own, in the group
+ * IfcCSV. One the table cannot work out stays as a column without values and
+ * is said (`missing`): the mall loses no column by being used on a model.
+ *
+ * `columns` are the mall's first, in its order, then the model's others,
+ * hidden. The layout is the table's (table.js): grouped on the mall's GROUP
+ * columns where any column has one of the words - not where the GlobalId is
+ * one of them, nor where every column is GROUP: that is a row an element, as
+ * the app writes such a table -, every column's word kept (`types`), the
+ * formats, and the count's heading.
+ */
+export function tableFromMall(mall, built, ctx) {
+  const columns = [...built.columns];
+  const byKey = new Map(columns.map((c) => [c.key, c]));
+  const attributes = new Set(columns.filter((c) => c.group === ATTRIBUTES).map((c) => c.name));
+  const byPath = new Map();
+  for (const column of columns) {
+    const { attribute } = attributeOf(column, attributes);
+    if (attribute !== null && !byPath.has(attribute)) {
+      byPath.set(attribute, column);
+    }
+  }
+  const find = (group, name, kind) => columns.find((c) => c.group === group && c.name === name && (kind === undefined || c.kind === kind));
+  /** The model's column a path means, or null. */
+  const meant = (name) => {
+    if (byPath.has(name)) {
+      return byPath.get(name);
+    }
+    let keys;
+    try {
+      keys = parsePath(name);
+    } catch {
+      return null;
+    }
+    const [first, second] = keys;
+    const plain = keys.every((key) => typeof key === "string");
+    if (!plain) {
+      return null;
+    }
+    if (keys.length === 1) {
+      if (first === "GlobalId") {
+        return find(ATTRIBUTES, ID_COLUMN, "id");
+      }
+      if (first === "class") {
+        return find(ATTRIBUTES, CLASS_COLUMN);
+      }
+      return RESERVED_WORDS.has(first) ? null : columns.find((c) => c.group === ATTRIBUTES && c.name === first && !c.opt && !PSEUDO_COLUMNS.has(c.name)) ?? null;
+    }
+    if (keys.length === 2 && second === "Name") {
+      if (first === "type") {
+        return find(ATTRIBUTES, TYPE_COLUMN);
+      }
+      if (first === "storey") {
+        return find(ATTRIBUTES, STOREY_COLUMN);
+      }
+      if (first === "materials" || first === "mats") {
+        return columns.find((c) => c.kind === "material") ?? null;
+      }
+    }
+    if (keys.length === 2 && !RESERVED_WORDS.has(first) && !RESERVED_WORDS.has(second) && !attributes.has(first)) {
+      return columns.find((c) => c.group === first && c.name === second && !c.kind) ?? null;
+    }
+    return null;
+  };
+
+  const chosen = [];
+  const missing = [];
+  const types = {};
+  const formats = {};
+  let countName = "";
+  for (const one of mall.columns) {
+    let column;
+    if (one.type.toUpperCase() === "COUNT") {
+      column = columns.find((c) => c.kind === "count");
+      countName = one.name;
+    } else {
+      column = meant(one.name);
+    }
+    if (!column) {
+      // A path of its own: worked out for every row.
+      const key = columnKey(MALL_GROUP, one.name);
+      column = byKey.get(key);
+      if (!column) {
+        column = { key, group: MALL_GROUP, name: one.name, kind: "mall", attribute: one.name };
+        let unread = null;
+        try {
+          const keys = parsePath(one.name);
+          for (const row of built.rows) {
+            const value = asCell(valueAt(row, keys, ctx));
+            if (value === null) {
+              unread = "an entity or a set as a whole";
+              break;
+            }
+            if (value !== undefined) {
+              row.values[key] = value;
+            }
+          }
+        } catch (error) {
+          unread = String(error?.message ?? error);
+        }
+        if (unread !== null) {
+          for (const row of built.rows) {
+            delete row.values[key];
+          }
+          missing.push({ name: one.name, why: unread });
+        }
+        columns.push(column);
+        byKey.set(key, column);
+      }
+    }
+    if (chosen.includes(column)) {
+      missing.push({ name: one.name, why: "the same column twice" });
+      continue;
+    }
+    chosen.push(column);
+    types[column.key] = one.type;
+    if (one.format) {
+      formats[column.key] = one.format;
+    }
+  }
+  const words = mall.columns.some((one) => TYPES.includes(one.type.toUpperCase()));
+  const grouped = chosen.filter((c) => String(types[c.key]).toUpperCase() === "GROUP");
+  // GROUP in every column is how the app itself writes a table of a row an element (ifccsv.js designOf), with the
+  // GlobalId among them or not: opened, it is that table again, not one grouped on every column in turn.
+  const perElement = grouped.some((c) => c.kind === "id") || mall.columns.every((one) => one.type.toUpperCase() === "GROUP");
+  const inMall = new Set(chosen.map((c) => c.key));
+  return {
+    columns: [...chosen, ...columns.filter((c) => !inMall.has(c.key))],
+    layout: {
+      hiddenColumns: columns.filter((c) => !inMall.has(c.key) && !c.opt).map((c) => c.key),
+      chosen: chosen.filter((c) => c.opt).map((c) => c.key),
+      groupBy: words && !perElement ? grouped.map((c) => c.key) : [],
+      sort: null,
+      formats,
+      types,
+      countName,
+    },
+    missing,
+  };
+}
+
+/** The words a path reads as something of IfcOpenShell's own (ifccsv.js RESERVED). */
+const RESERVED_WORDS = new Set([
+  "type", "material", "mat", "materials", "mats", "profiles", "styles", "item", "i", "container", "space", "storey",
+  "building", "site", "parent", "types", "occurrences", "count", "class", "predefined_type", "id", "classification",
+  "group", "system", "zone", "x", "y", "z", "easting", "northing", "elevation", "rotation_x", "rotation_y", "rotation_z",
+]);
+const PSEUDO_COLUMNS = new Set([TYPE_COLUMN, FILE_COLUMN, CLASS_COLUMN, STOREY_COLUMN, BUILDING_COLUMN, ID_COLUMN, COUNT_COLUMN]);
+
+// ---------------------------------------------------------------- reading a mall
+
+/** What A1 of a mall's sheet begins with. */
+export const LABEL = "IFC Query:";
+
+/**
+ * A cell as the text it stands for, as tools/table_from_mall.py `as_text` has
+ * it: nothing is "", Excel's yes and no are the words, a whole number is
+ * written without a decimal point, any other number as Python prints it.
+ */
+export function cellText(value) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (typeof value === "boolean") {
+    return value ? "TRUE" : "FALSE";
+  }
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? BigInt(value).toString() : pyFloatRepr(value);
+  }
+  return String(value);
+}
+
+/**
+ * A mall opened in the table: `{ name, query, columns: [{ type, name, format }], sheet }`,
+ * from the workbook's bytes and its file's name. Read as the pipeline's script
+ * and tools/table_from_mall.py read one (`read_mall`): the sheet that begins
+ * "IFC Query:" (a table the app wrote carries its mall as its second sheet),
+ * else the one the workbook opens on; the query in B1; and, column by column,
+ * the type (row 4), the name (row 5) and the format (row 6), each without the
+ * white space around it. A column without a name is none, unless it has a type
+ * or a format: then the mall is wrong, and is said to be.
+ *
+ * `type` is as it is written (Link, sum): what it means is ifccsv.js `gather`'s.
+ * `name` is the file's, without "Template " - what the table is called.
+ */
+export async function readMall(bytes, fileName = "", t = (sv, en) => en) {
+  const book = await readXlsx(bytes);
+  const label = LABEL.toLowerCase().replace(/:$/, "");
+  const sheet = book.sheets.find((one) => cellText(one.cell(1, 1)).trim().toLowerCase().startsWith(label))
+    ?? book.sheets[book.active];
+  if (!sheet) {
+    throw new Error(t("Arbetsboken har inga blad.", "The workbook has no sheets."));
+  }
+  const query = cellText(sheet.cell(ROWS.query, 2)).trim();
+  if (!query) {
+    throw new Error(t(
+      `B1 på bladet ${sheet.name} har ingen fråga: vilka element är raderna? En mall har "IFC Query:" i A1 och frågan i B1.`,
+      `B1 of the sheet ${sheet.name} holds no query: which elements are the rows? A mall has "IFC Query:" in A1 and the query in B1.`,
+    ));
+  }
+  let last = 0;
+  for (const key of sheet.cells.keys()) {
+    const [row, column] = key.split(":").map(Number);
+    if (row === ROWS.types || row === ROWS.names || row === ROWS.formats) {
+      last = Math.max(last, column);
+    }
+  }
+  const columns = [];
+  for (let c = 1; c <= last; c++) {
+    const type = cellText(sheet.cell(ROWS.types, c)).trim();
+    const name = cellText(sheet.cell(ROWS.names, c)).trim();
+    const format = cellText(sheet.cell(ROWS.formats, c)).trim();
+    if (!name) {
+      if (type || format) {
+        throw new Error(t(
+          `Kolumn ${columnName(c - 1)} på bladet ${sheet.name} har ${type ? "en typ" : "ett format"} men inget namn på rad ${ROWS.names}.`,
+          `Column ${columnName(c - 1)} of the sheet ${sheet.name} has ${type ? "a type" : "a format"} and no name in row ${ROWS.names}.`,
+        ));
+      }
+      continue;
+    }
+    columns.push({ type, name, format });
+  }
+  if (columns.length === 0) {
+    throw new Error(t(`Rad ${ROWS.names} på bladet ${sheet.name} namnger inga kolumner.`, `Row ${ROWS.names} of the sheet ${sheet.name} names no columns.`));
+  }
+  const stem = String(fileName).replace(/^.*[\\/]/, "").replace(/\.xlsx$/i, "");
+  return { name: stem.replace(PREFIX, "").trim() || t("Mall", "Template"), query, columns, sheet: sheet.name };
+}

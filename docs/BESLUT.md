@@ -792,11 +792,59 @@ is not written any more, since nobody asked for Bonsai. **Gone with 1.0.41's she
 written for a missing value, for yes and no), a heading other than the attribute, a sort, a summary row,
 `VARIES` with a word of one's own, and the words that said where in the IFC each column stands.
 
-**Not built:** a table of groups with their elements under them, in the file (the pipeline could not make it
-with IfcCSV); a format written by the app (the template has a row for one, and the app knows no unit to scale
-to: it is typed in); grouping the screen's table on a number to more than the two decimals it shows (the file groups
+**Not built:** grouping the screen's table on a number to more than the two decimals it shows (the file groups
 on the whole number, so 2.131 and 2.133 are one group on screen and two in the file); reading a changed table
 back into the IFC (IfcCSV's import would take an ungrouped file, its headings being the attributes; not
-tried); a type for IFC2x3 doors and windows - fragments' importer does not take IfcDoorStyle and
-IfcWindowStyle among its classes, so those have no `Typ` column here while IfcCSV gives them a `type.Name`
-(taking them in changes the conversion, and so every cached model).
+tried). (Built since this list was written: the workbook's groups fold out with their elements under them, 1.0.4x,
+`foldedOf`; IFC2x3 door and window styles are read as types, 1.0.45; a format, set in the gear or brought by a
+mall, is written by the app into row 6 - section 26.)
+
+## 26 · A mall read back: the table set up from it, IfcOpenShell's selector and format language in the page
+
+**Asked for** (user, 2026-11-11): IfcCSV's own language - its Lark grammars - in the app, so that a table set up
+once is easily used again and its set-up follows into the export. Chosen with the user: a column's format (row 6),
+a mall opened into the table, and the query following from the mall into B1 - not typed in the app ("I dont want
+to type this query but this query should follow to the mall"), and no columns typed as paths either.
+
+**Ported, not bundled.** IfcOpenShell is Python and its grammars are Lark's; the page has neither (section 2). So
+the three grammars of `ifcopenshell.util.selector` 0.9.0.post1 - the query (`filter_elements_grammar`), the
+attribute path (`get_element_grammar`) and the format (`format_grammar`) - are hand-written readers in the page
+(`sheet/selector.js`, `sheet/format.js`), and what IfcOpenShell does with each (`FacetTransformer`,
+`_get_element_value`, `FormatTransformer`) is ported with its Python ways kept: a float printed as Python prints it,
+`round` a Decimal's half to even, a quoted name in a path losing every backslash and in a facet only `\"`, a bool
+being an int to `compare`, `!=` over a list being the list's (0.9.0). Where Lark reads a text two ways the first of
+the grammar's alternatives is taken, which is what IfcOpenShell was seen to do: `IsExternal != TRUE` compares a
+truth (so the viewer's Items say which values are truths: `boolean: true`, engine/props.js). No dependency is added.
+`tools/check_ifccsv.py` holds every part to the real one (README, *A mall opened in the table*, has the last run).
+
+**Over the table's rows, not an IFC file.** The selector's elements are the rows the viewer read (rows.js); a facet
+or a path is answered from them. What a row does not hold is **refused by name** - the facets `material`,
+`classification`, `location`, `group`, `parent`, and path keys such as `container`, `space`, `site`, `parent`,
+`x` - and such a mall is not opened: a query the table only half followed would write out a table that is not the
+mall's. Three known differences, each from what a row is: numbers are the table's twelve digits (and all floats),
+a pattern over several properties of a set meets them in the order of their names, and a property holding a list
+is one joined text. A row now carries `typed`, `predefined` (IfcOpenShell's `get_predefined_type`, the type's
+first) and `bools` for the selector.
+
+**A mall in the list, kept.** A mall opened is an entry of the class list (`mall:<name>`), stored in the page's
+state (`kept.malls`, in `sheet.json` with the rest), not as a file of the app's: the page is what knows it, and
+keeping it there needs nothing of the app. Its rows are the classes its query names (or, where a list narrows
+before naming one, every class) read as the whole building is, then chosen by the query. Its columns are the
+model's columns of the same IfcCSV path - the spelling `attributeOf` writes, then what the path means - else a
+column of its own worked out per row (group `IfcCSV`, `kind: "mall"`); one that cannot be worked out stays, empty,
+and is said. The mall's words stay with the columns (`types` in the layout; `designOf` keeps them and the mall's
+order of columns), as do its formats and its count's heading, so the mall written out again says what it said.
+`GROUP` in every column is opened as a row an element - which is what the app writes for such a table - and not
+grouped on every column in turn.
+
+**The query follows.** The export of a table set up from a mall writes the mall's query as it was written (single
+quotes and comments kept), with the eye's exclusions added to every `+` list of it, each facet narrowing only the
+list it stands in. A mall's classes are not dropped from its query; its rows go by value or by GlobalId.
+
+**Formats are the gear's.** A column's format is typed in the gear (with a few offered), shown in the cells, and
+written into row 6 and through it into the CSV and the workbook - after the grouping and the order, as the script
+does. The screen sorts, groups and searches the values themselves.
+
+**Not built:** a query box, and columns typed as paths (asked against, above); the five facets the table has
+nothing for; dropping a workbook on the table in the app - the page takes a drop, but the app's own window takes
+files dropped on it (`SheetPage.OnDrop`, .pdf and .ifc) and that was not tried; *Mall…* is the way in.

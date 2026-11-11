@@ -55,7 +55,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 /* What was last written out, and the way to write the table out: at the bar's right end. */
 .sp-saved { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--sp-muted); }
 .sp-saved-text { overflow: hidden; text-overflow: ellipsis; }
-.sp-export, .sp-reveal { flex: 0 0 auto; }
+.sp-export, .sp-reveal, .sp-mall-open, .sp-mall-remove { flex: 0 0 auto; }
+.sp-mall-note { color: var(--sp-accent); overflow: hidden; text-overflow: ellipsis; }
+.sp-table.sp-dropping { outline: 2px dashed var(--sp-accent); outline-offset: -4px; }
 .sp-only { display: inline-flex; align-items: center; gap: 4px; }
 .sp-pick { overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; border-radius: 4px; background: var(--sp-lit); }
 .sp-hint { position: absolute; inset: 36px 0 0 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--sp-muted); pointer-events: none; }
@@ -109,7 +111,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .tb-columns-bar { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--sp-border); }
 .tb-columns-search { flex: 1 1 0; min-width: 0; }
 .tb-columns-list { overflow: auto; padding: 6px 8px; }
-.tb-columns-item { display: block; padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-columns { width: 460px; }
+.tb-columns-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; white-space: nowrap; }
+.tb-columns-item label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A column's format: row 6 of the mall. Empty, it is a narrow ƒ; with one, it is read in full. */
+.tb-root .tb-format { flex: 0 0 34px; min-width: 0; font-family: Consolas, monospace; font-size: 11px; padding: 1px 4px; }
+.tb-root .tb-format:focus, .tb-root .tb-format:not(:placeholder-shown) { flex-basis: 200px; }
+.tb-root .tb-format.tb-bad { border-color: var(--sp-accent); }
+.tb-format-mark { margin-right: 3px; color: var(--sp-accent); font-style: italic; }
 
 .tb-scroll { position: relative; flex: 1 1 0; min-height: 0; overflow: auto; outline: none; }
 .tb-head, .tb-total, .tb-row { display: flex; height: 28px; box-sizing: border-box; }

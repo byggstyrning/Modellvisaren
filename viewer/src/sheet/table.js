@@ -15,6 +15,7 @@ import {
   allGroupKeys, displayList, filterRows, formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns,
   sumsOf,
 } from "./rows.js";
+import { FORMAT_PRESETS, formatterOf, formattersOf } from "./format.js";
 
 const ROW = 28;
 const WIDTH = 150;
@@ -24,6 +25,21 @@ const PIN_WIDTH = 68;
 const OVERSCAN = 8;
 
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/** The formats that can be read, by key; one that cannot (a scale by no number) shows the values as they are. */
+function safeFormatters(formats) {
+  const out = new Map();
+  for (const [key, text] of Object.entries(formats)) {
+    try {
+      for (const [k, made] of formattersOf({ [key]: text })) {
+        out.set(k, made);
+      }
+    } catch {
+      // Said on the field (formatHint); the export says it too.
+    }
+  }
+  return out;
+}
 
 /**
  * How the table's lines are laid out, from the columns shown and which of them
@@ -98,6 +114,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
         <button type="button" class="tb-columns-none">${t("Dölj alla", "Hide all")}</button>
       </div>
       <div class="tb-columns-list"></div>
+      <datalist class="tb-format-presets">${FORMAT_PRESETS.map((p) => `<option value="${escape(p.text)}">${escape(t(p.sv, p.en))}</option>`).join("")}</datalist>
     </div>
     <div class="tb-scroll" tabindex="0">
       <div class="tb-head"></div>
@@ -107,6 +124,9 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     </div>`;
   container.append(root);
   const $ = (selector) => root.querySelector(selector);
+  // The presets' list is named for the fields that offer it: an id of its own, as two tables can be on a page.
+  const presetsId = `tb-format-presets-${Math.random().toString(36).slice(2)}`;
+  $(".tb-format-presets").id = presetsId;
   const chips = $(".tb-chips");
   const add = $(".tb-add");
   const scroll = $(".tb-scroll");
@@ -135,6 +155,16 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
   let sort = null;
   let query = "";
   let expanded = new Set();
+  /**
+   * A column's format (format.js; row 6 of the mall), by its key: the cells
+   * are shown through it and written out through it. Sorting, grouping and the
+   * search stay on the values themselves.
+   */
+  let formats = {};
+  /** What a mall said each of its columns is to a group, by key (ifccsv.js designOf), and its count's heading. */
+  let types = {};
+  let countName = "";
+  let formatters = new Map();
 
   // What follows from the two.
   let columns = [];
@@ -151,6 +181,16 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
   let checkAnchor = null;
 
   const columnLabel = (c) => `${c.group} · ${c.name}`;
+
+  /** A value as its column shows it: through the column's format, where it has one. */
+  function shownValue(key, value) {
+    const made = formatters.get(key);
+    if (!made || value === undefined || value === null || value === "") {
+      return formatCell(value);
+    }
+    const out = made.apply(value);
+    return typeof out === "number" ? formatCell(out) : String(out);
+  }
 
   function derive() {
     columns = allColumns.filter((c) => !hiddenColumns.has(c.key));
@@ -188,7 +228,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
 
   function sumCells(sums, from) {
     return columns.slice(from).map((c, i) =>
-      cell(summed.has(c.key) ? escape(formatCell(sums[c.key])) : "", widths[from + i], "tb-number")).join("");
+      cell(summed.has(c.key) ? escape(shownValue(c.key, sums[c.key])) : "", widths[from + i], "tb-number")).join("");
   }
 
   /**
@@ -202,7 +242,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
       return cell(label, width, cls, title);
     }
     return cell(
-      `<span class="tb-label-text">${label}</span><span class="tb-label-sum">${escape(formatCell(sums[columns[0].key]))}</span>`,
+      `<span class="tb-label-text">${label}</span><span class="tb-label-sum">${escape(shownValue(columns[0].key, sums[columns[0].key]))}</span>`,
       width, `${cls} tb-with-sum`, title,
     );
   }
@@ -211,9 +251,10 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     head.style.width = `${lineWidth()}px`;
     head.innerHTML = columns.map((c, i) => {
       const arrow = sort?.column === c.key ? (sort.desc ? " ▼" : " ▲") : "";
+      const format = formats[c.key] ? `<span class="tb-format-mark" aria-hidden="true">ƒ</span>` : "";
       return cell(
-        `<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${escape(c.name)}${arrow}</span>`,
-        widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}`, columnLabel(c),
+        `<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
+        widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}`, formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c),
       ).replace('class="tb-cell', `data-sort="${escape(c.key)}" class="tb-cell`);
     }).join("") + `<div class="tb-pin tb-th" style="width:${PIN_WIDTH}px">
       <button type="button" class="tb-eye${hidden.size > 0 ? " tb-off" : ""}" data-eye-all title="${t("Visa alla igen", "Show all again")}">${hidden.size > 0 ? EYE_OFF : EYE}</button>
@@ -239,7 +280,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
         const open = expanded.has(g.key);
         const allLit = g.guids.length > 0 && g.guids.every((guid) => lit.has(guid));
         const label = `<span class="tb-chevron">${open ? "⌄" : "›"}</span><span class="tb-muted">${escape(column?.name ?? "")}:</span> `
-          + `<span class="tb-value">${g.value === "" ? t("(saknas)", "(none)") : escape(g.value)}</span>`
+          + `<span class="tb-value">${g.value === "" ? t("(saknas)", "(none)") : escape(shownValue(g.column, g.raw))}</span>`
           + `<span class="tb-muted"> · ${g.guids.length} ${escape(unit)}</span>`;
         html += `<div class="tb-row tb-group${allLit ? " tb-lit" : ""}" data-group="${escape(g.key)}">`
           + labelCell(label, g.sums, "tb-group-label", g.value).replace('style="', `style="padding-left:${8 + g.depth * 16}px;`)
@@ -251,7 +292,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
         const classes = `tb-row${lit.has(r.guid) ? " tb-lit" : ""}${r.guid === selected ? " tb-selected" : ""}${hidden.has(r.guid) ? " tb-hidden" : ""}`;
         html += `<div class="${classes}" data-guid="${escape(r.guid)}">`
           + columns.map((c, k) => {
-            const text = formatCell(r.values[c.key]);
+            const text = shownValue(c.key, r.values[c.key]);
             const html = escape(text);
             return cell(html, widths[k], numeric.has(c.key) ? "tb-number" : "", text)
               .replace('style="', `data-column="${k}" style="${k === 0 ? `padding-left:${8 + entry.depth * 16}px;` : ""}`);
@@ -283,11 +324,36 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     $(".tb-open").disabled = $(".tb-shut").disabled = groupBy.length === 0;
   }
 
+  /** How a format is read, for its field's hover: the pipeline's scale, IfcCSV's language, or a text the value goes into. */
+  function formatHint(text) {
+    let made;
+    try {
+      made = formatterOf(text);
+    } catch (error) {
+      return { bad: true, title: String(error?.message ?? error) };
+    }
+    if (!made) {
+      return { bad: false, title: t("Format (rad 6 i mallen), med {{value}} där värdet står: scale({{value}}, 0.001, 2), upper({{value}}) …",
+        "Format (row 6 of the template), with {{value}} where the value goes: scale({{value}}, 0.001, 2), upper({{value}}) …") };
+    }
+    return {
+      bad: false,
+      title: made.kind === "scale" ? t("Pipelinens scale: talet gånger faktorn, avrundat", "The pipeline's scale: the number times the factor, rounded")
+        : made.kind === "ifccsv" ? t("IfcOpenShells formatspråk (IfcCSV)", "IfcOpenShell's format language (IfcCSV)")
+          : t("Text: värdet sätts in där {{value}} står", "Text: the value is put where {{value}} stands"),
+    };
+  }
+
   function renderColumns() {
     const words = columnsSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
     columnsList.innerHTML = allColumns
       .filter((c) => words.every((w) => columnLabel(c).toLowerCase().includes(w)))
-      .map((c) => `<label class="tb-columns-item"><input type="checkbox" data-column-key="${escape(c.key)}"${hiddenColumns.has(c.key) ? "" : " checked"} /><span class="tb-muted">${escape(c.group)}</span> ${escape(c.name)}</label>`)
+      .map((c) => {
+        const format = formats[c.key] ?? "";
+        const hint = formatHint(format);
+        return `<div class="tb-columns-item"><label><input type="checkbox" data-column-key="${escape(c.key)}"${hiddenColumns.has(c.key) ? "" : " checked"} /><span class="tb-muted">${escape(c.group)}</span> ${escape(c.name)}</label>`
+          + `<input type="text" class="tb-format${hint.bad ? " tb-bad" : ""}" data-format-key="${escape(c.key)}" list="${presetsId}" spellcheck="false" placeholder="ƒ" value="${escape(format)}" title="${escape(hint.title)}" /></div>`;
+      })
       .join("");
   }
 
@@ -310,6 +376,9 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     chosen: allColumns.filter((c) => c.opt && !hiddenColumns.has(c.key)).map((c) => c.key),
     groupBy: [...groupBy],
     sort,
+    formats: { ...formats },
+    types: { ...types },
+    countName,
   });
 
   /** The elements a pinned control stands for: one row's, or a group's. */
@@ -490,7 +559,25 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
   });
   columnsSearch.addEventListener("input", renderColumns);
   columnsList.addEventListener("change", (event) => {
+    if (event.target.dataset.formatKey !== undefined) {
+      const key = event.target.dataset.formatKey;
+      const text = event.target.value.trim();
+      formats = { ...formats };
+      if (text) {
+        formats[key] = text;
+      } else {
+        delete formats[key];
+      }
+      formatters = safeFormatters(formats);
+      layoutChanged();
+      renderColumns();
+      render();
+      return;
+    }
     const key = event.target.dataset.columnKey;
+    if (key === undefined) {
+      return;
+    }
     hiddenColumns = new Set(hiddenColumns);
     if (event.target.checked) {
       hiddenColumns.delete(key);
@@ -540,6 +627,11 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
       ]);
       groupBy = (layout?.groupBy ?? []).filter((key) => known.has(key));
       sort = layout?.sort && known.has(layout.sort.column) ? layout.sort : null;
+      const keep = (map) => Object.fromEntries(Object.entries(map ?? {}).filter(([key, value]) => known.has(key) && typeof value === "string"));
+      formats = keep(layout?.formats);
+      types = keep(layout?.types);
+      countName = typeof layout?.countName === "string" ? layout.countName : "";
+      formatters = safeFormatters(formats);
       expanded = new Set();
       query = "";
       $(".tb-search").value = "";
@@ -608,6 +700,10 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
         groupColumns: groupBy.map((key) => allColumns.find((c) => c.key === key)).filter(Boolean),
         query,
         of: rows.length,
+        // Row 6 of the mall, and what a mall the table was set up from said of its columns.
+        formats: { ...formats },
+        types: { ...types },
+        countName,
       };
     },
     destroy() {

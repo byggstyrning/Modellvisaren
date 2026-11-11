@@ -1,6 +1,7 @@
 /**
  * A zip file, written by hand: as much of the format as an Excel workbook
- * needs (xlsx.js), and a few files handed over as one (the mall).
+ * needs (xlsx.js), and a few files handed over as one (the mall). And read
+ * back (`unzip`): a mall opened in the table is a workbook.
  *
  * No library. The app is offline and its bundle is read at every release, and
  * this is some eighty lines: a header before each file, the same again in a
@@ -125,4 +126,72 @@ export async function zip(files, { date = new Date() } = {}) {
     at += part.length;
   }
   return out;
+}
+
+async function inflate(bytes) {
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("this browser cannot read a packed zip (no DecompressionStream)");
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/**
+ * The files of a zip: a Map, name -> bytes. Read the way a reader does: the
+ * directory at the end says where each file is, and how it is packed (stored,
+ * or deflated - unpacked by the browser's own DecompressionStream). What Excel,
+ * openpyxl and this file write; no zip64 and no encryption. `wanted(name)`
+ * says which files to unpack; the rest are not.
+ */
+export async function unzip(bytes, wanted = () => true) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  // The end record, behind a comment of up to 65 535 bytes.
+  let end = -1;
+  for (let at = data.length - 22; at >= Math.max(0, data.length - 22 - 0xffff); at--) {
+    if (view.getUint32(at, true) === 0x06054b50) {
+      end = at;
+      break;
+    }
+  }
+  if (end < 0) {
+    throw new Error("not a zip file (no directory at its end): is it an .xlsx?");
+  }
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  const files = new Map();
+  for (let n = 0; n < count; n++) {
+    if (at + 46 > data.length || view.getUint32(at, true) !== 0x02014b50) {
+      throw new Error("the zip's directory is broken");
+    }
+    const flags = view.getUint16(at + 8, true);
+    const method = view.getUint16(at + 10, true);
+    const packed = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const commentLength = view.getUint16(at + 32, true);
+    const local = view.getUint32(at + 42, true);
+    const name = decoder.decode(data.subarray(at + 46, at + 46 + nameLength));
+    at += 46 + nameLength + extraLength + commentLength;
+    if (!wanted(name)) {
+      continue;
+    }
+    if (flags & 1) {
+      throw new Error(`${name} in the zip is encrypted`);
+    }
+    if (view.getUint32(local, true) !== 0x04034b50) {
+      throw new Error(`${name}: the zip says it is where it is not`);
+    }
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const stored = data.subarray(start, start + packed);
+    if (method === 0) {
+      files.set(name, stored);
+    } else if (method === 8) {
+      files.set(name, await inflate(stored));
+    } else {
+      throw new Error(`${name} in the zip is packed in a way not read here (${method})`);
+    }
+  }
+  return files;
 }

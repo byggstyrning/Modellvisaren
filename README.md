@@ -155,6 +155,8 @@ only when IfcSpace itself is chosen: they would hide the building.
 | Sort, search, choose columns | a click on a column header; the search box; the gear. A few columns are widened to fill the table's width; more than it holds, and it scrolls sideways. |
 | Have the GlobalId, or how many, as a column | the gear: *Attribut GlobalId* and *Attribut Antal*. Every table has the two, and shows them when they are ticked. *Antal* is 1 on a row, and a group's row and *Totalt* say how many they hold. Written out, the table has them when it shows them (*Antal* under the heading `st`). |
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
+| Format a column | the gear: the narrow **ƒ** field beside a column. `scale({{value}}, 0.001, 2)`, `upper({{value}})`, `round({{value}}, 0.01)` … (the list offers some): the cells are shown through it, and it is row 6 of the mall and goes into every export. Sorting, grouping and the search stay on the values themselves. |
+| Use a set-up again, on any model | *Mall…*: open a `Template *.xlsx` (or a table exported from here). The table is set up as it says - its query, its columns, their grouping and formats - and it stays in the list above the table, under *Mallar*, for the next model and the next start. *Ta bort mall* takes it out again. (below) |
 | Hide an element | the eye on its row or its group: it goes from the sheet and the model, and it is in no export (below) |
 | See only what is lit, or cut a box around it | *Isolera* and *Box* in the model's *Snitt* bar. Light something first - a row, a group of the table, an element on the sheet or in the model - and *Isolera* draws that alone in the model until it is pressed again; *Box* cuts the model to a box around it. With nothing lit both are off. |
 | See a room in the building around it | Light a room (a row of *IfcSpace*, or a room's row in *Hela byggnaden*) and press *Box*. A room is not cut like other elements: it is drawn whole, see-through with dashed edges, and the building around it is drawn cut to the box - also where the table is of rooms alone. The box keeps its room when nothing is lit, and the table's own view is back when *Box* is pressed again. |
@@ -228,7 +230,8 @@ grouped on their type:
   `storey.Name` and `building.Name`.
 - **Row 4 says what each column is to a group.** `GROUP`, `SUM`, `MAX`, `CONCAT` and `COUNT` are what the app
   writes; `AVERAGE`, `MIN` and `VARIES` can be typed in. Excel offers the words in those cells.
-- **Row 6 is a format** for the column's values. The app leaves it empty.
+- **Row 6 is a format** for the column's values: the one set in the gear (**ƒ**), or brought by a mall the table
+  was set up from. Empty where a column has none.
 
 What the app writes into it:
 
@@ -349,6 +352,62 @@ format - and the script follows what it says:
 - **No Python in the app** (docs/BESLUT.md 2, 25): the page writes the files itself, the workbook and its zip
   included. The workbooks pass Microsoft's Open XML validator; they were not opened in Excel itself on the
   machine they were built on, which has none.
+
+### A mall opened in the table
+
+The other way round: **a mall sets the table up**, so that a table set up once - in the app, by hand in Excel,
+or one of the quantity pipeline's own templates - is the same table on every model after it, and goes out again
+as it came in. *Mall…* (beside *Exportera…*) opens a `Template *.xlsx`, or a table the app wrote (its *Mall*
+sheet). It is read as `tools\table_from_mall.py` reads one: the sheet whose A1 is `IFC Query:` (else the one the
+workbook opens on), the query in B1, and a type, a name and a format for each column in rows 4 to 6.
+
+- **It is an entry of the list above the table**, under *Mallar*, named as the file is without `Template `, with
+  how many elements of the classes its query asks for the open models have. The page keeps it (with the rest of
+  its state), so it is there for the next model and the next start. A mall opened again under the same name takes
+  the place of the one before. *Ta bort mall* takes the one on screen out of the list.
+- **Its query chooses the rows.** IfcOpenShell's selector is read by the app itself (`viewer\src\sheet\selector.js`,
+  a port of `ifcopenshell.util.selector` 0.9.0): classes with the classes under them, `query:class=IfcWall`, `!`,
+  GlobalIds, `+` between lists, attributes, `type`, properties and quantities by name or by a pattern
+  (`/Pset_.*Common/.FireRating`), `query:"storey.Name"` and other paths, `= != > >= < <= *=`, `NULL`, `TRUE`,
+  `FALSE`, `/* comments */`. A text in single quotes, as the pipeline's templates write one, is read as the
+  script reads it: once more with double quotes. The elements it chooses from are those the models draw.
+- **What the table has nothing to go on for is refused, by name**, and the mall is not opened: the facets
+  `material`, `classification`, `location`, `group` and `parent` (they compare what a row of the table does not
+  hold - a material's category, the containers above an element, a group's GlobalId), and paths through
+  `container`, `space`, `site`, `parent`, a placement and the like. A query the table only half followed would
+  write out a table that is not the mall's.
+- **Its columns are the table's**, in its order: each the model's own column of that IfcCSV path (`type.Name` is
+  *Typ*, `Pset_WallCommon.FireRating` is that property), `COUNT` the table's *Antal* under the mall's heading,
+  `GlobalId` its GlobalId. A path that is no column of the model's - a pattern, a value inside a value - is worked
+  out for every row and is a column of its own, in the group *IfcCSV*. One the table cannot work out stays, empty,
+  and the bar says so (*n av mallens kolumner kan inte läsas här*; the reason on hover): a mall loses no column by
+  being used on a model that lacks it. The model's other columns are there, hidden, under the gear.
+- **Grouped as it says**: on its `GROUP` columns where another column has a word of its own (`SUM`, `MAX`,
+  `COUNT` …). `GROUP` in every column, or with the GlobalId among them, is a row an element - as the app writes
+  such a table. Every column keeps its word (`AVERAGE`, `MIN`, `sum` in small letters, the pipeline's `Link`, none
+  at all), its format and its place, and the export writes them back as they were.
+- **It goes out as it came in.** *Exportera…* names the files by the mall (*Mall* is `Template <name>.xlsx`) and
+  writes the mall's own query in B1, as it was written, and what the eye has put out added to every list of it (`! <GlobalId>`,
+  or a value of a column grouped on, as for any table). Change the table - a column more, another grouping, a format -
+  and the mall written out says so.
+
+**Held to IfcOpenShell.** `tools\check_ifccsv.py` puts the port to the real one. Last run 2026-11-11 (IfcOpenShell
+0.9.0.post1): 76 queries selected the same elements as `filter_elements` on a model made for it, and 192 path values
+were those of `get_element_value`; on the SBUF model A-40-V-02, IFC2x3 and IFC4, 17 queries each selected the same
+elements (171 doors, 140 of them not on Plan 11, 677 walls that are not external …), there from the elements as
+IfcOpenShell reads them. Each of the 41 formats gave what the script's gives, value for value. And every mall
+the app writes, one changed by hand and one as the pipeline writes them - 20 in all - opened in the app's table
+gave the script's table from the IFC, the CSV byte for byte, and wrote a mall again that says what it said.
+
+Where it parts from IfcOpenShell, and why:
+
+- **A number is the table's, to twelve digits** (as every number of the table is): a width of 1009.9999999999957 is
+  1010 to the table, so `Width >= 1010` takes that door, where IfcOpenShell does not. And every number is compared
+  as a float: an integer property is `= 2.0` to the table, and to IfcOpenShell (which reads `2.0` as an int) never.
+- **A pattern that matches several properties of one set takes them in the order of their names**, the order the
+  table has them in; IfcOpenShell takes them in the model's. The same values; the first of them can differ.
+- **A list of values in one property** (a choice of several) is one text to the table, its values joined by ", ";
+  IfcOpenShell compares each.
 
 ## Building
 

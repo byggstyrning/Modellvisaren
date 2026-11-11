@@ -84,6 +84,8 @@ export interface Property {
    * room's name in one property and a count in the next, and "0101" read as a number has lost its zero.
    */
   number?: true;
+  /** There, and true, when the MODEL holds the value as a truth: `value` is then TRUE or FALSE. */
+  boolean?: true;
 }
 
 export interface PropertyGroup {

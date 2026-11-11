@@ -38,6 +38,25 @@ export function classesUnder(bases) {
   return found;
 }
 
+/**
+ * A class's name as the schemas write it (IfcWallStandardCase), given in any
+ * case (IFCWALLSTANDARDCASE, IfcWALL...), or null for no class of theirs.
+ */
+let spellings = null;
+export function schemaName(name) {
+  if (!spellings) {
+    spellings = new Map();
+    for (const schema of [IFC4X3, IFC4, IFC2X3]) {
+      for (const [key, value] of Object.entries(schema ?? {})) {
+        if (typeof value === "function" && /^Ifc/.test(key) && !spellings.has(key.toUpperCase())) {
+          spellings.set(key.toUpperCase(), key);
+        }
+      }
+    }
+  }
+  return spellings.get(String(name).toUpperCase()) ?? null;
+}
+
 export function hasSubclasses(name) {
   for (const schema of [IFC2X3, IFC4, IFC4X3]) {
     const base = schema?.[name];

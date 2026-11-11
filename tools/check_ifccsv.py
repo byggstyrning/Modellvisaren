@@ -24,7 +24,12 @@ viewer/src/sheet/ifccsv.js, mall.js, rows.js `compareValues` or tools/table_from
         - a folder of malls, made in one run;
         - what a mall changed by hand can ask for (AVERAGE, MIN, VARIES, a heading for the count, a
           column of the pipeline's own kind, a column without a type, `scale` and other formats),
-          against values worked out here.
+          against values worked out here;
+        - the language READ by the app (viewer/src/sheet/selector.js, format.js; docs/BESLUT.md 26):
+          queries against filter_elements, attribute paths against get_element_value, formats against
+          the script's - and every mall the app writes, one changed by hand and one as the pipeline
+          writes them, opened in the app's table: the table it then writes is the script's, the CSV
+          byte for byte, and the mall it writes again says what it said.
 
     python tools/check_ifccsv.py model.ifc table.xlsx [table.csv] [--mall mall.xlsx] [--elements flat.xlsx]
         An export of the app against the script: the table is made again from the IFC, with the mall
@@ -293,6 +298,15 @@ def make_model(names):
         {"guid": other_wall.GlobalId, "klass": "IfcWallStandardCase", "name": "Another class"},
         {"guid": slab.GlobalId, "klass": "IfcSlab", **SLAB},
     ]
+    # What IfcOpenShell's predefined type and Tag are made of, for the selector: the type's own where it says one,
+    # the element's ObjectType where that is USERDEFINED, and a wall that says nothing.
+    types["IV 70"].PredefinedType = "SOLIDWALL"
+    types["YV 200"].PredefinedType = "NOTDEFINED"
+    walls[0].PredefinedType = "PARTITIONING"
+    walls[0].Tag = "0101"
+    walls[2].PredefinedType = "USERDEFINED"
+    walls[2].ObjectType = "Special"
+    walls[4].PredefinedType = "MOVABLE"
     first = walls[0]
     for n, entry in enumerate(names):
         pset = ifcopenshell.api.run("pset.add_pset", model, product=first, name=entry["name"])
@@ -519,44 +533,167 @@ def check_code_against_script(model, walls, others, names):
             print("   2 malls (and a lock, another workbook) ->", ", ".join(wrote))
 
 
+CHANGED_SETUP = {"changed": {"columns": ["type", "area", "width", "fire", "name"], "group": ["type"]}}
+
+
+def change_by_hand(mall):
+    """The app's mall of CHANGED_SETUP, changed as a person would in Excel (openpyxl, so its texts are shared
+    strings): other types, one in small letters, formats, a heading for the count, columns typed in."""
+    book = openpyxl.load_workbook(mall)
+    sheet = book.active
+    at = {sheet.cell(maker.NAMES_ROW, c).value: c for c in range(1, sheet.max_column + 1)}
+    # No Name, though the table shows it: every wall has its own, and a grouped table leaves such a column out.
+    if not check(list(at) == ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "st"], "the mall's columns are %r" % list(at)):
+        book.close()
+        return False
+    check([sheet.cell(maker.TYPES_ROW, c).value for c in at.values()] == ["GROUP", "SUM", "MAX", "CONCAT", "COUNT"],
+          "the mall's types are %r" % [sheet.cell(maker.TYPES_ROW, c).value for c in at.values()])
+    sheet.cell(maker.TYPES_ROW, at["Kinds.Area"], "AVERAGE")
+    # In small letters: a word typed by hand.
+    sheet.cell(maker.TYPES_ROW, at["Kinds.Width"], "min")
+    sheet.cell(maker.FORMATS_ROW, at["Kinds.Width"], "scale({{value}},0.001, 2)")
+    sheet.cell(maker.TYPES_ROW, at['Kinds."Fire Rating"'], "VARIES")
+    # The count's name is only its heading.
+    sheet.cell(maker.NAMES_ROW, at["st"], "Antal")
+    # Typed in by hand: the names the app left out, gathered and in capitals; a column of the pipeline's own
+    # kind, as its template has one; and a column without a type.
+    last = sheet.max_column
+    sheet.cell(maker.TYPES_ROW, last + 1, "CONCAT")
+    sheet.cell(maker.NAMES_ROW, last + 1, "Name")
+    sheet.cell(maker.FORMATS_ROW, last + 1, "upper({{value}})")
+    sheet.cell(maker.TYPES_ROW, last + 2, "Link")
+    sheet.cell(maker.NAMES_ROW, last + 2, "GlobalId")
+    sheet.cell(maker.FORMATS_ROW, last + 2, "https://example.test/objekt/{{value}}?goto=true")
+    sheet.cell(maker.NAMES_ROW, last + 3, "Kinds.Littera")
+    book.save(mall)
+    book.close()
+    return True
+
+
+def pipeline_mall(path):
+    """A mall as the quantity pipeline's own are written, by openpyxl: a query in single quotes, a column worked out
+    from a pattern, a scale, a COUNT, the pipeline's Link and a format the language does not read."""
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Template"
+    sheet["A1"] = maker.LABEL
+    # A text with a space in single quotes, as theirs: IfcOpenShell reads it only with them as double ones. (Without
+    # a space, 'EI60' is read as it stands, quotes and all, by IfcOpenShell and the app alike, and matches nothing.)
+    sheet["B1"] = "IfcProduct, query:\"storey.Name\" = 'Plan 2' + IfcWall, Kinds.Littera = '0105'"
+    sheet["A3"] = "IFC Excel Table:"
+    for c, (kind, name, form) in enumerate([
+        ("GROUP", "type.Name", None), ("SUM", "Kinds.Area", "scale({{value}},10, 0)"), ("MAX", "/Kin.*/.Width", "metric_length({{value}}, 0.5, 1)"),
+        ("CONCAT", "class", "lower({{value}})"), ("COUNT", "st", None), ("Link", "GlobalId", "https://example.test/{{value}}"),
+        ("CONCAT", "storey.Name", "concat({{value}}, \" (plan)\")"),
+    ], start=1):
+        sheet.cell(maker.TYPES_ROW, c, kind)
+        sheet.cell(maker.NAMES_ROW, c, name)
+        if form:
+            sheet.cell(maker.FORMATS_ROW, c, form)
+    book.save(path)
+    book.close()
+
+
+#: A mall opened in the app's table, and the table set up from it written out again (viewer/src/sheet/mall.js
+#: readMall, tableFromMall, buildExport), as the page does: its columns shown, grouped as the mall says.
+MALL_IN_APP_CODE = """
+import { readFileSync } from "node:fs";
+import { tableBuilder } from "./src/sheet/rows.js";
+import { show } from "./src/engine/props.js";
+import { contextOf, readQuery, selectRows } from "./src/sheet/selector.js";
+import { buildExport, readMall, tableFromMall } from "./src/sheet/mall.js";
+const given = JSON.parse(await new Promise((done) => { let text = ""; process.stdin.on("data", (d) => { text += d; }).on("end", () => done(text)); }));
+const named = ([name, raw]) => ({ name, value: show(raw), ...(typeof raw === "number" ? { number: true } : {}), ...(typeof raw === "boolean" ? { boolean: true } : {}) });
+const items = () => given.items.map((item) => ({
+  ...item, attributes: item.attributes.map(named), typeAttributes: item.typeAttributes.map(named),
+  groups: item.groups.map((g) => ({ ...g, properties: g.properties.map(named).sort((a, b) => a.name.localeCompare(b.name)) })),
+}));
+const classNames = new Map(given.classes.map((name) => [name.toUpperCase(), name]));
+const out = {};
+for (const path of given.malls) {
+  const mall = await readMall(readFileSync(path), path.split(/[\\\\/]/).pop());
+  const built = tableBuilder({ classes: classNames }).add(items()).table();
+  const ctx = contextOf(built.columns, { classNames });
+  const rows = selectRows(readQuery(mall.query), built.rows, ctx);
+  const set = tableFromMall(mall, { columns: built.columns, rows }, ctx);
+  const hidden = new Set(set.layout.hiddenColumns);
+  const chosen = new Set(set.layout.chosen);
+  const columns = set.columns.filter((c) => (c.opt ? chosen.has(c.key) : !hidden.has(c.key)));
+  const x = {
+    t: (sv) => sv, lang: "sv", className: mall.name, classes: [...new Set(rows.map((r) => classNames.get(r.category)))],
+    columns, rows, groupColumns: set.layout.groupBy.map((key) => set.columns.find((c) => c.key === key)),
+    formats: set.layout.formats, types: set.layout.types, countName: set.layout.countName, mall: { query: mall.query },
+    models: ["check.ifc"], app: "check", now: new Date(2026, 10, 11),
+  };
+  out[path] = {
+    rows: rows.length, missing: set.missing, read: mall,
+    csv: Buffer.from((await buildExport("csv", x)).bytes).toString("base64"),
+    mall: Buffer.from((await buildExport("mall", x)).bytes).toString("base64"),
+  };
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def check_malls_in_app(model, walls, others, names):
+    """Every mall the app writes, one changed by hand and one as the pipeline writes them, opened in the app's
+    table: the table it writes out is the script's, byte for byte, and the mall it writes again says what it said."""
+    print("== malls opened in the app's table: the table it then writes is the one the script makes from the IFC")
+    made = from_code(CODE, {"setups": {**SETUPS, **CHANGED_SETUP}, "walls": walls_given(walls, names), "others": others, "classes": CLASSES})
+    items = items_of(model)
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        ifc_path = folder / "check.ifc"
+        model.write(str(ifc_path))
+        malls = {}
+        for n, (name, files) in enumerate(made.items()):
+            path = folder / ("%d %s" % (n, files["mallName"]))
+            path.write_bytes(base64.b64decode(files["mall"]))
+            if name == "changed" and not change_by_hand(path):
+                continue
+            malls[name if name != "changed" else "changed by hand"] = path
+        malls["as the pipeline writes one"] = folder / ("%s%s.xlsx" % (maker.PREFIX, "Pipeline"))
+        pipeline_mall(malls["as the pipeline writes one"])
+        ours = from_code(MALL_IN_APP_CODE, {"items": items, "classes": sorted({e.is_a() for e in model.by_type("IfcElement")}),
+                                            "malls": [str(path) for path in malls.values()]})
+        for name, path in malls.items():
+            mine = ours[str(path)]
+            _book, _sheet, query, columns = maker.read_mall(path)
+            _book.close()
+            read = mine["read"]
+            check(read["query"] == query and [(c["type"], c["name"], c["format"]) for c in read["columns"]]
+                  == [(c["said"], c["name"], c["format"]) for c in columns],
+                  "%s: the app reads the mall otherwise than the script:\n      app   : %r\n      script: %r" % (name, read, (query, columns)))
+            check(not mine["missing"], "%s: the app could not read the columns %r" % (name, mine["missing"]))
+            target = folder / ("made %s.csv" % name)
+            maker.make_table(path, ifc_path, target, model=model, notes=[])
+            app_csv = base64.b64decode(mine["csv"])
+            same_bytes = check(app_csv == target.read_bytes(), "%s: the app's CSV is not the script's:\n      app   : %r\n      script: %r"
+                               % (name, app_csv[:400], target.read_bytes()[:400]))
+            again = folder / ("again %s.xlsx" % name)
+            again.write_bytes(base64.b64decode(mine["mall"]))
+            _book, _sheet, query_again, columns_again = maker.read_mall(again)
+            _book.close()
+            said = [(c["said"], c["name"], c["format"]) for c in columns]
+            said_again = [(c["said"], c["name"], c["format"]) for c in columns_again]
+            same_mall = check(query_again == query and said_again == said, "%s: the mall written again says otherwise:\n      before: %r %r\n      after : %r %r"
+                              % (name, query, said, query_again, said_again))
+            print("   %-60s %d elements | CSV %s | mall written again %s" % (name, mine["rows"], "the same bytes" if same_bytes else "DIFFERS",
+                                                                          "says the same" if same_mall else "DIFFERS"))
+
+
 def check_changed_mall(model, walls):
     """A mall changed by hand can ask for more than the app writes; the script follows, and what it makes is worked out here."""
     print("== a mall changed by hand")
-    made = from_code(CODE, {"setups": {"changed": {"columns": ["type", "area", "width", "fire", "name"], "group": ["type"]}},
-                            "walls": walls_given(walls)})["changed"]
+    made = from_code(CODE, {"setups": CHANGED_SETUP, "walls": walls_given(walls)})["changed"]
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
         ifc_path = folder / "check.ifc"
         model.write(str(ifc_path))
         mall = folder / made["mallName"]
         mall.write_bytes(base64.b64decode(made["mall"]))
-        book = openpyxl.load_workbook(mall)
-        sheet = book.active
-        at = {sheet.cell(maker.NAMES_ROW, c).value: c for c in range(1, sheet.max_column + 1)}
-        # No Name, though the table shows it: every wall has its own, and a grouped table leaves such a column out.
-        if not check(list(at) == ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "st"], "the mall's columns are %r" % list(at)):
+        if not change_by_hand(mall):
             return
-        check([sheet.cell(maker.TYPES_ROW, c).value for c in at.values()] == ["GROUP", "SUM", "MAX", "CONCAT", "COUNT"],
-              "the mall's types are %r" % [sheet.cell(maker.TYPES_ROW, c).value for c in at.values()])
-        sheet.cell(maker.TYPES_ROW, at["Kinds.Area"], "AVERAGE")
-        # In small letters: a word typed by hand.
-        sheet.cell(maker.TYPES_ROW, at["Kinds.Width"], "min")
-        sheet.cell(maker.FORMATS_ROW, at["Kinds.Width"], "scale({{value}},0.001, 2)")
-        sheet.cell(maker.TYPES_ROW, at['Kinds."Fire Rating"'], "VARIES")
-        # The count's name is only its heading.
-        sheet.cell(maker.NAMES_ROW, at["st"], "Antal")
-        # Typed in by hand: the names the app left out, gathered and in capitals; a column of the pipeline's own
-        # kind, as its template has one; and a column without a type.
-        last = sheet.max_column
-        sheet.cell(maker.TYPES_ROW, last + 1, "CONCAT")
-        sheet.cell(maker.NAMES_ROW, last + 1, "Name")
-        sheet.cell(maker.FORMATS_ROW, last + 1, "upper({{value}})")
-        sheet.cell(maker.TYPES_ROW, last + 2, "Link")
-        sheet.cell(maker.NAMES_ROW, last + 2, "GlobalId")
-        sheet.cell(maker.FORMATS_ROW, last + 2, "https://example.test/objekt/{{value}}?goto=true")
-        sheet.cell(maker.NAMES_ROW, last + 3, "Kinds.Littera")
-        book.save(mall)
-        book.close()
 
         target = folder / "made.xlsx"
         run = run_script(mall, ifc_path, target)
@@ -601,9 +738,266 @@ def check_changed_mall(model, walls):
               "as worked out" if len(failures) == before else "see above")
 
 
+# ------------------------------------------------------------------ the selector and the formats, read by the app
+
+#: The app's selector (viewer/src/sheet/selector.js) over the rows the app makes of the model's elements.
+SELECTOR_CODE = """
+import { tableBuilder } from "./src/sheet/rows.js";
+import { show } from "./src/engine/props.js";
+import { contextOf, parsePath, readQuery, selectRows, unreadOf, valueAt } from "./src/sheet/selector.js";
+const given = JSON.parse(await new Promise((done) => { let text = ""; process.stdin.on("data", (d) => { text += d; }).on("end", () => done(text)); }));
+// As engine/props.js describes a value: text, with what the model holds it as.
+const named = ([name, raw]) => ({ name, value: show(raw), ...(typeof raw === "number" ? { number: true } : {}), ...(typeof raw === "boolean" ? { boolean: true } : {}) });
+const items = given.items.map((item) => ({
+  ...item, attributes: item.attributes.map(named), typeAttributes: item.typeAttributes.map(named),
+  groups: item.groups.map((g) => ({ ...g, properties: g.properties.map(named).sort((a, b) => a.name.localeCompare(b.name)) })),
+}));
+const classNames = new Map(given.classes.map((name) => [name.toUpperCase(), name]));
+const built = tableBuilder({ classes: classNames }).add(items).table();
+const ctx = contextOf(built.columns, { classNames });
+const plain = (value) => {
+  if (Array.isArray(value)) { return value.map(plain); }
+  if (value && typeof value === "object") { return value.dict ? "DICT" : "ENTITY"; }
+  return value ?? null;
+};
+const out = { queries: {}, paths: {} };
+for (const query of given.queries) {
+  try {
+    const parsed = readQuery(query);
+    const unread = unreadOf(parsed);
+    out.queries[query] = unread.length > 0 ? "UNREAD" : selectRows(parsed, built.rows, ctx).map((row) => row.guid).sort();
+  } catch (error) {
+    out.queries[query] = "ERROR";
+  }
+}
+for (const path of given.paths) {
+  out.paths[path] = {};
+  for (const row of built.rows) {
+    try {
+      out.paths[path][row.guid] = plain(valueAt(row, parsePath(path), ctx));
+    } catch (error) {
+      out.paths[path][row.guid] = error.constructor.name === "QueryError" && /not read by the table|not known/.test(error.message) ? "UNREAD" : "ERROR";
+    }
+  }
+}
+console.log(JSON.stringify(out));
+"""
+
+#: Queries put to both, each meant to try one thing: the grammar's corners, Python's comparisons, what the table holds.
+SELECTOR_QUERIES = [
+    "IfcWall", "IfcWall, query:class=IfcWall", "IfcWALL", "IfcSlab + IfcWallStandardCase", "IfcSlab + IfcWall +", "! IfcWall",
+    "IfcWall, ! IfcWallStandardCase", "IfcWall /* the walls */, Name != Zeta",
+    "IfcWall, Name=Zeta", 'IfcWall, Name *= "vägg"', 'IfcWall, Name != "Zeta"', 'IfcWall, Name = "Vägg 9"', "IfcWall, Name = Vägg 9",
+    "IfcWall, Name=/V.*/", "IfcWall, Name=/[vV]ägg \\d+/", "IfcWall, Name=/.*\\bvägg/", "IfcWall, Name != NULL", "IfcWall, Description = NULL",
+    'IfcWall, Tag = "0101"', "IfcWall, Tag = 0101", "IfcWall, PredefinedType = SOLIDWALL", "IfcWall, PredefinedType = Special",
+    "IfcWall, PredefinedType = MOVABLE", "IfcWall, PredefinedType = PARTITIONING", "IfcWall, ObjectType = Special",
+    "IfcWall, Kinds.IsExternal = TRUE", "IfcWall, Kinds.IsExternal != TRUE", 'IfcWall, Kinds.IsExternal = "TRUE"',
+    'IfcWall, Kinds.IsExternal != "TRUE"', "IfcWall, Kinds.IsExternal = 1", "IfcWall, Kinds.IsExternal = FALSE",
+    "IfcWall, Kinds.Width > 1000", "IfcWall, Kinds.Width >= 1010", "IfcWall, Kinds.Width < 2500", "IfcWall, Kinds.Width *= 900",
+    "IfcWall, Kinds.Width = 900.0", "IfcWall, Kinds.Width = -1.5", "IfcWall, Kinds.Width = abc", "IfcWall, Kinds.Area < 2",
+    'IfcWall, Kinds."Fire Rating" = EI60', 'IfcWall, Kinds."Fire Rating" = NULL', 'IfcWall, Kinds."Fire Rating" != NULL',
+    'IfcWall, Kinds."Fire Rating" > EI30', 'IfcWall, Kinds."Fire Rating" *= 6', 'IfcWall, Kinds."Fire Rating" !*= 6',
+    'IfcWall, Kinds.Littera = "0101"', "IfcWall, Kinds.Littera = 0101", "IfcWall, Kinds.Littera *= 01",
+    "IfcWall, /Kin.*/.Width > 1000", "IfcWall, Kinds./Fire.*/ = EI30", 'IfcWall, /K.*/./L.*/ = "0103"', "IfcWall, Nothing.Width > 1",
+    "IfcWall, Kinds.Width = /1.*/",
+    'IfcWall, type = "IV 70"', 'IfcWall, type != "IV 70"', "IfcWall, type = NULL",
+    'IfcWall, query:type.Name = "YV 200"', 'IfcWall, query:"type.Name" = "YV 200"', 'IfcWall, query:"storey.Name" = "Plan 2"',
+    'IfcWall, query:"storey.Name" != "Plan 2"', 'query:"storey.Name" = "Plan 1"', 'IfcWall, query:"building.Name" = "Hus A"',
+    'IfcWall, query:"Kinds.Width" > 1000', 'IfcWall, query:"materials.Name" = X', 'IfcWall, query:"materials.Name" != X',
+    'IfcWall, query:"Kinds.IsExternal" = TRUE', "IfcWall, query:count = 1", "IfcWall, query:class = IfcWall",
+    'IfcWall, query:"predefined_type" = SOLIDWALL', 'IfcWall, query:"/Kin.*/.Width" > 1000', 'IfcWall, query:"Name.Foo" = Zeta',
+    "Kinds.Area > 5", "IfcWall + IfcSlab, Kinds.Area > 10", "IfcWall, Name != Zeta, Kinds.Width < 2000",
+    "IfcProduct, Kinds.Width = 250", "IfcProduct, Kinds.Width = '250'", "IfcWall, Kinds.Littera = '0101'",
+    'IfcWall, material = "Gips"', 'IfcWall, location = "Plan 1"',
+]
+
+SELECTOR_PATHS = [
+    "Name", "Tag", "Description", "type.Name", "storey.Name", "building.Name", "class", "predefined_type", "count", "Kinds.Width",
+    "Kinds.IsExternal", 'Kinds."Fire Rating"', "Kinds.Littera", "/Kin.*/.Width", "Kinds./.*i.*/", "Kinds", "Name.Foo", "type",
+    "materials.Name", "Nothing.Width", "PredefinedType", "ObjectType", "GlobalId", "storey", "container.Name",
+]
+
+
+def items_of(model):
+    """The model's walls and slab as the viewer's Items (engine/props.js describe), each value raw with its kind:
+    what the app reads of them."""
+    import ifcopenshell.util.element as element_util
+
+    def plain_attributes(entity):
+        out = []
+        for name, value in entity.get_info(recursive=False).items():
+            if name in ("id", "type") or value is None or isinstance(value, (ifcopenshell.entity_instance, tuple, list)):
+                continue
+            out.append([name, value])
+        return out
+
+    def properties(definitions):
+        out = []
+        for set_name, props in definitions.items():
+            props = {name: value for name, value in props.items() if name != "id" and value is not None}
+            out.append({"name": set_name, "props": props})
+        return out
+
+    items = []
+    for element in model.by_type("IfcElement"):
+        kind = element_util.get_type(element)
+        groups = []
+        if kind:
+            for found in properties(element_util.get_psets(kind)):
+                groups.append({"name": found["name"], "origin": "type", "properties": [[n, v] for n, v in found["props"].items()]})
+        for found in properties(element_util.get_psets(element, should_inherit=False)):
+            groups.append({"name": found["name"], "origin": "instance", "properties": [[n, v] for n, v in found["props"].items()]})
+        storey = element_util.get_parent(element, ifc_class="IfcBuildingStorey")
+        building = element_util.get_parent(element, ifc_class="IfcBuilding")
+        items.append({
+            "guid": element.GlobalId, "category": element.is_a().upper(), "model": 1, "file": "check.ifc",
+            "attributes": plain_attributes(element), "type": kind.Name if kind else None,
+            "typeAttributes": plain_attributes(kind) if kind else [], "groups": groups,
+            "storey": storey.Name if storey else None, "building": building.Name if building else None,
+        })
+    return items
+
+
+def plain(value):
+    """A value of get_element_value as the comparison has it: a number to twelve digits, a set or an entity by its kind."""
+    if isinstance(value, (list, tuple)):
+        return [plain(v) for v in value]
+    if isinstance(value, dict):
+        return "DICT"
+    if isinstance(value, ifcopenshell.entity_instance):
+        return "ENTITY"
+    if isinstance(value, float):
+        return maker.tidy(value)
+    return value
+
+
+#: Where the app and IfcOpenShell are known to part, and why: a row holds a number to twelve digits (engine/props.js
+#: `show`), so a width of 1009.9999999999957 IS 1010 to the table and is not to IfcOpenShell.
+NOISE = {"IfcWall, Kinds.Width >= 1010"}
+#: And a pattern that matches SEVERAL properties of a set gives them in the order of their names, the order the viewer
+#: has them in (engine/props.js `group` sorts them), where IfcOpenShell gives them in the model's: the same values.
+IN_NAME_ORDER = {"Kinds./.*i.*/"}
+
+
+def check_selector(model):
+    print("== the selector, read by the app: queries against filter_elements, paths against get_element_value")
+    items = items_of(model)
+    drawn = {item["guid"] for item in items}
+    by_guid = {element.GlobalId: element for element in model.by_type("IfcElement")}
+    made = from_code(SELECTOR_CODE, {"items": items, "classes": sorted({e.is_a() for e in by_guid.values()}),
+                                     "queries": SELECTOR_QUERIES, "paths": SELECTOR_PATHS})
+    agreed = refused = noise = 0
+    for query in SELECTOR_QUERIES:
+        try:
+            theirs = sorted(e.GlobalId for e in selector.filter_elements(model, query) if getattr(e, "GlobalId", None) in drawn)
+        except Exception:  # noqa: BLE001
+            theirs = "ERROR"
+        ours = made["queries"][query]
+        if ours == "UNREAD":
+            refused += 1
+            continue
+        if query in NOISE:
+            noise += 1
+            check(ours != theirs, "%r: the app and IfcOpenShell now agree on a width with noise; NOISE can go" % query)
+            continue
+        if check(ours == theirs, "query %r: the app selects %s, IfcOpenShell %s" % (
+                query, ours if isinstance(ours, str) else [by_guid[g].Name for g in ours],
+                theirs if isinstance(theirs, str) else [by_guid[g].Name for g in theirs])):
+            agreed += 1
+    print("   %d queries the same, %d refused by name (facets the table cannot follow), %d known to differ (noise in a number)"
+          % (agreed, refused, noise))
+    paths_same = paths_refused = 0
+    for path in SELECTOR_PATHS:
+        for guid, element in by_guid.items():
+            ours = made["paths"][path].get(guid)
+            if ours == "UNREAD":
+                paths_refused += 1
+                continue
+            try:
+                theirs = plain(selector.get_element_value(element, path))
+            except Exception:  # noqa: BLE001
+                theirs = "ERROR"
+            if path in IN_NAME_ORDER and isinstance(ours, list) and isinstance(theirs, list):
+                spelled = lambda v: repr(float(v)) if maker.is_number(v) else repr(v)  # noqa: E731
+                ours, theirs = sorted(map(spelled, ours)), sorted(map(spelled, theirs))
+            if check(ours == theirs, "path %r of %s %r: the app %r, IfcOpenShell %r" % (path, element.is_a(), element.Name, ours, theirs)):
+                paths_same += 1
+    print("   %d path values the same, %d refused by name" % (paths_same, paths_refused))
+
+
+#: Formats put to both: (format, values). Every function of the language, Python's printing of numbers, its rounding,
+#: a text where a number was wanted, and what is no format of the language at all.
+FORMATS = [
+    ("upper({{value}})", ["Vägg 9", "ärlig vägg", 2510, "say \"hi\"", "back\\slash", "two\nlines"]),
+    ("lower({{value}})", ["ABC Å", 3.5]),
+    ("title({{value}})", ["hello world's 1st", "ÅNG vägg"]),
+    ("round({{value}}, 0.01)", [2.345, 2.355, 2510.000000000012, -1.005, "abc", 0, 1e-9, 123456789.125, "12.5 m"]),
+    ("round({{value}}, 5)", [12, 12.5, 17.5, -12.5, 1e30]),
+    ("round({{value}}, 0.10)", [2.345]),
+    ("round({{value}}, 1e-2)", [2.345]),
+    ("{{value}} * 0.001", [2510, 1010.5, "x", 0.1]),
+    ("{{value}} / 3", [10, 9, 0]),
+    ("{{value}} / 0", [10]),
+    ("{{value}} + 1", [1, "a", 0.2, "None"]),
+    ("{{value}} - 0.1", [0.3, "a"]),
+    ("{{value}}*1000", [0.1, 1e-7, 123456789012345680]),
+    ("{{value}} * -2", [3]),
+    ("{{value}} - -2", [3]),
+    ("int({{value}})", [2.9, -2.9, "7", "x"]),
+    ("number({{value}})", [1234567, 1234.5, "1234567.25", 1e16, 0.0001]),
+    ("number({{value}}, \",\")", [1234.5, 12]),
+    ("number({{value}}, \",\", \" \")", [1234567.891, 1234567]),
+    ("metric_length({{value}}, 0.001, 3)", [2.5, 1.0005, 0.0025, -0.0004, 1234.56789]),
+    ("metric_length({{value}}, 0.5, 1)", [1.25, 1.75, 2.25]),
+    ("imperial_length({{value}}, 4)", [1.5, 3.0, 2.1, 0.03]),
+    ("imperial_length({{value}}, 8, \"inch\", \"foot\")", [17.5, 24, 5.0625]),
+    ("imperial_length({{value}}, 16, \"inch\", \"inch\", false)", [17.5, 24]),
+    ("concat({{value}}, \" m²\")", ["12", 3.5]),
+    ("concat(\"[\", {{value}}, \"]\", {{value}})", ["a"]),
+    ("concat({{value}}, {{x}})", ["a"]),
+    ("substr({{value}}, 0, 3)", ["Ångvägg", "ab"]),
+    ("substr({{value}}, -2)", ["Ångvägg"]),
+    ("sort({{value}})", ["cba"]),
+    ("reverse({{value}})", ["abc"]),
+    ("join(\"-\", sort({{value}}))", ["cab"]),
+    ("upper(  {{value}}  )", ["x"]),
+    ("upper ({{value}})", ["x"]),
+    ("upper({{value}}) + lower({{value}})", ["Ab"]),
+    ("(({{value}}))", ["x"]),
+    ("{{value}}", [3]),
+    ("{{value}} m", [5]),
+    ("https://example.test/objekt/{{value}}?goto=true", ["2O2Fr$t4X7Zf8NOew3FLOH"]),
+    ("scale({{value}},0.001, 1)", [2510, 1049.95, "x"]),
+    ("scale({{value}}, 1e-3, 2)", [2675]),
+]
+
+FORMAT_CODE = """
+import { formatterOf } from "./src/sheet/format.js";
+const given = JSON.parse(await new Promise((done) => { let text = ""; process.stdin.on("data", (d) => { text += d; }).on("end", () => done(text)); }));
+console.log(JSON.stringify(given.map(([form, values]) => {
+  const made = formatterOf(form);
+  return values.map((value) => (made === null ? value : made.apply(value)));
+})));
+"""
+
+
+def check_formats():
+    print("== the formats (row 6), read by the app: against IfcOpenShell's format language and the script")
+    ours = from_code(FORMAT_CODE, FORMATS)
+    same_count = 0
+    for (form, values), mine in zip(FORMATS, ours):
+        made = maker.formatter({"format": form, "letter": "A", "name": "x"}, [])
+        theirs = [value if made is None else made(value) for value in values]
+        # The same values, and each the same kind: a number stays one (scale), a text is one.
+        if check(mine == theirs and all(maker.is_number(a) == maker.is_number(b) for a, b in zip(mine, theirs)),
+                 "format %r: the app %r, the script %r" % (form, mine, theirs)):
+            same_count += 1
+    print("   %d of %d formats give the same, value for value" % (same_count, len(FORMATS)))
+
+
 # ------------------------------------------------------------------ an export against the script
 
-STOCK = ("GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES")
+STOCK =("GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES")
 
 
 def ifccsv_grouping(model, query, columns):
@@ -725,8 +1119,11 @@ if __name__ == "__main__":
         fixture = json.loads(NAMES.read_text(encoding="ascii"))
         made_model, made_walls, made_others = make_model(fixture)
         check_spellings(made_model, made_walls[0], fixture)
+        check_selector(made_model)
+        check_formats()
         check_code_against_script(made_model, made_walls, made_others, fixture)
         check_changed_mall(made_model, made_walls)
+        check_malls_in_app(made_model, made_walls, made_others, fixture)
     else:
         named = {}
         plain = []

@@ -92,8 +92,9 @@ whose shape is not a public promise and changed between major versions (the path
 | (in `sheet-export-files`) | nothing of a dependency's: a grouped workbook's elements are rows at outline level 1, closed, under their group's; a row put out with the eye is in no export and the mall's query leaves it out (`! <GlobalId>`); shown again it is on the sheet as it was | `sheet/ifccsv.js` (`exclusionOf`, `foldedOf`, `queryOf`), `sheet/mall.js` (`gather`, `tableSheet`), `sheet/xlsx.js` (`levels`), `sheet/sheet-page.js` (`hideRows`, `exportInput`) |
 | `sheet-table-fills-its-view` | nothing of a dependency's: the columns are widened to the table's right edge when they are fewer than its width, again when the view is resized (a `ResizeObserver` on `.tb-scroll`), and scroll sideways when they are more | `sheet/table.js` (`lineLayout`'s `room`, `laidFor`) |
 | `sheet-table-first-column-sum` | nothing of a dependency's: with a summed column shown first, a group's row and the total's show its sum beside their label, over the elements' numbers (flex and text-overflow in one cell) | `sheet/table.js` (`lineLayout`, `labelCell`), `sheet.css` (`tb-with-sum`) |
-| `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; nothing of a dependency's, but of the pipeline's: the mall is its template's cells (the query in B1, types in row 4, names in row 5, an empty row 6 and nothing under it), named `Template <class>.xlsx`; the table's own grouping control is what the export groups on; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `sheet/mall.js`, `sheet/ifccsv.js` (`designOf`), `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
+| `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; nothing of a dependency's, but of the pipeline's: the mall is its template's cells (the query in B1, types in row 4, names in row 5, row 6 empty where no column has a format, and nothing under it), named `Template <class>.xlsx`; the table's own grouping control is what the export groups on; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `sheet/mall.js`, `sheet/ifccsv.js` (`designOf`), `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
 | `sheet-export-as-the-app` | nothing of a dependency's: in the app the file is POSTed to `./export/{name}` and the answer says where it was saved; `reveal` asks the app to show it | `host.js` (`saveFile`), `sheet/sheet-page.js` (`exportTable`), `app/Views/ModelViewer.xaml.cs` (`SaveExport`) |
+| `sheet-mall-opened` | the browser's `DecompressionStream("deflate-raw")` unpacks a workbook, and a page's `<input type="file">` hands it over; nothing else of a dependency's: a format typed in the gear is in the cells and row 6, and the mall opened again through the file input is an entry of the class list, kept in the state, and writes the same CSV and mall | `sheet/zip.js` (`unzip`), `sheet/xlsx.js` (`readXlsx`), `sheet/mall.js` (`readMall`, `tableFromMall`), `sheet/selector.js`, `sheet/format.js`, `sheet/table.js`, `sheet/sheet-page.js` (`openMall`) |
 | `sheet-offline-and-clean` | pdf.js fetches its worker, character maps, fonts and decoders from `pdfjs/` beside the page, and nothing else | `build.mjs` (`PDFJS_FILES`, `PDFJS_FOLDERS`), `sheet/sheet-view.js` (`pdfOptions`) |
 
 ### IfcCSV (the Ritning page's export)
@@ -119,6 +120,12 @@ which no check in the release can see, because the release has no Python:
   number, never `VARIES`, and a table of elements as `GROUP` on every column and the GlobalId;
 - the selector's format language (`ifcopenshell.util.selector.format`), which the script hands a format of row
   6 to when it is not the pipeline's own `scale`;
+- and since the page READS the language too (BESLUT 26): the three Lark grammars of `ifcopenshell/util/selector.py`
+  (`filter_elements_grammar`, `get_element_grammar`, `format_grammar`) and what is done with them
+  (`FacetTransformer`, notably `compare`; `_get_element_value`; `FormatTransformer`), which `sheet/selector.js` and
+  `sheet/format.js` are ports of, from 0.9.0.post1. 0.9.0 added decimal values, `/* comments */` and a last `+`,
+  `round` handing back a text that is no number, and `!=` over a list being the list's; a new IfcOpenShell is
+  diffed there first, and the port follows;
 - Python's own arithmetic: the script adds a group's numbers one after the other, from the least up, because
   the page does (`sum` carries the rounding along since Python 3.12, and the two then differ in the twelfth
   digit now and then).
@@ -126,9 +133,11 @@ which no check in the release can see, because the release has no Python:
 `python tools/check_ifccsv.py` checks all of it against whatever IfcCSV is installed (it needs
 `pip install ifcopenshell ifccsv openpyxl`, and node): the spellings of `test/fixtures/ifccsv-names.json`
 (`npm test` holds the code to that file, the script holds the file to IfcCSV), and the page's own code against
-`tools/table_from_mall.py` on a model it makes - the CSV byte for byte. With a model and an exported table it
+`tools/table_from_mall.py` on a model it makes - the CSV byte for byte; the page's selector against
+`filter_elements` and `get_element_value`, its formats against the script's, and every mall it writes opened again
+in the page's table against the script's table from the IFC. With a model and an exported table it
 compares a real export the same way. **Run it when IfcCSV or IfcOpenShell has a new version**, and when
-`ifccsv.js`, `mall.js`, `rows.js` (`compareValues`) or the script changes; then write the version it passed with
+`ifccsv.js`, `mall.js`, `selector.js`, `format.js`, `rows.js` (`compareValues`) or the script changes; then write the version it passed with
 into `CHECKED_WITH` (`sheet/ifccsv.js`). Last passed: IfcCSV 0.9.0, IfcOpenShell 0.9.0.post1, Python 3.12,
 2026-11-11.
 

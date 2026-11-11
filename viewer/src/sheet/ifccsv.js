@@ -22,6 +22,7 @@
 import {
   ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, FILE_COLUMN, STOREY_COLUMN, TYPE_COLUMN, compareValues, numericColumns, summedColumns,
 } from "./rows.js";
+import { formatterOf } from "./format.js";
 
 /** The IfcCSV the spellings were last checked against (tools/check_ifccsv.py). */
 export const CHECKED_WITH = "IfcCSV 0.9.0, IfcOpenShell 0.9.0";
@@ -113,6 +114,10 @@ export function keyOf(name, asPattern = false) {
  * of the same name is not mistaken for one.
  */
 export function attributeOf(column, attributes = new Set()) {
+  if (column.kind === "mall") {
+    // A column a mall named that is no column of the model's own (selector.js): its path, as the mall wrote it.
+    return { attribute: column.attribute, from: "mall" };
+  }
   if (column.group === ATTRIBUTES) {
     if (column.name === TYPE_COLUMN) {
       return { attribute: "type.Name", from: "type" };
@@ -214,13 +219,21 @@ function facetWithout(column, value, attributes) {
   if (from === "attribute" && /^[A-Z]\w+$/.test(attribute)) {
     return `${attribute} != "${value}"`;
   }
-  if (from === "type" || from === "storey" || from === "building") {
+  if (from === "type" || from === "storey" || from === "building" || (from === "mall" && !/["\\\r\n]/.test(attribute))) {
     return `query:"${attribute}" != "${value}"`;
   }
   if (from === "set") {
-    return `${attribute} != "${value}"`;
+    // A facet's names are read by the query's grammar, which also ends a bare name at , > < * and !
+    // (selector.js): such a name is quoted there, as nowhere in a column's path.
+    return `${facetKeyOf(column.group, attributes)}.${facetKeyOf(column.name)} != "${value}"`;
   }
   return null;
+}
+
+/** A set's or a property's name in a facet: as in a path (keyOf), but in quotes where the query's grammar ends a bare one. */
+function facetKeyOf(name, attributes = null) {
+  const key = attributes ? keyOf(name, attributes.has(name) || ROOT_ATTRIBUTES.includes(name)) : keyOf(name);
+  return /[,><*!]/.test(key) && !key.startsWith("/") && !key.startsWith('"') ? `"${name.replace(/"/g, '\\"')}"` : key;
 }
 
 /**
@@ -351,12 +364,14 @@ function valueOf(row, column) {
 /** What says which group a row is of: its values in the columns grouped on, each with its kind (1 is not "1"). */
 const groupKey = (values) => JSON.stringify(values.flatMap((value) => [typeof value, value]));
 
-export function designOf({ columns, groupColumns = [], rows = [], count = "st" }) {
+export function designOf({ columns, groupColumns = [], rows = [], count = "st", types = {}, formats = {} }) {
   const attributes = new Set([...columns, ...groupColumns].filter((c) => c.group === ATTRIBUTES).map((c) => c.name));
   const spec = (column, type) => {
     const what = attributeOf(column, attributes);
+    const format = String(formats?.[column.key] ?? "").trim();
+    const extra = format ? { format } : {};
     if (what.from === "count") {
-      return { type: "COUNT", name: count, attribute: count, from: "count", column };
+      return { type: "COUNT", name: count, attribute: count, from: "count", column, ...extra };
     }
     return {
       type,
@@ -364,11 +379,32 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
       attribute: what.attribute,
       from: what.from,
       column,
+      ...extra,
     };
   };
+  // A MALL'S TYPES (`types`, a column's key -> its word, as the mall wrote it): what a mall opened in the table
+  // said a column is to a group is what it stays - its AVERAGE, its MIN, the pipeline's Link, no word at all - and
+  // its columns stay in its order, the ones grouped on where they stood. GROUP is what the table is grouped on.
+  const given = (c) => (Object.hasOwn(types ?? {}, c.key) && String(types[c.key]).toUpperCase() !== "GROUP" ? String(types[c.key]) : undefined);
+  const explicit = Object.keys(types ?? {}).length > 0;
   let specs;
   let elementColumns = [];
-  if (groupColumns.length > 0) {
+  if (explicit) {
+    const keys = new Set(groupColumns.map((c) => c.key));
+    if (groupColumns.length > 0) {
+      const summed = summedColumns(columns, rows);
+      const numeric = numericColumns(columns, rows);
+      const shownKeys = new Set(columns.map((c) => c.key));
+      specs = [
+        ...groupColumns.filter((c) => !shownKeys.has(c.key)).map((c) => spec(c, "GROUP")),
+        ...columns.map((c) => (keys.has(c.key) ? spec(c, "GROUP")
+          : given(c) !== undefined ? spec(c, given(c))
+            : spec(c, summed.has(c.key) ? "SUM" : numeric.has(c.key) ? "MAX" : "CONCAT"))),
+      ];
+    } else {
+      specs = columns.map((c) => spec(c, given(c) ?? "GROUP"));
+    }
+  } else if (groupColumns.length > 0) {
     const keys = new Set(groupColumns.map((c) => c.key));
     const summed = summedColumns(columns, rows);
     const numeric = numericColumns(columns, rows);
@@ -412,8 +448,9 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
 /** A sum or a mean without the noise of adding: twelve digits, as every number of the table has. */
 const tidy = (number) => (Number.isInteger(number) ? number : Number(number.toPrecision(12)));
 
-/** One value of a group of rows, as the column's type says. */
-function gather(values, type) {
+/** One value of a group of rows, as the column's type says, in whatever case the mall wrote it. */
+function gather(values, given) {
+  const type = String(given ?? "").toUpperCase();
   // From the least up: a sum then comes out the same whatever order the elements are in, to the last digit.
   // The script that makes the table from an IFC meets them in another order, and its file is to be this one.
   const numbers = values.filter((v) => typeof v === "number").sort((a, b) => a - b);
@@ -478,13 +515,45 @@ const byCells = (x, y) => {
  * where it counts), and after those the design's `elementColumns`, which a
  * group's row leaves empty. Elements in the order of their cells too.
  */
+/** The word of a type, in capitals: a mall's `sum` is SUM. */
+const word = (spec) => String(spec.type ?? "").toUpperCase();
+
+/**
+ * The rows in the order the first element of a group is taken in, where any
+ * column takes it (no type, or a word that is none of TYPES, such as the
+ * pipeline's Link): the least GlobalId first, as tools/table_from_mall.py
+ * meets them. Every other type comes out the same in any order.
+ */
+function inTakingOrder(specs, rows) {
+  if (!specs.some((spec) => !TYPES.includes(word(spec)))) {
+    return rows;
+  }
+  const id = (row) => String(row.guid ?? "");
+  return [...rows].sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));
+}
+
+/** Each line's cells through the column's format (format.js), after the grouping and the order: as the script does. */
+function formatted(specs, lines) {
+  specs.forEach((spec, c) => {
+    const made = spec.format ? formatterOf(spec.format) : null;
+    if (made) {
+      for (const line of lines) {
+        if (line[c] !== "") {
+          line[c] = made.apply(line[c]);
+        }
+      }
+    }
+  });
+  return lines;
+}
+
 export function foldedOf(design, rows) {
   const specs = design.columns;
   const all = [...specs, ...(design.elementColumns ?? [])];
   const groups = new Map();
-  for (const row of rows) {
+  for (const row of inTakingOrder(specs, rows)) {
     const line = all.map((spec) => cellOf(row, spec));
-    const key = groupKey(line.filter((_, c) => c < specs.length && specs[c].type === "GROUP"));
+    const key = groupKey(line.filter((_, c) => c < specs.length && word(specs[c]) === "GROUP"));
     const members = groups.get(key);
     if (members) {
       members.push(line);
@@ -507,19 +576,19 @@ export function foldedOf(design, rows) {
       levels.push(1);
     }
   }
-  return { headers: all.map((spec) => spec.name), rows: out, levels };
+  return { headers: all.map((spec) => spec.name), rows: formatted(all, out), levels };
 }
 
 export function tableOf(design, rows) {
   const specs = design.columns;
-  let lines = rows.map((row) => specs.map((spec) => cellOf(row, spec)));
+  let lines = inTakingOrder(specs, rows).map((row) => specs.map((spec) => cellOf(row, spec)));
 
   // A table that is not grouped is a row an element, alike or not. (A design without the word - a mall read
   // back, a test's own - is grouped when its columns have types, which is how the template says it.)
-  if (design.grouped ?? specs.some((spec) => TYPES.includes(spec.type))) {
+  if (design.grouped ?? specs.some((spec) => TYPES.includes(word(spec)))) {
     const groups = new Map();
     for (const line of lines) {
-      const key = groupKey(line.filter((_, c) => specs[c].type === "GROUP"));
+      const key = groupKey(line.filter((_, c) => word(specs[c]) === "GROUP"));
       const members = groups.get(key);
       if (members) {
         members.push(line);
@@ -531,7 +600,7 @@ export function tableOf(design, rows) {
   }
 
   lines.sort(byCells);
-  return { headers: specs.map((spec) => spec.name), rows: lines };
+  return { headers: specs.map((spec) => spec.name), rows: formatted(specs, lines) };
 }
 
 /**

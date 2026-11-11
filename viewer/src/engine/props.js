@@ -206,9 +206,11 @@ export function show(value) {
  * and a count in the next, and "0101" read as a number has lost its zero.
  */
 function named(name, value) {
-  return typeof value === "number" && Number.isFinite(value)
-    ? { name, value: show(value), number: true }
-    : { name, value: show(value) };
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return { name, value: show(value), number: true };
+  }
+  // A truth reads TRUE or FALSE, and is said to be one: IfcOpenShell's `IsExternal = TRUE` is not the word.
+  return typeof value === "boolean" ? { name, value: show(value), boolean: true } : { name, value: show(value) };
 }
 
 /** One property or quantity: its name and its value, wherever the value is kept. */
@@ -261,10 +263,11 @@ function group(set, origin) {
 
 /**
  * The pane's content for one item:
- *   { localId, category, guid, name, type, attributes: [{name, value, number?}],
- *     typeAttributes: [{name, value, number?}],
- *     groups: [{name, origin, properties: [{name, value, number?}]}] }
- * A `value` is always text; `number: true` says the model holds it as a number.
+ *   { localId, category, guid, name, type, attributes: [{name, value, number?, boolean?}],
+ *     typeAttributes: [{name, value, number?, boolean?}],
+ *     groups: [{name, origin, properties: [{name, value, number?, boolean?}]}] }
+ * A `value` is always text; `number: true` says the model holds it as a
+ * number, `boolean: true` that it holds a truth (the text is TRUE or FALSE).
  * `typeAttributes` are the type object's own (its Tag is where a Revit IFC2x3
  * export keeps a room's ElementId: the IfcSpace has none, its IfcSpaceType does).
  * `origin` is "instance" or "type": a type's sets hold for every occurrence of

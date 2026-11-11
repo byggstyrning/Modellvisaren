@@ -50,8 +50,9 @@ import { PROTOCOL } from "../protocol.js";
 import { createAppCache, listen, post, reportErrors, saveFile, sent, sourceOf, webview } from "../host.js";
 import { classKey } from "../filter.js";
 import { hasSubclasses } from "../engine/schema.js";
-import { buildExport } from "./mall.js";
+import { buildExport, readMall, tableFromMall } from "./mall.js";
 import { tableBuilder, wholeLayout } from "./rows.js";
+import { classesOf, contextOf, readQuery, selectRows, unreadOf } from "./selector.js";
 import { boxOutline, fitModels, footprint, foreignModels, heightBand, inView, plan } from "./fit.js";
 import { createSheetView } from "./sheet-view.js";
 import { createTable } from "./table.js";
@@ -63,11 +64,15 @@ const t = (sv, en) => (lang === "en" ? en : sv);
 /** The app and its version, for the files the page writes out: "made with". */
 const MADE_WITH = query.get("version") ? `Modellvisaren ${query.get("version")}` : "Modellvisaren";
 
+const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
 const LIT = "#f59e0b";
 const CHECKED = "#16a34a";
 const SPACES = classKey("IfcSpace");
 /** The choice that is no class: every class at once, the whole building. No class's key is this. */
 const WHOLE = "*";
+/** What the key of a mall in the list begins with, before its name. No class's key does. */
+const MALL = "mall:";
 const STATE_KEY = "modellvisaren.sheet.state";
 
 const app = document.getElementById("app");
@@ -93,6 +98,10 @@ app.innerHTML = `
       <span class="sp-count"></span>
       <span class="sp-grow"></span>
       <span class="sp-saved" hidden><span class="sp-saved-text"></span><button type="button" class="sp-reveal" hidden>${t("Visa i mappen", "Show in folder")}</button></span>
+      <span class="sp-mall-note" hidden></span>
+      <button type="button" class="sp-mall-remove" hidden title="${t("Ta bort mallen ur listan", "Remove the template from the list")}">${t("Ta bort mall", "Remove template")}</button>
+      <button type="button" class="sp-mall-open" title="${t("Öppna en mall (Template *.xlsx, eller en tabell som exporterats härifrån): tabellen ställs upp som den säger - frågan, kolumnerna, grupperingen och formaten - och följer med när den exporteras. Den finns kvar i listan för nästa modell.", "Open a template (Template *.xlsx, or a table exported from here): the table is set up as it says - the query, the columns, the grouping and the formats - and they go with it when it is exported. It stays in the list for the next model.")}">${t("Mall…", "Template…")}</button>
+      <input type="file" class="sp-mall-file" accept=".xlsx" hidden />
       <select class="sp-export" title="${t("Skriv ut tabellen som den är uppställd (kolumner och gruppering), eller dess mall: frågan och kolumnernas typ och IfcCSV-attribut, utan värden, som tabellen byggs ur en IFC-fil med", "Write the table out as it is set up (columns and grouping), or its template: the query and the columns' types and IfcCSV attributes, without values, which the table is made from an IFC file with")}">
         <option value="">${t("Exportera…", "Export…")}</option>
         <optgroup label="${t("Tabellen, med värden", "The table, with its values")}">
@@ -115,8 +124,13 @@ const $ = (selector) => app.querySelector(selector);
 
 // ------------------------------------------------------------------- state
 
-/** What is kept between sessions: by the app (a `state` message), or by localStorage in the bench. */
-let kept = { class: null, onlySheet: true, checked: [], layouts: {}, split: null };
+/**
+ * What is kept between sessions: by the app (a `state` message), or by
+ * localStorage in the bench. `malls`: the malls opened in the table, by their
+ * key in the list (MALL + name), each as readMall gave it - kept, so that one
+ * set up once is there for every model after.
+ */
+let kept = { class: null, onlySheet: true, checked: [], layouts: {}, split: null, malls: {} };
 let checked = new Set();
 /** Hidden with the eye: for this session only, like a filter. */
 let hidden = new Set();
@@ -140,7 +154,7 @@ function restore(value) {
   if (!value || typeof value !== "object") {
     return;
   }
-  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) } };
+  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls: { ...(value.malls ?? {}) } };
   checked = new Set(Array.isArray(kept.checked) ? kept.checked : []);
   $(".sp-only-box").checked = kept.onlySheet !== false;
   if (Array.isArray(kept.split) && kept.split.length === 3) {
@@ -210,7 +224,7 @@ let sheetInfo = null;
  * one row of it is called (`unit`), how many elements it had when it was read
  * (`count`), and every row of it.
  */
-const NOTHING = () => ({ key: null, name: "", unit: "", count: 0, classes: null, rows: [], byGuid: new Map() });
+const NOTHING = () => ({ key: null, name: "", unit: "", count: 0, classes: null, rows: [], byGuid: new Map(), mall: null });
 let current = NOTHING();
 let reading = 0;
 /** What is lit: `{ column, value, guids, guid }`, or null. */
@@ -404,18 +418,32 @@ function choices() {
   const whole = classes.length > 1
     ? [{ key: WHOLE, name: t("Hela byggnaden", "The whole building"), count: classes.reduce((sum, c) => sum + c.count, 0), classes }]
     : [];
-  return [...whole, ...classes];
+  // The malls kept, each of the classes its query asks for: what it counts is how many elements those have.
+  const malls = classes.length === 0 ? [] : Object.entries(kept.malls ?? {}).map(([key, mall]) => {
+    let asked = [];
+    try {
+      const { keys } = classesOf(readQuery(mall.query), classes);
+      asked = classes.filter((c) => keys.has(c.key));
+    } catch {
+      // Read when it was opened; a query that no longer reads gives an empty table, which says why.
+    }
+    return { key, name: mall.name, count: asked.reduce((sum, c) => sum + c.count, 0), classes: asked, mall };
+  }).sort((a, b) => a.name.localeCompare(b.name, "sv"));
+  return [...whole, ...classes, ...malls];
 }
 
 function refreshClasses() {
   const classes = choices();
   const select = $(".sp-class");
   const wanted = current.key ?? kept.class;
+  const option = (c) => `<option value="${escapeHtml(c.key)}">${escapeHtml(c.name)} (${c.count})</option>`;
   // With a model open the table is never of nothing (user, 2026-11-11): the list has no "choose", and what
   // was last chosen - or, with nothing chosen yet or a class the models no longer have, the first of the list,
   // the whole building - is read at once.
+  const malls = classes.filter((c) => c.mall);
   select.innerHTML = (classes.length === 0 ? `<option value="">${t("Välj IFC-klass…", "Choose IFC class…")}</option>` : "")
-    + classes.map((c) => `<option value="${c.key}">${c.name} (${c.count})</option>`).join("");
+    + classes.filter((c) => !c.mall).map(option).join("")
+    + (malls.length > 0 ? `<optgroup label="${t("Mallar", "Templates")}">${malls.map(option).join("")}</optgroup>` : "");
   select.disabled = classes.length === 0;
   $(".sp-model-hint").hidden = viewer.getModels().length > 0 || opening > 0;
   const found = classes.find((c) => c.key === wanted) ?? classes[0];
@@ -439,6 +467,12 @@ function emptyText() {
   if (!current.key) {
     return t("Välj en IFC-klass ovan.", "Choose an IFC class above.");
   }
+  if (current.problem) {
+    return t(`Mallens fråga kan inte följas här: ${current.problem}`, `The template's query cannot be followed here: ${current.problem}`);
+  }
+  if (current.mall && current.rows.length === 0) {
+    return t(`Mallens fråga väljer inga av modellens element: ${current.mall.query}`, `The template's query selects none of the model's elements: ${current.mall.query}`);
+  }
   if (onlySheet() && current.rows.length > 0) {
     return sheetInfo.marked === 0
       ? t("Ritningen har inga ElementId: den är inte exporterad från Revit med id:n, eller har gått genom ett annat program. Avmarkera rutan för att se alla.",
@@ -459,23 +493,30 @@ function emptyText() {
 async function readClass(found) {
   const mine = ++reading;
   const whole = found.key === WHOLE;
+  const mall = found.mall ?? null;
+  // Of several classes: the whole building, or what a mall's query asks for. Every row then says its class.
+  const several = whole || Boolean(mall);
   current = {
     ...NOTHING(),
     key: found.key,
     // The whole building is no class: a name for the files and the sheet it is written to, and for one row of it.
-    name: whole ? t("Alla klasser", "All classes") : found.name,
-    unit: whole ? t("element", "elements") : found.name,
+    // A mall's table is called what the mall is.
+    name: mall ? mall.name : whole ? t("Alla klasser", "All classes") : found.name,
+    unit: several ? t("element", "elements") : found.name,
     count: found.count,
-    classes: whole ? found.classes.map((c) => c.name) : null,
+    classes: several ? found.classes.map((c) => c.name) : null,
+    mall,
   };
   kept.class = found.key;
   save();
   pick = null;
   $(".sp-saved").hidden = true;
+  showMallNote(null);
   $(".sp-count").textContent = t("läser …", "reading …");
-  const builder = tableBuilder({ classes: whole ? new Map(found.classes.map((c) => [c.key, c.name])) : null });
+  const classNames = new Map(viewer.getClasses().map((c) => [c.key, c.name]));
+  const builder = tableBuilder({ classes: several ? classNames : null });
   let before = 0;
-  for (const one of whole ? found.classes : [found]) {
+  for (const one of several ? found.classes : [found]) {
     const items = await viewer.readClass(one.key, {
       progress: (done) => {
         if (mine === reading) {
@@ -489,7 +530,22 @@ async function readClass(found) {
     builder.add(items);
     before += one.count;
   }
-  const built = builder.table();
+  let built = builder.table();
+  let layout = kept.layouts[found.key] ?? (whole ? wholeLayout(built.columns, built.rows) : undefined);
+  if (mall) {
+    // The rows the mall's query selects, and its columns, types and formats over them (selector.js, mall.js).
+    try {
+      const ctx = contextOf(built.columns, { classNames });
+      const rows = selectRows(readQuery(mall.query), built.rows, ctx);
+      const set = tableFromMall(mall, { columns: built.columns, rows }, ctx);
+      built = { columns: set.columns, rows };
+      layout = kept.layouts[found.key] ?? set.layout;
+      showMallNote(set.missing);
+    } catch (error) {
+      current.problem = String(error?.message ?? error);
+      built = { columns: built.columns, rows: [] };
+    }
+  }
   current.rows = built.rows;
   current.byGuid = new Map(built.rows.map((row) => [row.guid, row]));
   // A room is only drawn when it is what the table is about: it hides the building otherwise (showModel).
@@ -502,8 +558,9 @@ async function readClass(found) {
     columns: built.columns,
     rows: listed(),
     unit: current.unit,
-    // The whole building starts out grouped on its classes, and without the columns only some classes have (rows.js).
-    layout: kept.layouts[found.key] ?? (whole ? wholeLayout(built.columns, built.rows) : undefined),
+    // The whole building starts out grouped on its classes, and without the columns only some classes have (rows.js);
+    // a mall's table as the mall says.
+    layout,
     emptyText: emptyText(),
   });
   await applyRows();
@@ -622,10 +679,91 @@ function exportInput() {
     // What the eye has put out is in no export, and the mall's query leaves it out.
     hidden: new Set(hidden),
     groupColumns: arranged.groupColumns,
+    // Row 6, and what a mall the table was set up from said: its query, its columns' words, its count's heading.
+    formats: arranged.formats,
+    types: arranged.types,
+    countName: arranged.countName,
+    mall: current.mall ? { query: current.mall.query } : null,
     models: viewer.getModels().map((model) => model.name),
     app: MADE_WITH,
     now: new Date(),
   };
+}
+
+/** What of a mall's columns the table cannot read here (mall.js tableFromMall `missing`), or nothing. */
+function showMallNote(missing) {
+  const note = $(".sp-mall-note");
+  note.hidden = !missing || missing.length === 0;
+  if (!note.hidden) {
+    note.textContent = t(`${missing.length} av mallens kolumner kan inte läsas här`, `${missing.length} of the template's columns cannot be read here`);
+    note.title = missing.map((m) => `${m.name}: ${m.why}`).join("\n");
+  }
+}
+
+/** A message where the export says how it went. */
+function say(text, title = "") {
+  const note = $(".sp-saved");
+  note.hidden = false;
+  $(".sp-reveal").hidden = true;
+  $(".sp-saved-text").textContent = text;
+  $(".sp-saved-text").title = title;
+}
+
+/**
+ * Opens a mall (`file`, a Template *.xlsx or a table the app wrote) into the
+ * list: read (mall.js readMall), its query read and asked whether the table can
+ * follow all of it (selector.js), kept, and the table set up from it at once.
+ * One of the same name takes the place of the one before, and how that was
+ * arranged goes with it: the mall is what it says now.
+ */
+async function openMall(file) {
+  try {
+    const mall = await readMall(new Uint8Array(await file.arrayBuffer()), file.name, t);
+    const parsed = readQuery(mall.query);
+    const unread = unreadOf(parsed);
+    if (unread.length > 0) {
+      throw new Error(t(
+        `Mallens fråga ber om det tabellen inte har att gå på (${unread.join("; ")}): material, klassificering, plats, grupp och förälder jämförs inte här. Frågan: ${mall.query}`,
+        `The template's query asks for what the table has nothing to go on for (${unread.join("; ")}): material, classification, location, group and parent are not compared here. The query: ${mall.query}`,
+      ));
+    }
+    const key = `${MALL}${mall.name}`;
+    kept.malls = { ...kept.malls, [key]: { name: mall.name, query: mall.query, columns: mall.columns } };
+    delete kept.layouts[key];
+    kept.class = key;
+    save();
+    hidden = new Set();
+    const found = choices().find((c) => c.key === key);
+    say(found
+      ? t(`Mallen ${mall.name} är öppnad${parsed.swapped ? " (dess enkla citattecken lästa som dubbla)" : ""}`, `The template ${mall.name} is open${parsed.swapped ? " (its single quotes read as double ones)" : ""}`)
+      : t(`Mallen ${mall.name} är sparad i listan: öppna en modell.`, `The template ${mall.name} is kept in the list: open a model.`), mall.query);
+    refreshClasses();
+    if (found) {
+      $(".sp-class").value = key;
+      await readClass(found);
+      say(t(`Mallen ${mall.name}: ${current.rows.length} element`, `The template ${mall.name}: ${current.rows.length} elements`), mall.query);
+    }
+  } catch (error) {
+    say(t("Kunde inte läsa mallen", "Could not read the template"), String(error?.message ?? error));
+    report(error);
+  }
+}
+
+/** Takes the mall on screen out of the list, and how it was arranged with it. */
+function removeMall() {
+  if (!current.mall) {
+    return;
+  }
+  delete kept.malls[current.key];
+  delete kept.layouts[current.key];
+  kept.malls = { ...kept.malls };
+  kept.class = null;
+  reading++;
+  current = NOTHING();
+  hidden = new Set();
+  showMallNote(null);
+  save();
+  refreshClasses();
 }
 
 let exporting = false;
@@ -693,6 +831,7 @@ function describe() {
       `${rows.length} of ${current.rows.length} ${current.unit} · ${columns} columns`)
     : "";
   $(".sp-export").disabled = !current.key;
+  $(".sp-mall-remove").hidden = !current.mall;
   count.title = current.key && placed.size > 0
     ? t(`${placed.size} av dem ritar ritningen inte själv: de är inlagda från modellen, streckade.`,
       `${placed.size} of them the sheet does not draw itself: they are laid on it from the model, dashed.`)
@@ -838,6 +977,35 @@ $(".sp-export").addEventListener("change", (event) => {
   }
 });
 $(".sp-reveal").addEventListener("click", () => post({ type: "reveal" }));
+$(".sp-mall-open").addEventListener("click", () => $(".sp-mall-file").click());
+$(".sp-mall-file").addEventListener("change", (event) => {
+  const [file] = event.target.files ?? [];
+  event.target.value = "";
+  if (file) {
+    void openMall(file);
+  }
+});
+$(".sp-mall-remove").addEventListener("click", removeMall);
+// A workbook dropped on the table is a mall opened.
+const tablePane = $(".sp-table");
+const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+tablePane.addEventListener("dragover", (event) => {
+  if (carriesFiles(event)) {
+    event.preventDefault();
+    tablePane.classList.add("sp-dropping");
+  }
+});
+tablePane.addEventListener("dragleave", () => tablePane.classList.remove("sp-dropping"));
+tablePane.addEventListener("drop", (event) => {
+  tablePane.classList.remove("sp-dropping");
+  const file = [...(event.dataTransfer?.files ?? [])].find((f) => /\.xlsx$/i.test(f.name));
+  if (carriesFiles(event)) {
+    event.preventDefault();
+  }
+  if (file) {
+    void openMall(file);
+  }
+});
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && pick) {
     setPick(null, "table");
@@ -984,6 +1152,9 @@ const bench = Object.assign(viewer.debug, {
   /** An export as the file it would be: `{ name, bytes, type }`, without saving it. */
   export: (kind) => buildExport(kind, exportInput()),
   exportTable,
+  /** Opens a mall from its bytes, as the person's file would be: `name` is the file's. */
+  openMall: (bytes, name) => openMall(new File([bytes], name)),
+  removeMall,
 });
 window.bench = bench;
 

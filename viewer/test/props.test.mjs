@@ -55,8 +55,8 @@ test("attributes, instance sets and type sets come out grouped and in order", ()
     ["type", "Pset_WallCommon"],
   ]);
   assert.deepEqual(out.groups[0].properties, [
-    { name: "IsExternal", value: "TRUE" },
-    { name: "LoadBearing", value: "FALSE" },
+    { name: "IsExternal", value: "TRUE", boolean: true },
+    { name: "LoadBearing", value: "FALSE", boolean: true },
   ]);
   // A value the model holds as a number says so; its text is still what is shown.
   assert.deepEqual(out.groups[1].properties, [
@@ -87,7 +87,7 @@ test("a number is what the model holds as one: digits in a text are not", () => 
   ]);
   assert.deepEqual(out.groups[0].properties, [
     { name: "Count", value: "3", number: true },
-    { name: "IsExternal", value: "TRUE" },
+    { name: "IsExternal", value: "TRUE", boolean: true },
     { name: "SpaceNumber", value: "0101" },
   ]);
   assert.deepEqual(out.typeAttributes, [

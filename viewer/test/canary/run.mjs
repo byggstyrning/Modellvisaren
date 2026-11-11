@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { startBench } from "../../harness.mjs";
 import { unzip } from "../unzip.mjs";
 import { asApp } from "./as-app.mjs";
+import { readMall } from "../../src/sheet/mall.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, "..", "fixtures", "canary.ifc");
@@ -1594,7 +1595,88 @@ try {
     }
   });
 
-  await check("sheet-offline-and-clean", "the Ritning page fetches nothing off its origin (pdf.js's worker, fonts and decoders are in the bundle) and logs no error", async () => {
+  await check("sheet-mall-opened", "a format typed in the gear shows in the cells and is row 6 of the mall; that mall opened again through the page's own file input (Mall…) is an entry of the class list, kept in the page's state, sets the table up as it was and writes the same CSV and the same mall; and it can be taken out of the list (mall.js readMall, tableFromMall; selector.js)", async () => {
+    const hosted = await newPage({ url: `${origin}/sheet.html?lang=sv&theme=dark&spaces=0&version=9.9.9`, before: asApp });
+    try {
+      const said = (type) => hosted.page.waitForFunction((t) => window.host.posted.some((m) => m.type === t), type, { timeout: 60000 });
+      await said("ready");
+      await hosted.page.evaluate(async () => {
+        const { size } = await fetch("/model/canary.ifc?size").then((r) => r.json());
+        window.host.send({ type: "state", value: { class: "IFCWALL" } });
+        window.host.send({ type: "open", id: 1, url: "/model/canary.ifc", name: "canary.ifc", size, slice: 33554432, cacheKey: "mall-opened" });
+      });
+      await said("opened");
+      await hosted.page.waitForFunction(() => window.bench.page().listed.length === 2 && !document.querySelector(".sp-export").disabled, null, { timeout: 60000 });
+      // A format for the first column, typed into its field in the gear as a person would.
+      const formatted = await hosted.page.evaluate(() => {
+        document.querySelector(".tb-gear").click();
+        const field = document.querySelector(".tb-columns-list input.tb-format");
+        field.value = "upper({{value}})";
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+        document.querySelector(".tb-gear").click();
+        const key = field.dataset.formatKey;
+        return {
+          key,
+          raw: window.bench.page().listed.map((row) => row.values[key]),
+          cells: [...document.querySelectorAll('.tb-window [data-column="0"]')].map((c) => c.textContent),
+          mark: document.querySelectorAll(".tb-format-mark").length,
+        };
+      });
+      expect(formatted.cells.length === 2 && formatted.cells.every((text, i) => text === String(formatted.raw.find((r) => String(r).toUpperCase() === text) ?? "").toUpperCase() && text !== "")
+        && formatted.mark === 1, `the cells through the format: ${JSON.stringify(formatted)}`);
+      const exportOf = (kind) => hosted.page.evaluate(async (k) => {
+        const file = await window.bench.export(k);
+        let binary = "";
+        for (let at = 0; at < file.bytes.length; at += 0x8000) {
+          binary += String.fromCharCode(...file.bytes.subarray(at, at + 0x8000));
+        }
+        return { name: file.name, bytes: binary };
+      }, kind);
+      const before = { csv: await exportOf("csv"), mall: await exportOf("mall") };
+      const firstMall = await readMall(Buffer.from(before.mall.bytes, "latin1"), before.mall.name);
+      expect(firstMall.columns[0].format === "upper({{value}})" && firstMall.columns.slice(1).every((c) => c.format === ""), `row 6 of the mall: ${JSON.stringify(firstMall.columns.slice(0, 3))}`);
+      expect(before.csv.bytes.split("\r\n").slice(1, 3).every((line) => line.split(",")[0] === line.split(",")[0].toUpperCase()), `the CSV goes through the format: ${before.csv.bytes.slice(0, 200)}`);
+
+      // Opened again, through the page's own file input, under another name.
+      await hosted.page.setInputFiles(".sp-mall-file", {
+        name: "Template Mina väggar.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(before.mall.bytes, "latin1"),
+      });
+      await hosted.page.waitForFunction(() => window.bench.page().class === "mall:Mina väggar" && window.bench.page().listed.length === 2
+        && /Mina väggar: 2 element/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 60000 });
+      const opened = await hosted.page.evaluate(() => ({
+        option: document.querySelector(".sp-class optgroup option")?.textContent,
+        chosen: document.querySelector(".sp-class").value,
+        cells: [...document.querySelectorAll('.tb-window [data-column="0"]')].map((c) => c.textContent),
+        heads: [...document.querySelectorAll(".tb-th .tb-column-name")].length,
+        remove: !document.querySelector(".sp-mall-remove").hidden,
+        note: document.querySelector(".sp-mall-note").hidden,
+        groups: document.querySelectorAll(".tb-window .tb-group").length,
+      }));
+      expect(opened.option === "Mina väggar (2)" && opened.chosen === "mall:Mina väggar" && opened.remove && opened.note, `the list and the bar: ${JSON.stringify(opened)}`);
+      // A mall that is GROUP in every column is a row an element, as the table it was written from was.
+      expect(opened.groups === 0 && opened.cells.join() === formatted.cells.join(), `the cells as before: ${opened.cells.join()} / ${formatted.cells.join()}, ${opened.groups} groups`);
+      await hosted.page.waitForFunction(() => window.host.posted.some((m) => m.type === "state" && m.value?.malls?.["mall:Mina väggar"]), null, { timeout: 10000 });
+      const keptMall = await hosted.page.evaluate(() => [...window.host.posted].reverse().find((m) => m.type === "state").value.malls["mall:Mina väggar"]);
+      expect(keptMall.query === firstMall.query && keptMall.columns.length === firstMall.columns.length, `what the page keeps: ${JSON.stringify(keptMall).slice(0, 300)}`);
+      const after = { csv: await exportOf("csv"), mall: await exportOf("mall") };
+      const againMall = await readMall(Buffer.from(after.mall.bytes, "latin1"), after.mall.name);
+      expect(after.csv.bytes === before.csv.bytes, `the CSV set up from the mall is the one it was made from:\n${after.csv.bytes.slice(0, 300)}\n${before.csv.bytes.slice(0, 300)}`);
+      expect(after.mall.name === "Template Mina väggar.xlsx" && JSON.stringify({ ...againMall, name: "" }) === JSON.stringify({ ...firstMall, name: "" }),
+        `the mall written again: ${after.mall.name} ${JSON.stringify(againMall).slice(0, 300)}`);
+
+      // Out of the list again.
+      await hosted.page.click(".sp-mall-remove");
+      await hosted.page.waitForFunction(() => !document.querySelector(".sp-class optgroup") && window.bench.page().class !== "mall:Mina väggar", null, { timeout: 30000 });
+      const failed = await hosted.page.evaluate(() => window.host.posted.filter((m) => m.type === "failed").map((m) => m.message));
+      expect(failed.length === 0, failed.join("; "));
+      expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));
+      return `format in ${formatted.cells.length} cells and row 6; the mall opened through the file input: ${opened.heads} columns, the same CSV and mall; removed`;
+    } finally {
+      await hosted.page.close();
+    }
+  });
+
+  await check("sheet-offline-and-clean","the Ritning page fetches nothing off its origin (pdf.js's worker, fonts and decoders are in the bundle) and logs no error", async () => {
     expect(ritning.record.offsite.length === 0, `asked outside: ${ritning.record.offsite.join(", ")}`);
     const failed = await sheetPage.evaluate(() => window.bench.sent.filter((m) => m.type === "failed" || m.type === "sheet-failed"));
     expect(failed.length === 0, failed.map((m) => m.message).join("; "));

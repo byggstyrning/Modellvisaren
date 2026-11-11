@@ -86,6 +86,29 @@ export function elementIdOf(item) {
 }
 
 /**
+ * An element's predefined type as IfcOpenShell's `get_predefined_type` gives
+ * it: its type's, where that says one (USERDEFINED: the type's ElementType or
+ * ProcessType), else its own (USERDEFINED: its ObjectType). Null for none.
+ */
+export function predefinedTypeOf(item) {
+  const of = (attributes, name) => {
+    const value = attributes?.find((a) => a.name === name)?.value;
+    return value === undefined || value === "" ? null : value;
+  };
+  if (item.type || (item.typeAttributes ?? []).length > 0) {
+    let fromType = of(item.typeAttributes, "PredefinedType");
+    if (fromType === "USERDEFINED" || !fromType) {
+      fromType = of(item.typeAttributes, "ElementType") ?? of(item.typeAttributes, "ProcessType");
+    }
+    if (fromType && fromType !== "NOTDEFINED") {
+      return fromType;
+    }
+  }
+  const own = of(item.attributes, "PredefinedType");
+  return own === "USERDEFINED" || !own ? of(item.attributes, "ObjectType") : own;
+}
+
+/**
  * The table of a class: `{ columns: [{ key, group, name }], rows: [{ guid, models, files, elementId, values }] }`.
  * ONE ROW AN ELEMENT: the same GlobalId from several files (two exports of one
  * Revit model, each holding the element) is one row, with what the first file
@@ -136,9 +159,15 @@ export function tableBuilder({ classes = null } = {}) {
             values[column(ATTRIBUTES, CLASS_COLUMN)] = name;
           }
         }
-        for (const { name, value, number } of item.attributes ?? []) {
+        // Which cells hold a truth, for the selector (selector.js): only where there are any.
+        const bools = new Set();
+        for (const { name, value, number, boolean } of item.attributes ?? []) {
           if (!DROP.has(name) && value !== "") {
-            values[column(ATTRIBUTES, name)] = number ? Number(value) : value;
+            const key = column(ATTRIBUTES, name);
+            values[key] = number ? Number(value) : value;
+            if (boolean) {
+              bools.add(key);
+            }
           }
         }
         if (item.type) {
@@ -155,11 +184,17 @@ export function tableBuilder({ classes = null } = {}) {
             if (group.origin !== origin) {
               continue;
             }
-            for (const { name, value, number, complex } of group.properties) {
+            for (const { name, value, number, boolean, complex } of group.properties) {
               if (value === "") {
                 continue;
               }
-              values[column(group.name, name, group.kind ?? (complex ? "complex" : undefined))] = number ? Number(value) : value;
+              const key = column(group.name, name, group.kind ?? (complex ? "complex" : undefined));
+              values[key] = number ? Number(value) : value;
+              if (boolean) {
+                bools.add(key);
+              } else {
+                bools.delete(key);
+              }
             }
           }
         }
@@ -179,7 +214,12 @@ export function tableBuilder({ classes = null } = {}) {
         const next = {
           guid: item.guid, category: String(item.category ?? "").toUpperCase(), model: item.model, models: [item.model], file: item.file, files: [item.file],
           elementId: elementIdOf(item), building: item.building ?? "", values,
+          // For the selector (selector.js): whether the element has a type, and its predefined type as IfcOpenShell has it.
+          typed: Boolean(item.type) || (item.typeAttributes ?? []).length > 0, predefined: predefinedTypeOf(item),
         };
+        if (bools.size > 0) {
+          next.bools = bools;
+        }
         known.set(item.guid, next);
         rows.push(next);
       }
