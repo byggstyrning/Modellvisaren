@@ -1,0 +1,186 @@
+/**
+ * @byggstyrning/viewer - the IFC viewer every app embeds (Modellvisaren's).
+ * Hand-written; test/types/consumer.ts checks it compiles against real use.
+ */
+
+import type * as ThreeModule from "three";
+
+export declare const THREE: typeof ThreeModule;
+
+/** The fragments format the viewer reads and writes. Put it in your cache keys. */
+export declare const FORMAT: string;
+
+/** The version of Modellvisaren's page messages (not used by the library API). */
+export declare const PROTOCOL: number;
+
+/** Where a model comes from: exactly one of `read` + `size`, `file`, `bytes` or `url`. */
+export type ModelData =
+  | { read(offset: number, length: number): Promise<Uint8Array>; size: number }
+  | { file: Blob }
+  | { bytes: ArrayBuffer | Uint8Array }
+  | { url: string };
+
+/**
+ * An open: the IFC as ModelData, and/or `fragments`, the same model already converted to a .frag
+ * (baked by @thatopen/fragments' IfcImporter, 3.4.x), which is loaded instead and the IFC read only
+ * when it will not load.
+ */
+export type ModelSource = (ModelData | { fragments: ModelData }) & {
+  fragments?: ModelData;
+  /** Shown in the properties (`item.file`); the file's name when a File is given. */
+  name?: string;
+  /** Carried by this open's events. Made up when omitted. */
+  id?: string | number;
+  /** The cache's key for this file; include FORMAT and whatever says the file changed. */
+  cacheKey?: string;
+  /** Bytes per slice the model is read in (default 32 MiB). */
+  slice?: number;
+  /** Leave the camera and a cut as they are when this model comes in, instead of framing them all. */
+  keepView?: boolean;
+  /** False: this model's IfcSpace is not drawn, whatever the viewer's `showSpaces` says. */
+  showSpaces?: boolean;
+};
+
+/** A cache for converted models, keyed by the host. */
+export interface ModelCache {
+  /** The converted model cached under `key`, as any ModelData, or null. */
+  get(key: string): Promise<ModelData | null>;
+  /** Keeps a conversion. The bytes are the viewer's own format (.frag and annotations). */
+  put(key: string, bytes: Uint8Array): Promise<void>;
+  /** Forgets an entry that would not load. */
+  drop?(key: string): Promise<void> | void;
+}
+
+export interface ViewerOptions {
+  /** URL of the folder holding the package's assets/ files, on the page's own origin. Default "./". */
+  assets?: string;
+  /** "sv" (default) or "en". */
+  lang?: "sv" | "en";
+  /** "dark" (default) or "light": the default colours of the viewer's tools. */
+  theme?: "dark" | "light";
+  /** Draw IfcSpace. Default false. */
+  showSpaces?: boolean;
+  cache?: ModelCache;
+  /** Bytes per slice (default 32 MiB). */
+  slice?: number;
+  /** How far a section box reaches outside what it goes around, in metres (default 1). */
+  boxMargin?: number;
+  /** How far above what it goes around its top starts, in metres (default `boxMargin`). Negative is below its top, but never lower than halfway down. */
+  boxTop?: number;
+  /** How far below what it goes around its bottom lies, in metres (default `boxMargin`). */
+  boxBottom?: number;
+  /** Draw the selected element in the selection colour (default true). Off when you colour it yourself: "select" still follows a click. */
+  drawSelection?: boolean;
+  /** Show an open's progress in the view (default true). Off when you show it yourself. */
+  progress?: boolean;
+}
+
+export interface Property {
+  name: string;
+  /** Always text: a number as it reads (4.2), yes and no as TRUE and FALSE, a list joined with ", ". */
+  value: string;
+  /**
+   * There, and true, when the MODEL holds the value as a number. The text cannot say: "101" is a
+   * room's name in one property and a count in the next, and "0101" read as a number has lost its zero.
+   */
+  number?: true;
+}
+
+export interface PropertyGroup {
+  name: string;
+  /** "instance" for the element's own sets, "type" for its type's. */
+  origin: string;
+  properties: Property[];
+}
+
+/** A picked element's properties, as the viewer reads them. */
+export interface Item {
+  localId: number;
+  /** The IFC class, upper case (IFCWALL). */
+  category: string;
+  guid: string;
+  name: string;
+  /** The name of its type object, if it has one. */
+  type: string | null;
+  attributes: Property[];
+  /** The attributes of its type object (a Revit IFC2x3 room's ElementId is its IfcSpaceType's Tag). */
+  typeAttributes?: Property[];
+  groups: PropertyGroup[];
+  /** The `name` of the model it is from. */
+  file: string;
+}
+
+export interface ViewerEvents {
+  ready: { format: string };
+  /** The section box was turned on, moved, resized or turned off. `box` is where it is, in the scene. */
+  "section-box": { on: boolean; box: { min: [number, number, number]; max: [number, number, number] } | null };
+  progress: { id: string | number; share: number };
+  opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
+  failed: { id?: string | number; message: string };
+  select: { item: Item | null };
+  cached: { key: string; bytes: number };
+  "cache-bad": { key: string };
+}
+
+export interface Viewer {
+  /** Settles when models can be opened (opens before that are queued). */
+  readonly ready: Promise<void>;
+  readonly format: string;
+  /** Adds a model. Null when close() cancelled it; rejects when it fails. */
+  open(source: ModelSource): Promise<{ id: string | number; name: string; from: "ifc" | "cache" | "fragments" } | null>;
+  /** Empties the view, cancelling opens on their way. */
+  close(): Promise<void>;
+  fit(): void;
+  /** The models in the view, in the order they were opened. */
+  getModels(): { id: string | number; name: string; shown: boolean }[];
+  /** Shows a model (by its open's id) or hides it; a hidden model is not picked. */
+  setModelVisible(id: string | number, on: boolean): void;
+  /** Tints a model toward `colour` (CSS colour), each material moved `strength` (default 0.35) of the way; null untints. */
+  setModelTint(id: string | number, colour: string | null, strength?: number): Promise<void>;
+  /** Selects the element with this IFC GlobalId, as a click would. The item, or null when no shown model holds it. */
+  selectGuid(guid: string): Promise<Item | null>;
+  /** The IFC classes with drawn elements, across the models or the opens `models` names, the largest first. `key` is upper case (IFCWALL), `name` as the schema writes it (IfcWall). */
+  getClasses(options?: { models?: readonly (string | number)[] }): { key: string; name: string; count: number }[];
+  /** Every drawn element of a class, read as a click reads one, 500 at a time; `model` is the id of the open it is from. */
+  readClass(key: string, options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<(Item & { model: string | number })[]>;
+  /** The named attributes of every drawn element, without its property sets (one attribute of a whole model: its Tags). */
+  readAttributes(names: readonly string[], options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<{ guid: string; model: string | number; values: Record<string, string> }[]>;
+  /** The elements' geometry in the scene, by GlobalId: triangles, nine numbers each (three corners, x y z, metres, Y up). */
+  trianglesOfGuids(guids: readonly string[]): Promise<Map<string, Float32Array>>;
+  /** Turns the camera onto these elements. False when no shown model holds any of them. */
+  frameGuids(guids: string[]): Promise<boolean>;
+  /**
+   * Draws only these elements, in every model and in models opened later; the rest are hidden and not picked.
+   * An empty list draws nothing, null shows everything again. The filter and `showSpaces` still apply on top.
+   * Resolves to how many of them are in the models.
+   */
+  showOnlyGuids(guids: readonly string[] | null, options?: { models?: readonly (string | number)[] }): Promise<number>;
+  /** Colours elements by GlobalId, drawn solid, replacing the last colours; null or [] takes them off. The selection is drawn over them. */
+  setGuidColours(groups: readonly { guids: readonly string[]; colour: string; opacity?: number }[] | null, options?: { models?: readonly (string | number)[] }): Promise<void>;
+  /** Draws elements whole, whatever is cut: see-through with dashed edges, behind what is in front of them. Null takes them away. Hide the element itself with showOnlyGuids. */
+  setUncutGuids(groups: readonly { guids: readonly string[]; colour: string; edge?: string; opacity?: number }[] | null): Promise<void>;
+  /** What the section tool's Box goes around, by GlobalId; null: the selected element. A box that is on moves there. */
+  setBoxTarget(guids: readonly string[] | null): Promise<boolean>;
+  /** Puts the section box around these elements. False when no model holds any. */
+  sectionBox(guids: readonly string[]): Promise<boolean>;
+  clearSectionBox(): void;
+  /** The elements' boxes in the scene, by GlobalId, from every model. */
+  boxesOfGuids(guids: readonly string[]): Promise<Map<string, { min: [number, number, number]; max: [number, number, number] }>>;
+  readonly sectionBoxOn: boolean;
+  clearSelection(): Promise<void>;
+  setTheme(theme: "dark" | "light"): void;
+  setShowSpaces(on: boolean): void;
+  /** Listens; returns the function that stops listening. */
+  on<K extends keyof ViewerEvents>(type: K, listener: (detail: ViewerEvents[K]) => void): () => void;
+  /** For drawing things of your own in the view, with the exported THREE. */
+  readonly scene: ThreeModule.Scene;
+  readonly camera: ThreeModule.Camera;
+  readonly canvas: HTMLCanvasElement;
+  /** Frees the WebGL context and the workers and removes the viewer from its container. */
+  destroy(): Promise<void>;
+  /** Unstable internals for tests. Not part of the API. */
+  readonly debug: unknown;
+}
+
+/** Puts a viewer in `container`, which it fills. */
+export declare function createViewer(container: HTMLElement, options?: ViewerOptions): Viewer;
