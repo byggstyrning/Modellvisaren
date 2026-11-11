@@ -480,6 +480,19 @@ def write_xlsx(path, book, mall, title, headers, rows):
     book.save(path)
 
 
+def sheet_title(mall_path, query):
+    """What the table's sheet is called: what Modellvisaren calls it. That is the mall's name without
+    "Template " (IfcWall, Alla klasser); for a mall that is not named so - the sheet a table of
+    Modellvisaren's carries - the one class its query asks for; else Table."""
+    if PREFIX in mall_path.name:
+        title = mall_path.stem.replace(PREFIX, "")
+    else:
+        one = re.fullmatch(r"\s*(Ifc\w+)\s*(?:,\s*query:class=\1\s*)?", query)
+        title = one.group(1) if one else ""
+    # As Excel takes a sheet's name: 31 characters, none of \ / ? * [ ] :, no apostrophe at either end.
+    return re.sub(r"[\\/?*\[\]:]", "_", title).strip("'").strip()[:31] or "Table"
+
+
 def table_path(mall_path, ifc_path, output=None):
     """Where a mall's table goes when nobody says: beside the mall (or into the folder `output`), under
     the mall's name without "Template ". A mall that is not named so gets the IFC file's name in front."""
@@ -507,9 +520,7 @@ def make_table(mall_path, ifc_path, output=None, model=None, notes=None):
     if kind == ".csv":
         write_csv(output, headers, rows)
     else:
-        # The table's sheet is named as Modellvisaren names it: by the class the query begins with.
-        named = re.match(r"\s*(Ifc\w+)", query)
-        write_xlsx(output, book, mall, named.group(1)[:31] if named else "Table", headers, rows)
+        write_xlsx(output, book, mall, sheet_title(mall_path, query), headers, rows)
     book.close()
     return output, len(lines), len(rows)
 

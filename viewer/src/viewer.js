@@ -623,6 +623,16 @@ export function createViewer(container, options = {}) {
             }
           }
         }
+        // Isolera, on top of it all: of what would be drawn, only these.
+        const alone = section?.isolated;
+        if (alone) {
+          const kept = new Set(await model.localIdsOf(alone));
+          for (const id of await model.drawnIds()) {
+            if (!kept.has(id)) {
+              hidden.add(id);
+            }
+          }
+        }
         await model.setHidden(hidden);
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
@@ -685,10 +695,26 @@ export function createViewer(container, options = {}) {
     let boxTarget = null;
     let selectedGuid = null;
     const target = () => boxTarget ?? (selectedGuid ? [selectedGuid] : []);
+    /**
+     * Isolera, beside the Box: only what the Box would go around is drawn - the selected element, or what
+     * the host named (setBoxTarget: in the Ritning tab what is lit, a group of the table say) - until it is
+     * pressed again. What is isolated is what was there when it was pressed: a click on something else
+     * inside it does not change it.
+     */
+    const isolateButton = $("section-isolate");
+    let isolated = null;
     const refreshBox = () => {
       boxButton.disabled = !boxOn && target().length === 0;
       boxButton.classList.toggle("on", boxOn);
+      isolateButton.disabled = !isolated && target().length === 0;
+      isolateButton.classList.toggle("on", Boolean(isolated));
     };
+    function isolate(guids) {
+      isolated = guids && guids.length > 0 ? [...guids] : null;
+      refreshBox();
+      emit("isolate", { guids: isolated });
+      return inTurn(() => applyVisibility());
+    }
     /** The arrow lit or not; the view draws on demand, so a frame is asked for. */
     const hot = (on) => {
       gizmo.hot(on);
@@ -715,6 +741,13 @@ export function createViewer(container, options = {}) {
     boxButton.title = t(
       "Snittbox runt det valda: visar bara det som finns där och en liten bit utanför",
       "Section box around the selection: shows only what is there and a little outside it");
+    isolateButton.querySelector("span").textContent = t("Isolera", "Isolate");
+    isolateButton.title = t(
+      "Visa bara det valda i modellen. Tryck igen för att visa allt",
+      "Show only the selection in the model. Press again to show everything");
+    isolateButton.addEventListener("click", () => {
+      isolate(isolated ? null : target()).catch(report);
+    });
     refreshBox();
     flip.title = t("Visa andra sidan", "Show the other side");
     slider.title = t("Dra för att flytta snittet", "Drag to move the cut");
@@ -1060,6 +1093,9 @@ export function createViewer(container, options = {}) {
       disarm: () => arm(false),
       boxOff,
       get boxOn() { return boxOn; },
+      isolate,
+      /** The elements that alone are drawn (Isolera), by GlobalId, or null. */
+      get isolated() { return isolated; },
       /** What the box goes around from now on; a box that is on moves there. */
       setBoxTarget(guids) {
         boxTarget = guids ? [...guids] : null;
@@ -1082,6 +1118,8 @@ export function createViewer(container, options = {}) {
         arm(false);
         boxOff();
         off();
+        isolated = null;
+        refreshBox();
         tool.hidden = false;
         rail.hidden = false;
       },
@@ -1090,6 +1128,8 @@ export function createViewer(container, options = {}) {
         arm(false);
         boxOff();
         off();
+        isolated = null;
+        refreshBox();
         tool.hidden = true;
         rail.hidden = true;
       },
@@ -1406,9 +1446,11 @@ export function createViewer(container, options = {}) {
 
     /**
      * Every drawn element of the class `key` (as getClasses gives it), read as a
-     * click reads one: each an Item, with `model` the id of the open it is from.
-     * Read 500 at a time; `progress(done, total)` follows it. A close() while it
-     * reads ends it with what it has.
+     * click reads one: each an Item, with `model` the id of the open it is from,
+     * and where it stands in the building: `storey` and `building`, the Name of
+     * its IfcBuildingStorey and of its IfcBuilding ("" where the model puts it
+     * in none). Read 500 at a time; `progress(done, total)` follows it. A
+     * close() while it reads ends it with what it has.
      */
     async readClass(key, { progress, models: scope } = {}) {
       const wanted = classKey(key);
@@ -1427,9 +1469,11 @@ export function createViewer(container, options = {}) {
           if (mine !== generation) {
             return out;
           }
-          for (const item of await entry.model.items(ids.slice(at, at + 500))) {
-            out.push({ ...item, file: entry.name, model: entry.id });
-          }
+          const batch = ids.slice(at, at + 500);
+          const [items, places] = await Promise.all([entry.model.items(batch), entry.model.placesOf(batch)]);
+          items.forEach((item, i) => {
+            out.push({ ...item, storey: places[i].storey, building: places[i].building, file: entry.name, model: entry.id });
+          });
           progress?.(out.length, total);
         }
       }
@@ -1602,6 +1646,17 @@ export function createViewer(container, options = {}) {
     },
     get sectionBoxOn() {
       return section.boxOn;
+    },
+    /**
+     * Draws only the elements `guids` (the tool's Isolera, from code), on top of showOnlyGuids, the
+     * filter and the IfcSpace setting; null draws the rest again. A close() forgets it.
+     */
+    isolate(guids) {
+      return section.isolate(guids);
+    },
+    /** The isolated elements, by GlobalId, or null. */
+    get isolated() {
+      return section.isolated;
     },
 
     /**

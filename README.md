@@ -131,12 +131,23 @@ and the table and the model hold every element of the class in the whole model, 
 element that two of them hold (two exports of one Revit model) is one row, and a *Modell* column says which file
 or files a row is from. One sheet is shown at a time; each is fitted to the model when it is chosen.
 
+**The whole building is a table too, and it is what the tab starts with.** *Hela byggnaden*, first in the class
+list, is every element of every class at once, and with a model open the table is never of nothing: it shows
+what was last chosen, or the whole building. the model shows all of it, and each row says which class it is of (*Klass*). The table starts
+out grouped on the class - the building at a glance, a row a class with how many - and with the columns at
+least half of the elements have a value in; the others are under the gear, and the bar says how many are shown
+(*14 av 98 kolumner*). And every table says where an element stands: *Våning*, the name of its storey, from the
+IFC's own structure (what stands in a room, or is a part of a stair, has the room's or the stair's storey), and
+*Byggnad* where the open models hold more than one building. They are grouped on as any column is: the
+building, the storey, the class, the type. Rooms are rows of the whole building too, but the model draws them
+only when IfcSpace itself is chosen: they would hide the building.
+
 | To | Do |
 |---|---|
 | Open sheets and models | *Öppna ritning* and *Öppna IFC* (several files at once work, and more can be added: *Lägg till …*), or drag `.pdf` and `.ifc` files onto the page. They are opened again the next time the app starts, as they were left. |
 | Choose the sheet, or the whole model | the list in the bar: every open sheet, and *3D-modell (hela modellen)* for no sheet |
 | Close or open a view | the switches *Ritning*, *3D* and *Tabell* at the right end of the bar |
-| Choose what to look at | the IFC class list above the table: every class the open models have elements of, with how many (walls, doors, coverings, rooms, anything) |
+| Choose what to look at | the list above the table: *Hela byggnaden* first (every class at once), then every IFC class the open models have elements of, with how many (walls, doors, coverings, rooms, anything) |
 | See only what is on the sheet | *Bara … på ritningen* (on by default, there while a sheet is chosen). Off, the table and the model hold every element of the class. |
 | Find an element | click it on the sheet, in the model or in the table: it is lit amber in all three, and the other two bring it into view |
 | Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
@@ -144,6 +155,7 @@ or files a row is from. One sheet is shown at a time; each is fitted to the mode
 | Sort, search, choose columns | a click on a column header; the search box; the gear |
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
 | Hide an element | the eye on its row or its group: it goes from the sheet and the model |
+| See only what is lit, or cut a box around it | *Isolera* and *Box* in the model's *Snitt* bar. Light something first - a row, a group of the table, an element on the sheet or in the model - and *Isolera* draws that alone in the model until it is pressed again; *Box* cuts the model to a box around it. With nothing lit both are off. |
 | Check elements off | the checkbox on a row or a group (Shift+click ranges). Checked elements are green on the sheet and in the model, and the checkmarks are kept between sessions. |
 | Move on the sheet | drag to pan, wheel to zoom, double-click or *Hela bladet* for the whole sheet |
 
@@ -206,10 +218,12 @@ grouped on their type:
 
 - **B1 is the query**: which elements are rows, in IfcOpenShell's selector. `IfcDoor`, or
   `IfcWall, query:class=IfcWall` for a class the schema has classes under (`IfcWall` alone takes
-  IfcWallStandardCase with it; the table is of one class).
+  IfcWallStandardCase with it; the table is of one class). The whole building's query names its classes,
+  `IfcCovering, IfcDoor, IfcSlab, IfcWall, …`: every element of any of them.
 - **Row 5 names the columns**, each by its [IfcCSV](https://docs.ifcopenshell.org/ifccsv.html) attribute, the
   path to the value in the IFC file: `Name`, `type.Name`, `Pset_DoorCommon.FireRating`, `"Brand (BBR)".Klass`.
-  It is the column's heading in the table too.
+  It is the column's heading in the table too. *Klass*, *Våning* and *Byggnad* are IfcCSV's `class`,
+  `storey.Name` and `building.Name`.
 - **Row 4 says what each column is to a group.** `GROUP`, `SUM`, `MAX`, `CONCAT` and `COUNT` are what the app
   writes; `AVERAGE`, `MIN` and `VARIES` can be typed in. Excel offers the words in those cells.
 - **Row 6 is a format** for the column's values. The app leaves it empty.
@@ -229,9 +243,10 @@ What the app writes into it:
 - **A number is a number and a text is a text, as the model holds them.** A littera `0101` is text and keeps its
   zero; a count of 101 is a number. Yes and no are `TRUE` and `FALSE`, and a value that is not there is an empty
   cell. The table on screen follows the same rule since 1.0.40.
-- **Hide what says something else for every element** (a name, a Tag) before a grouped table is exported: as
-  `CONCAT` it is every value of the group in one cell, which the workbook cuts at Excel's 32 767 characters (the
-  CSV has it whole).
+- **A column in which every element has a value of its own** (a name, a Tag) is not in a grouped table or its
+  mall: gathered, it would be every element's value in one cell. It stays where every group is a single
+  element, and in a table that is not grouped. A `CONCAT` cell that still outgrows Excel's 32 767 characters
+  is cut there in the workbook (the CSV has it whole).
 
 **The mall goes into a pipeline.** The quantity pipeline's own script finds a mall by `Template ` in its name
 and reads B1 and rows 4 to 6. `tools\table_from_mall.py` reads the same cells, fetches the values from an IFC
@@ -261,8 +276,14 @@ format - and the script follows what it says:
 - **The table the script makes is the table the app writes**: the same rows in the same order, and as CSV the
   same file byte for byte. `tools\check_ifccsv.py` holds the two to one another. Last run 2026-11-11 (IfcCSV
   0.9.0) on the SBUF models: 18 set-ups of the tables of A-40-V-02 as IFC2x3 and 10 of it as IFC4, a row an
-  element and grouped on one and two columns: every CSV the same bytes, every workbook the same cells in the same
-  order; and 74 awkward set and property names each read back right by IfcCSV.
+  element and grouped on one and two columns, and the whole building four ways in each: every CSV the same
+  bytes, every workbook the same cells in the same order - the class and the storey of each of 6 052 elements
+  among them - but for one thing in the IFC2x3 file; and 74 awkward set and property names each read back right
+  by IfcCSV.
+- **An IFC2x3 door or window has no *Typ* in the app**, and IfcCSV gives it one: its type there is an
+  IfcDoorStyle or IfcWindowStyle, which the viewer's importer does not read. A table of doors has no *Typ*
+  column at all; in the whole building's table theirs is empty where the script's is not (369 cells of the
+  SBUF file). IFC4 has no such difference.
 - **The mall is read as the pipeline reads it.** The same check reads every mall with the pipeline script's own
   lines - the sheet the workbook opens on, B1, rows 4 to 6 across the sheet's whole width - and gets a type and
   a name for every column and nothing else. And the pipeline's own template runs through

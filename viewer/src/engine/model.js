@@ -96,6 +96,63 @@ export function wrapModel(model, engine) {
     }
   }
 
+  /**
+   * Where every item stands in the building, read once from the model's
+   * spatial structure: `{ where, names }`, `where` an item's local id ->
+   * `{ storey, building }` (the local ids of the IfcBuildingStorey and the
+   * IfcBuilding it is in, null where it is in none) and `names` those ids'
+   * Name.
+   *
+   * Fragments holds the structure as a tree in which a level of classes (a
+   * node with a category and no id) alternates with a level of items (an id
+   * and no category): the project at the top, then its site, the building, the
+   * storeys, what stands on a storey, and under a room or a stair what stands
+   * in the room or is a part of the stair. So an item's storey is the nearest
+   * item above it that is listed under IFCBUILDINGSTOREY. Seen in an SBUF
+   * Revit export: every one of 6 052 drawn elements is in the tree, and it is
+   * read in 5 ms.
+   */
+  let places = null;
+  async function readPlaces() {
+    const where = new Map();
+    const containers = new Set();
+    const walk = (node, listedUnder, storey, building) => {
+      const isItem = node.localId !== null && node.localId !== undefined;
+      let ownStorey = storey;
+      let ownBuilding = building;
+      if (isItem) {
+        if (listedUnder === "IFCBUILDINGSTOREY") {
+          ownStorey = node.localId;
+          containers.add(ownStorey);
+        } else if (listedUnder === "IFCBUILDING") {
+          ownBuilding = node.localId;
+          containers.add(ownBuilding);
+        }
+        where.set(node.localId, { storey: ownStorey, building: ownBuilding });
+      }
+      const under = isItem ? listedUnder : String(node.category ?? "").toUpperCase();
+      for (const child of node.children ?? []) {
+        walk(child, under, ownStorey, ownBuilding);
+      }
+    };
+    try {
+      walk(await model.getSpatialStructure(), "", null, null);
+    } catch (error) {
+      // A model without one, or one fragments will not hand over: nothing stands anywhere.
+      console.warn("spatial structure", error);
+    }
+    const ids = [...containers];
+    const names = new Map();
+    if (ids.length > 0) {
+      const data = await model.getItemsData(ids, { attributesDefault: false, attributes: ["Name"], relationsDefault: { attributes: false, relations: false } });
+      ids.forEach((id, i) => {
+        const value = data[i]?.Name?.value;
+        names.set(id, value === undefined || value === null ? "" : String(value));
+      });
+    }
+    return { where, names };
+  }
+
   return {
     /** Unique per open: the same file may be open twice from two folders. */
     modelId: model.modelId,
@@ -195,6 +252,20 @@ export function wrapModel(model, engine) {
     /** Which of `localIds` are shown, in their order, for the bench. */
     visibleOf(localIds) {
       return model.getVisible(localIds);
+    },
+
+    /**
+     * Where the items `localIds` stand in the building, in their order:
+     * `[{ storey, building }]`, the Name of the IfcBuildingStorey and of the
+     * IfcBuilding each is in, "" where the model puts it in none.
+     */
+    async placesOf(localIds) {
+      places ??= readPlaces();
+      const { where, names } = await places;
+      return localIds.map((id) => {
+        const at = where.get(id);
+        return { storey: names.get(at?.storey) ?? "", building: names.get(at?.building) ?? "" };
+      });
     },
 
     /** The colours the items `localIds` are drawn in now, for the bench. */

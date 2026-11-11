@@ -110,6 +110,7 @@ await viewer.setModelTint(id, "#d9822b");   // each material moved 35 % toward t
 await viewer.selectGuid(globalId);          // selects it as a click would ("select" follows); the item, or null
 await viewer.frameGuids([globalId]);        // turns the camera onto them; false when no model shown has any
 await viewer.showOnlyGuids(guids);          // only these are drawn and picked; [] draws nothing, null shows all
+await viewer.isolate(guids);                // the tool's Isolera from code: only these, on top of the above; null ends it
 await viewer.setGuidColours([{ guids, colour: "#1f77b4" }]);   // solid colours; null takes them off
 ```
 
@@ -118,7 +119,8 @@ For a table of a model's elements, the classes and their rows:
 ```js
 viewer.getClasses();                        // [{ key: "IFCWALL", name: "IfcWall", count: 763 }, ...], the largest first
 const walls = await viewer.readClass("IFCWALL", { progress: (done, total) => {} });
-// each an Item as a click gives it (attributes, typeAttributes, groups), with `model`: the id of its open
+// each an Item as a click gives it (attributes, typeAttributes, groups), with `model`: the id of its open,
+// and `storey` and `building`: the Name of the IfcBuildingStorey and the IfcBuilding it stands in ("" for none)
 ```
 
 One attribute of every element, without reading its property sets, and an element's shape for drawing it

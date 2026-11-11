@@ -491,6 +491,35 @@ plain JavaScript like the rest of the viewer:
   was to stand, and a table of quantities alone - the set-up a mall is made from (25) - showed no area on any
   group, though the file written from it had every one.
 - The library got the two calls the table needs, for any host: `getClasses()` and `readClass(key)`.
+- **Box and Isolera are of what is lit** (user, 2026-11-11: "Box-verktyget verkar ej funka nu", and "ett isolera
+  verktyg jämte boxen som gör bara det jag klickat på visuellt i vyn"). The Box was off in this tab unless an
+  element had been clicked in the model itself: the page lights elements itself (`drawSelection: false`) and
+  never told the viewer what its Box was to go around. Now every pick - a row, a group of the table, an element
+  on the sheet - is the Box's target (`setBoxTarget`). *Isolera* stands beside it in the viewer's own bar, so
+  the Modell tab and every host of the library have it too (`isolate(guids)`, the `isolate` event): it draws
+  only that, on top of `showOnlyGuids` and the filter, and holds what was lit when it was pressed until it is
+  pressed again - a click inside what is isolated does not change it.
+- **The whole building is a table too** (user, 2026-11-11: "I want to be able to see the entire building,
+  IfcBuilding etc., and then group for IFC objects etc., so I got the entire building in my view"). First in
+  the class list, *Hela byggnaden* is every class at once: the page reads the classes in turn into one table
+  (`rows.js` `tableBuilder`), each row with its class in a column *Klass*, and the model shows all of it. It
+  starts out grouped on the class, which is the overview that was asked for, and with only the columns at least
+  half of its rows have a value in (`wholeLayout`): each class brings its own properties and quantities, and
+  an SBUF export's 19 classes are 98 columns side by side. That start is not kept as a choice of the person's;
+  what they then arrange is. A class is still chosen as before. And the table is never of nothing (user, the
+  same day, of the empty table with "Välj en IFC-klass ovan": "so it's never like this, so IfcBuilding is always
+  standard"): with a model open the list has no "choose", and what was last chosen - or the whole building - is
+  read at once. That is 6 052 elements in 1.5 s for the SBUF model; a larger one shows its count as it reads.
+- **Where an element stands is a column of every table**: *Våning*, the Name of its IfcBuildingStorey, and
+  *Byggnad*, the Name of its IfcBuilding - the latter only where the table's elements are in more than one,
+  like *Modell*: a column that says the same on every row says nothing. `readClass` gives both with each Item
+  (`engine/model.js` `placesOf`), read once a model from fragments' spatial structure: a tree where a level of
+  classes alternates with a level of items, and what stands in a room or is a part of a stair hangs under it,
+  so an element's storey is the nearest item above it listed under IFCBUILDINGSTOREY. Not from a property
+  (`BIP.StoreyName` says it in some models and nothing does in others), and not left to the pipeline alone:
+  IfcCSV has the same two as `storey.Name` and `building.Name`, so a table grouped on them is made again from
+  an IFC (25). Rooms are rows of the whole building, and drawn in the model only when IfcSpace is what was
+  chosen, as before: they would hide the building.
 
 Both pages now start WebView2 with `--disable-accelerated-2d-canvas` (they share one browser process, so one
 set of options): on the GPU, pdf.js's render of a sheet froze the page in batches (claude-kit,
@@ -545,9 +574,23 @@ whose way is its attribute `count`, summed. Not `VARIES`, which 1.0.41 wrote: If
 beside the type, and the pipeline's script hands over a type and a name and no more. And `MAX` only where every
 group of the table has a number: IfcCSV's own is `max()` of the group's numbers and stops on a group that has
 none (seen on a real table, a column some types of covering lack), and a mall is not to stop the pipeline on
-the very model it was set up with; such a column is `CONCAT`. A column every element has its own value of (a
-name, a Tag) makes a long cell as `CONCAT`: it is hidden before a grouped table is exported, or its cell is cut
-at Excel's 32 767 characters in the workbook (the CSV has it whole, and the script cuts where the app does).
+the very model it was set up with; such a column is `CONCAT`. A column in which every element has a value of
+its own (a name, a Tag) is left out of a grouped table and its mall (from 1.0.44; 1.0.42 said to hide it
+first): gathered it is every element's value in one cell - the names of 2 109 coverings outgrew what an Excel
+cell holds - and `VARIES`, which said "these differ" in one word, is not the pipeline's. The whole building made
+it pressing: its table starts out grouped, with the names shown. The column stays where no group holds more
+than one of its values, and a mall can have it typed in. A cell that still outgrows Excel is cut at 32 767
+characters in the workbook (the CSV has it whole, and the script cuts where the app does).
+
+**The whole building's query names its classes** (`IfcCovering, IfcDoor, IfcSlab, IfcWall, …`, in the order
+of their names): several classes in one query are every element of any of them, each with the classes under it
+(put to IfcOpenShell: doors and windows, 171 + 198 = 369). Not `IfcElement` or `IfcProduct`, which would be
+shorter and fit any model: of an SBUF export's 7 784 IfcProduct, 1 030 are openings and 683 ports, which no
+table of a building lists, and its 304 rooms are no IfcElement. So a mall of the whole building is of the
+classes the model it was set up with has; a class only another model has is added to B1 by hand. The table's
+sheet and its files are named *Alla klasser*, not after a class, and `table_from_mall.py` names its sheet after
+the mall for the same reason. The columns *Klass*, *Våning* and *Byggnad* are IfcCSV's own words `class`,
+`storey.Name` and `building.Name`.
 
 **Not grouped, a row is an element, said as groups**: every column shown is `GROUP` and the GlobalId is added
 last, `GROUP` too, so each element is a group of its own. Not columns without a type: handed columns that have

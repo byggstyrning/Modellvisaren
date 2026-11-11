@@ -12,9 +12,11 @@ viewer/src/sheet/ifccsv.js, mall.js, rows.js `compareValues` or tools/table_from
         On a model made here:
         - the spellings (viewer/test/fixtures/ifccsv-names.json, which the unit tests hold the code
           to): every awkward set and property name, read back through ifcopenshell's selector;
-        - the class queries;
+        - the class queries, one class and several, and IfcCSV's own words for an element's class,
+          storey and building;
         - the code against the script: the app's own code (node) writes a table, its CSV and its mall
-          from rows that say what the model says, a row an element and grouped several ways; each
+          from rows that say what the model says - the walls and the whole building, a row an
+          element and grouped several ways; each
           mall is read the way the pipeline's own script reads a template (the sheet the workbook
           opens on, B1, rows 4 to 6 across the sheet's whole width); the script makes each table
           again from the IFC with the mall, and the two must be the same file - the CSV byte for
@@ -192,16 +194,35 @@ WALLS = [
     ("Zeta", None, 7.0, 900.0, None, "0105", False),
     ("vägg 2", "IV 70", 1.25, 1010.0, "EI30", "0106", True),
 ]
+#: The storey each of them stands on, in the building Hus A. A slab is on a storey of the same name in
+#: another building, Hus B; and a wall of another class is in no storey at all.
+STOREYS = ["Plan 1", "Plan 1", "Plan 2", "Plan 2", "Plan 10", "Plan 2"]
+WALLS_BUILDING = "Hus A"
+SLAB = {"name": "Platta", "area": 20.5, "width": 250.0, "storey": "Plan 1", "building": "Hus B"}
+CLASSES = ["IfcWall", "IfcWallStandardCase", "IfcSlab"]
 
 
 def make_model(names):
-    """Walls that say what WALLS says, and one of them with every awkward name once as a set and once as a property."""
+    """Walls that say what WALLS says, on storeys of a building, one of them with every awkward name once as a
+    set and once as a property; a wall of a class under IfcWall, in no storey; and a slab in a second building.
+    Gives `(model, walls, others)`, `others` what the whole building has beside the walls."""
     model = ifcopenshell.api.run("project.create_file", version="IFC4")
-    ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcProject", name="check")
+    project = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcProject", name="check")
+    site = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcSite", name="Tomt")
+    ifcopenshell.api.run("aggregate.assign_object", model, products=[site], relating_object=project)
+    storeys = {}
+    for building_name, storey_names in ((WALLS_BUILDING, sorted(set(STOREYS))), (SLAB["building"], [SLAB["storey"]])):
+        building = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuilding", name=building_name)
+        ifcopenshell.api.run("aggregate.assign_object", model, products=[building], relating_object=site)
+        for storey_name in storey_names:
+            storey = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuildingStorey", name=storey_name)
+            ifcopenshell.api.run("aggregate.assign_object", model, products=[storey], relating_object=building)
+            storeys[building_name, storey_name] = storey
     types = {}
     walls = []
-    for name, kind, area, width, fire, littera, external in WALLS:
+    for (name, kind, area, width, fire, littera, external), storey_name in zip(WALLS, STOREYS):
         wall = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcWall", name=name)
+        ifcopenshell.api.run("spatial.assign_container", model, products=[wall], relating_structure=storeys[WALLS_BUILDING, storey_name])
         if kind:
             if kind not in types:
                 types[kind] = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcWallType", name=kind)
@@ -216,14 +237,22 @@ def make_model(names):
         pset = ifcopenshell.api.run("pset.add_pset", model, product=wall, name="Kinds")
         ifcopenshell.api.run("pset.edit_pset", model, pset=pset, properties=values)
         walls.append(wall)
-    ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcWallStandardCase", name="Another class")
+    other_wall = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcWallStandardCase", name="Another class")
+    slab = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcSlab", name=SLAB["name"])
+    ifcopenshell.api.run("spatial.assign_container", model, products=[slab], relating_structure=storeys[SLAB["building"], SLAB["storey"]])
+    pset = ifcopenshell.api.run("pset.add_pset", model, product=slab, name="Kinds")
+    ifcopenshell.api.run("pset.edit_pset", model, pset=pset, properties={"Area": SLAB["area"], "Width": SLAB["width"]})
+    others = [
+        {"guid": other_wall.GlobalId, "klass": "IfcWallStandardCase", "name": "Another class"},
+        {"guid": slab.GlobalId, "klass": "IfcSlab", **SLAB},
+    ]
     first = walls[0]
     for n, entry in enumerate(names):
         pset = ifcopenshell.api.run("pset.add_pset", model, product=first, name=entry["name"])
         ifcopenshell.api.run("pset.edit_pset", model, pset=pset, properties={"Value": "set:%d" % n})
     plain = ifcopenshell.api.run("pset.add_pset", model, product=first, name="Pset_Plain")
     ifcopenshell.api.run("pset.edit_pset", model, pset=plain, properties={entry["name"]: "prop:%d" % n for n, entry in enumerate(names)})
-    return model, walls
+    return model, walls, others
 
 
 def check_spellings(model, wall, names):
@@ -256,36 +285,58 @@ def check_spellings(model, wall, names):
         ("IfcWall", sorted(every + ["Another class"])),
         ("IfcWall, query:class=IfcWall", every),
         ("IfcWallStandardCase, query:class=IfcWallStandardCase", ["Another class"]),
+        # Several classes are every element of any of them: the whole building's query (ifccsv.js queryOf).
+        ("IfcSlab, IfcWall, IfcWallStandardCase", sorted(every + ["Another class", SLAB["name"]])),
+        ("IfcSlab, IfcWallStandardCase", sorted(["Another class", SLAB["name"]])),
     ]:
         got = sorted(e.Name for e in selector.filter_elements(model, query))
         check(got == wanted, "query %r gives %r, wanted %r" % (query, got, wanted))
         print("  ", query, "->", len(got), "elements")
 
+    print("== IfcCSV's own words for where and what an element is")
+    slab = next(iter(selector.filter_elements(model, "IfcSlab")))
+    another = next(iter(selector.filter_elements(model, "IfcWallStandardCase")))
+    for element, said in [
+        (wall, {"class": "IfcWall", "storey.Name": STOREYS[0], "building.Name": WALLS_BUILDING}),
+        (slab, {"class": "IfcSlab", "storey.Name": SLAB["storey"], "building.Name": SLAB["building"]}),
+        # In no storey: nothing, which the table has as an empty cell.
+        (another, {"class": "IfcWallStandardCase", "storey.Name": None, "building.Name": None}),
+    ]:
+        got = {word: selector.get_element_value(element, word) for word in said}
+        check(got == said, "%s %r says %r, wanted %r" % (element.is_a(), element.Name, got, said))
+        print("  ", element.Name, "->", got)
+
 
 #: The app's own code, given rows that say what the model says: one export of each kind for every set-up.
 CODE = """
-import { ATTRIBUTES, TYPE_COLUMN, columnKey } from "./src/sheet/rows.js";
+import { ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey } from "./src/sheet/rows.js";
 import { buildExport } from "./src/sheet/mall.js";
 const given = JSON.parse(await new Promise((done) => { let text = ""; process.stdin.on("data", (d) => { text += d; }).on("end", () => done(text)); }));
 const column = (group, name) => ({ key: columnKey(group, name), group, name });
 const C = {
-  name: column(ATTRIBUTES, "Name"), type: column(ATTRIBUTES, TYPE_COLUMN), area: column("Kinds", "Area"), width: column("Kinds", "Width"),
+  name: column(ATTRIBUTES, "Name"), type: column(ATTRIBUTES, TYPE_COLUMN), klass: column(ATTRIBUTES, CLASS_COLUMN),
+  storey: column(ATTRIBUTES, STOREY_COLUMN), building: column(ATTRIBUTES, BUILDING_COLUMN), area: column("Kinds", "Area"), width: column("Kinds", "Width"),
   fire: column("Kinds", "Fire Rating"), littera: column("Kinds", "Littera"), external: column("Kinds", "IsExternal"),
   spaced: column("With space", "Value"), counted: column("count", "Value"), dotted: column("Pset_Plain", "Anm."), typed: column("Pset_Plain", "type"),
 };
 // As the viewer hands a number over: twelve digits (engine/props.js `show`).
 const tidy = (n) => (Number.isInteger(n) ? n : Number(n.toPrecision(12)));
-const rows = given.walls.map((w) => {
+const rowOf = (w) => {
   const values = {};
   const put = (c, v) => { if (v !== null && v !== undefined) { values[c.key] = typeof v === "number" ? tidy(v) : typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : v; } };
-  put(C.name, w.name); put(C.type, w.type); put(C.area, w.area); put(C.width, w.width); put(C.fire, w.fire); put(C.littera, w.littera); put(C.external, w.external);
+  put(C.name, w.name); put(C.type, w.type); put(C.klass, w.klass); put(C.storey, w.storey); put(C.building, w.building);
+  put(C.area, w.area); put(C.width, w.width); put(C.fire, w.fire); put(C.littera, w.littera); put(C.external, w.external);
   for (const [key, value] of Object.entries(w.odd ?? {})) { put(C[key], value); }
   return { guid: w.guid, files: ["check.ifc"], values };
-});
+};
+const walls = given.walls.map(rowOf);
+// The whole building: the walls and what else the model holds, of other classes.
+const everything = [...walls, ...(given.others ?? []).map(rowOf)];
 const out = {};
 for (const [name, setup] of Object.entries(given.setups)) {
   const x = {
-    t: (sv) => sv, lang: "sv", className: "IfcWall", subclassed: true, columns: setup.columns.map((key) => C[key]), rows,
+    t: (sv) => sv, lang: "sv", className: setup.whole ? "Alla klasser" : "IfcWall", classes: setup.whole ? given.classes : null,
+    subclassed: !setup.whole, columns: setup.columns.map((key) => C[key]), rows: setup.whole ? everything : walls,
     groupColumns: (setup.group ?? []).map((key) => C[key]), models: ["check.ifc"], app: "check", now: new Date(2026, 10, 11),
   };
   out[name] = {};
@@ -299,29 +350,35 @@ console.log(JSON.stringify(out));
 """
 
 SETUPS = {
-    "a row an element": {"columns": ["name", "type", "area", "width", "fire", "littera", "external", "spaced", "counted", "dotted", "typed"]},
+    "a row an element": {"columns": ["name", "type", "storey", "area", "width", "fire", "littera", "external", "spaced", "counted", "dotted", "typed"]},
     "a row an element, a number first": {"columns": ["area", "littera", "name"]},
     "grouped on the type": {"columns": ["name", "type", "area", "width", "fire", "external"], "group": ["type"]},
     "grouped on the type, which is not shown": {"columns": ["area", "fire"], "group": ["type"]},
     "grouped on a number with noise in it": {"columns": ["name", "area"], "group": ["width"]},
     "grouped on two": {"columns": ["name", "area", "width"], "group": ["fire", "type"]},
     "grouped on yes and no": {"columns": ["littera", "area", "width"], "group": ["external"]},
+    # Plan 10 after Plan 2: the digits of a storey's name as a number.
+    "grouped on the storey": {"columns": ["name", "area"], "group": ["storey"]},
+    "the whole building, a row an element": {"whole": True, "columns": ["klass", "name", "type", "building", "storey", "area", "width"]},
+    "the whole building, grouped on the class": {"whole": True, "columns": ["name", "area", "width"], "group": ["klass"]},
+    "the whole building, by building and storey": {"whole": True, "columns": ["klass", "area"], "group": ["building", "storey"]},
 }
 
 
 def walls_given(walls, names=None):
     by_name = {entry["name"]: n for n, entry in enumerate(names or [])}
     return [
-        {"guid": wall.GlobalId, "name": name, "type": kind, "area": area, "width": width, "fire": fire, "littera": littera, "external": external,
+        {"guid": wall.GlobalId, "klass": "IfcWall", "storey": storey, "building": WALLS_BUILDING,
+         "name": name, "type": kind, "area": area, "width": width, "fire": fire, "littera": littera, "external": external,
          "odd": {"spaced": "set:%d" % by_name["With space"], "counted": "set:%d" % by_name["count"],
                  "dotted": "prop:%d" % by_name["Anm."], "typed": "prop:%d" % by_name["type"]} if names and n == 0 else {}}
-        for n, (wall, (name, kind, area, width, fire, littera, external)) in enumerate(zip(walls, WALLS))
+        for n, (wall, (name, kind, area, width, fire, littera, external), storey) in enumerate(zip(walls, WALLS, STOREYS))
     ]
 
 
-def check_code_against_script(model, walls, names):
-    print("== the code against the script:", len(SETUPS), "set-ups of one table")
-    made = from_code(CODE, {"setups": SETUPS, "walls": walls_given(walls, names)})
+def check_code_against_script(model, walls, others, names):
+    print("== the code against the script:", len(SETUPS), "set-ups: the walls' table, and the whole building's")
+    made = from_code(CODE, {"setups": SETUPS, "walls": walls_given(walls, names), "others": others, "classes": CLASSES})
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
         ifc_path = folder / "check.ifc"
@@ -395,24 +452,28 @@ def check_changed_mall(model, walls):
         book = openpyxl.load_workbook(mall)
         sheet = book.active
         at = {sheet.cell(maker.NAMES_ROW, c).value: c for c in range(1, sheet.max_column + 1)}
-        if not check(list(at) == ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "Name", "st"], "the mall's columns are %r" % list(at)):
+        # No Name, though the table shows it: every wall has its own, and a grouped table leaves such a column out.
+        if not check(list(at) == ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "st"], "the mall's columns are %r" % list(at)):
             return
-        check([sheet.cell(maker.TYPES_ROW, c).value for c in at.values()] == ["GROUP", "SUM", "MAX", "CONCAT", "CONCAT", "COUNT"],
+        check([sheet.cell(maker.TYPES_ROW, c).value for c in at.values()] == ["GROUP", "SUM", "MAX", "CONCAT", "COUNT"],
               "the mall's types are %r" % [sheet.cell(maker.TYPES_ROW, c).value for c in at.values()])
         sheet.cell(maker.TYPES_ROW, at["Kinds.Area"], "AVERAGE")
         # In small letters: a word typed by hand.
         sheet.cell(maker.TYPES_ROW, at["Kinds.Width"], "min")
         sheet.cell(maker.FORMATS_ROW, at["Kinds.Width"], "scale({{value}},0.001, 2)")
         sheet.cell(maker.TYPES_ROW, at['Kinds."Fire Rating"'], "VARIES")
-        sheet.cell(maker.FORMATS_ROW, at["Name"], "upper({{value}})")
         # The count's name is only its heading.
         sheet.cell(maker.NAMES_ROW, at["st"], "Antal")
-        # A column of the pipeline's own kind, as its template has one, and a column without a type.
+        # Typed in by hand: the names the app left out, gathered and in capitals; a column of the pipeline's own
+        # kind, as its template has one; and a column without a type.
         last = sheet.max_column
-        sheet.cell(maker.TYPES_ROW, last + 1, "Link")
-        sheet.cell(maker.NAMES_ROW, last + 1, "GlobalId")
-        sheet.cell(maker.FORMATS_ROW, last + 1, "https://example.test/objekt/{{value}}?goto=true")
-        sheet.cell(maker.NAMES_ROW, last + 2, "Kinds.Littera")
+        sheet.cell(maker.TYPES_ROW, last + 1, "CONCAT")
+        sheet.cell(maker.NAMES_ROW, last + 1, "Name")
+        sheet.cell(maker.FORMATS_ROW, last + 1, "upper({{value}})")
+        sheet.cell(maker.TYPES_ROW, last + 2, "Link")
+        sheet.cell(maker.NAMES_ROW, last + 2, "GlobalId")
+        sheet.cell(maker.FORMATS_ROW, last + 2, "https://example.test/objekt/{{value}}?goto=true")
+        sheet.cell(maker.NAMES_ROW, last + 3, "Kinds.Littera")
         book.save(mall)
         book.close()
 
@@ -429,12 +490,12 @@ def check_changed_mall(model, walls):
                 first[kind] = (wall.GlobalId, littera or "")
         link = "https://example.test/objekt/%s?goto=true"
         wanted = [
-            ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "Name", "Antal", "GlobalId", "Kinds.Littera"],
-            # The mean of three areas; the least width in metres, to two decimals; ratings that differ; the names in the
-            # one order of values and then in capitals; how many; the first element's link and its littera.
-            ["IV 70", (13.35 + 0.3 + 1.25) / 3, 1.01, "Varies", "VÄGG 2, VÄGG 9, VÄGG 10", 3, link % first["IV 70"][0], first["IV 70"][1]],
-            ["YV 200", 2.5, 2.5, "EI60", "ÅNGVÄGG, ÄRLIG VÄGG", 2, link % first["YV 200"][0], first["YV 200"][1]],
-            ["", 7, 0.9, "", "ZETA", 1, link % first[None][0], first[None][1]],
+            ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "Antal", "Name", "GlobalId", "Kinds.Littera"],
+            # The mean of three areas; the least width in metres, to two decimals; ratings that differ; how many; the
+            # names in the one order of values and then in capitals; the first element's link and its littera.
+            ["IV 70", (13.35 + 0.3 + 1.25) / 3, 1.01, "Varies", 3, "VÄGG 2, VÄGG 9, VÄGG 10", link % first["IV 70"][0], first["IV 70"][1]],
+            ["YV 200", 2.5, 2.5, "EI60", 2, "ÅNGVÄGG, ÄRLIG VÄGG", link % first["YV 200"][0], first["YV 200"][1]],
+            ["", 7, 0.9, "", 1, "ZETA", link % first[None][0], first[None][1]],
         ]
         before = len(failures)
         same_rows("the changed mall", wanted, sheet_rows(target))
@@ -454,8 +515,8 @@ def check_changed_mall(model, walls):
         if check(run.returncode == 0, "the script failed on a mall without types: %s" % (run.stderr or run.stdout).strip()[-500:]):
             rows = sheet_rows(target)
             # Six walls, six rows; and "Antal" is then a name like any other, which no wall has.
-            check(len(rows) == 1 + len(WALLS) and all(row[5] == "" for row in rows[1:]), "a mall without types gave %d rows: %r" % (len(rows) - 1, rows[1:3]))
-        print("   AVERAGE, MIN, VARIES, scale and upper, a heading for the count, Link, a column without a type, no types at all:",
+            check(len(rows) == 1 + len(WALLS) and all(row[4] == "" for row in rows[1:]), "a mall without types gave %d rows: %r" % (len(rows) - 1, rows[1:3]))
+        print("   AVERAGE, MIN, VARIES, scale and upper, a heading for the count, a column typed in, Link, a column without a type, no types at all:",
               "as worked out" if len(failures) == before else "see above")
 
 
@@ -579,9 +640,9 @@ if __name__ == "__main__":
     print("ifccsv", getattr(ifccsv, "__version__", "?"), "| ifcopenshell", ifcopenshell.version)
     if not arguments:
         fixture = json.loads(NAMES.read_text(encoding="ascii"))
-        made_model, made_walls = make_model(fixture)
+        made_model, made_walls, made_others = make_model(fixture)
         check_spellings(made_model, made_walls[0], fixture)
-        check_code_against_script(made_model, made_walls, fixture)
+        check_code_against_script(made_model, made_walls, made_others, fixture)
         check_changed_mall(made_model, made_walls)
     else:
         named = {}

@@ -48,8 +48,10 @@ export function fileName(text) {
  * hands in:
  *
  *   t             `(sv, en) => text`, and `lang` "sv" or "en"
- *   className     the IFC class of the table (IfcDoor)
- *   subclassed    the schema has classes under it (engine/schema.js)
+ *   className     the IFC class of the table (IfcDoor) - or, for a table of several classes, what it is
+ *                 called (Alla klasser): it names the files and the table's sheet
+ *   classes       the classes of a table of several, as the schema writes them; else nothing
+ *   subclassed    the schema has classes under the one class (engine/schema.js)
  *   columns, rows, groupColumns   the table as arranged (table.js `arrangement`)
  *   models        the names of the open IFC files (for a table with no rows to say it)
  *   app           the app's name and version, for the files' "made with"
@@ -61,7 +63,7 @@ function gather(x) {
   const table = tableOf(design, rows);
   // What IfcCSV gives of the design: the mall is these columns, and the table made from an IFC has no others.
   const given = design.columns.filter((spec) => spec.attribute !== null);
-  const query = queryOf(className, { subclassed: x.subclassed });
+  const query = queryOf(className, { subclassed: x.subclassed, classes: x.classes });
   const listed = [...new Set(rows.flatMap((row) => row.files ?? []))];
   const files = listed.length > 0 ? listed : [...(x.models ?? [])];
   return { ...x, design, given, table, query, files, sheet: x.lang === "en" ? "Template" : "Mall" };

@@ -1,7 +1,7 @@
 /**
- * The arithmetic of the element table: the elements of one IFC class as rows,
- * their attributes and properties as columns, and the grouping, sorting,
- * searching and summing the table draws.
+ * The arithmetic of the element table: the elements of one IFC class - or of
+ * every class, the whole building - as rows, their attributes and properties
+ * as columns, and the grouping, sorting, searching and summing the table draws.
  *
  * Pure: no DOM, no viewer. Its input is the viewer's Items (engine/props.js
  * `describe`, through `viewer.readClass`), so the table shows the same values
@@ -14,11 +14,16 @@
 export const ATTRIBUTES = "Attribut";
 
 /**
- * The two columns of that group that are not attributes of the element: the
- * name of its type, and - with several files open - the file it is from.
+ * The columns of that group that are not attributes of the element: the name
+ * of its type; the storey it stands on, and - where the table's elements are
+ * in more than one - the building it is in; its class, in a table of several
+ * classes; and - with several files open - the file it is from.
  */
 export const TYPE_COLUMN = "Typ";
 export const FILE_COLUMN = "Modell";
+export const CLASS_COLUMN = "Klass";
+export const STOREY_COLUMN = "Våning";
+export const BUILDING_COLUMN = "Byggnad";
 
 /**
  * Between a column's group and its name in a key: never in either. Not NUL or
@@ -81,8 +86,19 @@ export function elementIdOf(item) {
  * element and its type both carry a set of the same name, the element's value
  * counts, as in IFC. Columns: the attributes first, Name in front, then the
  * sets by name.
+ *
+ * Where an element stands is a column too (the Item's `storey` and `building`,
+ * from the model's spatial structure): Våning wherever an element is on one,
+ * Byggnad only where the table's elements are in more than one building - a
+ * column that says the same on every row says nothing.
+ *
+ * `tableBuilder` puts the table together a part at a time: `add(items)` as
+ * each class is read, `table()` when all are in. Its `classes` (a Map, a class
+ * in upper case -> its name as the schema writes it) is given for a table of
+ * SEVERAL classes, the whole building: every row then says which class it is
+ * of, in the column Klass, which stands first.
  */
-export function buildTable(items) {
+export function tableBuilder({ classes = null } = {}) {
   const columns = new Map();
   const column = (group, name) => {
     const key = columnKey(group, name);
@@ -92,69 +108,133 @@ export function buildTable(items) {
     return key;
   };
   const rows = [];
-  const files = new Set(items.map((item) => item.file));
+  const files = new Set();
+  const buildings = new Set();
   /** The rows so far, by GlobalId: the same element from another file joins its row. */
   const known = new Map();
-  for (const item of items) {
-    const values = {};
-    for (const { name, value, number } of item.attributes ?? []) {
-      if (!DROP.has(name) && value !== "") {
-        values[column(ATTRIBUTES, name)] = number ? Number(value) : value;
-      }
-    }
-    if (item.type) {
-      values[column(ATTRIBUTES, TYPE_COLUMN)] = item.type;
-    }
-    for (const origin of ["type", "instance"]) {
-      for (const group of item.groups ?? []) {
-        if (group.origin !== origin) {
+  return {
+    add(items) {
+      for (const item of items) {
+        files.add(item.file);
+        const values = {};
+        if (classes) {
+          const name = classes.get(String(item.category ?? "").toUpperCase()) ?? item.category;
+          if (name) {
+            values[column(ATTRIBUTES, CLASS_COLUMN)] = name;
+          }
+        }
+        for (const { name, value, number } of item.attributes ?? []) {
+          if (!DROP.has(name) && value !== "") {
+            values[column(ATTRIBUTES, name)] = number ? Number(value) : value;
+          }
+        }
+        if (item.type) {
+          values[column(ATTRIBUTES, TYPE_COLUMN)] = item.type;
+        }
+        if (item.storey) {
+          values[column(ATTRIBUTES, STOREY_COLUMN)] = item.storey;
+        }
+        if (item.building) {
+          buildings.add(item.building);
+        }
+        for (const origin of ["type", "instance"]) {
+          for (const group of item.groups ?? []) {
+            if (group.origin !== origin) {
+              continue;
+            }
+            for (const { name, value, number } of group.properties) {
+              if (value === "") {
+                continue;
+              }
+              values[column(group.name, name)] = number ? Number(value) : value;
+            }
+          }
+        }
+        const row = item.guid ? known.get(item.guid) : null;
+        if (row) {
+          for (const [key, value] of Object.entries(values)) {
+            if (!(key in row.values)) {
+              row.values[key] = value;
+            }
+          }
+          row.elementId ??= elementIdOf(item);
+          row.building ||= item.building ?? "";
+          row.models.push(item.model);
+          row.files.push(item.file);
           continue;
         }
-        for (const { name, value, number } of group.properties) {
-          if (value === "") {
-            continue;
+        const next = {
+          guid: item.guid, model: item.model, models: [item.model], file: item.file, files: [item.file],
+          elementId: elementIdOf(item), building: item.building ?? "", values,
+        };
+        known.set(item.guid, next);
+        rows.push(next);
+      }
+      return this;
+    },
+    table() {
+      if (buildings.size > 1) {
+        // Which building an element is in: worth a column only when there are several.
+        const key = column(ATTRIBUTES, BUILDING_COLUMN);
+        for (const row of rows) {
+          if (row.building) {
+            row.values[key] = row.building;
           }
-          values[column(group.name, name)] = number ? Number(value) : value;
         }
       }
-    }
-    const row = item.guid ? known.get(item.guid) : null;
-    if (row) {
-      for (const [key, value] of Object.entries(values)) {
-        if (!(key in row.values)) {
-          row.values[key] = value;
+      if (files.size > 1) {
+        // Which file, or files, an element is from: worth a column only when there are several.
+        const key = column(ATTRIBUTES, FILE_COLUMN);
+        for (const row of rows) {
+          row.values[key] = [...new Set(row.files)].join(", ");
         }
       }
-      row.elementId ??= elementIdOf(item);
-      row.models.push(item.model);
-      row.files.push(item.file);
-      continue;
-    }
-    const next = {
-      guid: item.guid, model: item.model, models: [item.model], file: item.file, files: [item.file],
-      elementId: elementIdOf(item), values,
-    };
-    known.set(item.guid, next);
-    rows.push(next);
-  }
-  if (files.size > 1) {
-    // Which file, or files, an element is from: worth a column only when there are several.
-    const key = column(ATTRIBUTES, FILE_COLUMN);
-    for (const row of rows) {
-      row.values[key] = [...new Set(row.files)].join(", ");
-    }
-  }
-  const lead = ["Name", TYPE_COLUMN, "ObjectType", "Tag", FILE_COLUMN];
-  const rank = (c) => {
-    if (c.group !== ATTRIBUTES) {
-      return lead.length + 1;
-    }
-    const at = lead.indexOf(c.name);
-    return at < 0 ? lead.length : at;
+      const lead = [CLASS_COLUMN, "Name", TYPE_COLUMN, "ObjectType", "Tag", BUILDING_COLUMN, STOREY_COLUMN, FILE_COLUMN];
+      const rank = (c) => {
+        if (c.group !== ATTRIBUTES) {
+          return lead.length + 1;
+        }
+        const at = lead.indexOf(c.name);
+        return at < 0 ? lead.length : at;
+      };
+      const ordered = [...columns.values()].sort((a, b) =>
+        rank(a) - rank(b) || a.group.localeCompare(b.group, "sv") || a.name.localeCompare(b.name, "sv"));
+      return { columns: ordered, rows };
+    },
   };
-  const ordered = [...columns.values()].sort((a, b) =>
-    rank(a) - rank(b) || a.group.localeCompare(b.group, "sv") || a.name.localeCompare(b.name, "sv"));
-  return { columns: ordered, rows };
+}
+
+/** The table of `items`, all at once (`tableBuilder`). */
+export function buildTable(items, options) {
+  return tableBuilder(options).add(items).table();
+}
+
+/**
+ * How a table of every class starts out, before the person has arranged it:
+ * `{ hiddenColumns, groupBy, sort }`, as the table keeps a layout. Grouped on
+ * the class, which is the overview of a building. And without the columns
+ * that fewer than half of its rows have a value in: each class brings its own
+ * attributes, properties and quantities, and all of them side by side are
+ * hundreds of columns. What says which element it is and where it stands is
+ * shown whatever the count. Every column is still there to be shown (the
+ * gear).
+ */
+export function wholeLayout(columns, rows) {
+  const always = new Set([CLASS_COLUMN, "Name", TYPE_COLUMN, BUILDING_COLUMN, STOREY_COLUMN, FILE_COLUMN]);
+  const filled = new Map();
+  for (const row of rows) {
+    for (const key of Object.keys(row.values)) {
+      filled.set(key, (filled.get(key) ?? 0) + 1);
+    }
+  }
+  const classKey = columnKey(ATTRIBUTES, CLASS_COLUMN);
+  return {
+    hiddenColumns: columns
+      .filter((c) => !(c.group === ATTRIBUTES && always.has(c.name)) && (filled.get(c.key) ?? 0) * 2 < rows.length)
+      .map((c) => c.key),
+    groupBy: columns.some((c) => c.key === classKey) ? [classKey] : [],
+    sort: null,
+  };
 }
 
 /** A cell as the table shows it: a number in Swedish form with at most two decimals. */

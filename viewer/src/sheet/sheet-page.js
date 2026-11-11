@@ -51,7 +51,7 @@ import { createAppCache, listen, post, reportErrors, saveFile, sent, sourceOf, w
 import { classKey } from "../filter.js";
 import { hasSubclasses } from "../engine/schema.js";
 import { buildExport } from "./mall.js";
-import { buildTable } from "./rows.js";
+import { tableBuilder, wholeLayout } from "./rows.js";
 import { boxOutline, fitModels, footprint, foreignModels, heightBand, inView, plan } from "./fit.js";
 import { createSheetView } from "./sheet-view.js";
 import { createTable } from "./table.js";
@@ -66,6 +66,8 @@ const MADE_WITH = query.get("version") ? `Modellvisaren ${query.get("version")}`
 const LIT = "#f59e0b";
 const CHECKED = "#16a34a";
 const SPACES = classKey("IfcSpace");
+/** The choice that is no class: every class at once, the whole building. No class's key is this. */
+const WHOLE = "*";
 const STATE_KEY = "modellvisaren.sheet.state";
 
 const app = document.getElementById("app");
@@ -210,8 +212,14 @@ const table = createTable(document.getElementById("table"), {
 let sheets = [];
 let sheetId = null;
 let sheetInfo = null;
-/** The class in the table: its key and name, and every row of it. */
-let current = { key: null, name: "", rows: [], byGuid: new Map() };
+/**
+ * What the table is of: a class (its key and name) or the whole building (the
+ * key WHOLE, a name for the files it is written to, and its `classes`), what
+ * one row of it is called (`unit`), how many elements it had when it was read
+ * (`count`), and every row of it.
+ */
+const NOTHING = () => ({ key: null, name: "", unit: "", count: 0, classes: null, rows: [], byGuid: new Map() });
+let current = NOTHING();
 let reading = 0;
 /** What is lit: `{ column, value, guids, guid }`, or null. */
 let pick = null;
@@ -394,20 +402,36 @@ const onlySheet = () => $(".sp-only-box").checked && Boolean(sheetInfo);
 /** The table's rows: every element of the class, or only those the open sheet draws. */
 const listed = () => (onlySheet() ? current.rows.filter(onSheet) : current.rows);
 
-function refreshClasses() {
+/**
+ * What the table can be of: the whole building first - every class at once,
+ * where the models have more than one - and then each class, the largest
+ * first. `[{ key, name, count, classes? }]`.
+ */
+function choices() {
   const classes = viewer.getClasses();
+  const whole = classes.length > 1
+    ? [{ key: WHOLE, name: t("Hela byggnaden", "The whole building"), count: classes.reduce((sum, c) => sum + c.count, 0), classes }]
+    : [];
+  return [...whole, ...classes];
+}
+
+function refreshClasses() {
+  const classes = choices();
   const select = $(".sp-class");
   const wanted = current.key ?? kept.class;
-  select.innerHTML = `<option value="">${t("Välj IFC-klass…", "Choose IFC class…")}</option>`
+  // With a model open the table is never of nothing (user, 2026-11-11): the list has no "choose", and what
+  // was last chosen - or, with nothing chosen yet or a class the models no longer have, the first of the list,
+  // the whole building - is read at once.
+  select.innerHTML = (classes.length === 0 ? `<option value="">${t("Välj IFC-klass…", "Choose IFC class…")}</option>` : "")
     + classes.map((c) => `<option value="${c.key}">${c.name} (${c.count})</option>`).join("");
   select.disabled = classes.length === 0;
   $(".sp-model-hint").hidden = viewer.getModels().length > 0 || opening > 0;
-  const found = classes.find((c) => c.key === wanted);
+  const found = classes.find((c) => c.key === wanted) ?? classes[0];
   select.value = found ? found.key : "";
-  if (found && (found.key !== current.key || found.count !== current.rows.length)) {
+  if (found && (found.key !== current.key || found.count !== current.count)) {
     void readClass(found);
   } else if (!found && current.key) {
-    current = { key: null, name: "", rows: [], byGuid: new Map() };
+    current = NOTHING();
     table.setData({ columns: [], rows: [], emptyText: emptyText() });
     void applyRows();
   } else if (!found) {
@@ -427,30 +451,53 @@ function emptyText() {
     return sheetInfo.marked === 0
       ? t("Ritningen har inga ElementId: den är inte exporterad från Revit med id:n, eller har gått genom ett annat program. Avmarkera rutan för att se alla.",
         "The sheet has no ElementIds: it was not exported from Revit with ids, or has been through another program. Untick the box to see all.")
-      : t(`Ritningen ritar ingen ${current.name}. Avmarkera rutan för att se alla.`, `The sheet draws no ${current.name}. Untick the box to see all.`);
+      : current.key === WHOLE
+        ? t("Ritningen ritar inget av modellens element. Avmarkera rutan för att se alla.", "The sheet draws none of the model's elements. Untick the box to see all.")
+        : t(`Ritningen ritar ingen ${current.name}. Avmarkera rutan för att se alla.`, `The sheet draws no ${current.name}. Untick the box to see all.`);
   }
   return t("Klassen har inga element.", "The class has no elements.");
 }
 
+/**
+ * Reads what was chosen (`choices`) into the table: a class, or the whole
+ * building - every class in turn, each row then saying which class it is of.
+ * A class at a time and not all the elements at once: what is read of a class
+ * is let go of when its rows are made.
+ */
 async function readClass(found) {
   const mine = ++reading;
-  current = { key: found.key, name: found.name, rows: [], byGuid: new Map() };
+  const whole = found.key === WHOLE;
+  current = {
+    ...NOTHING(),
+    key: found.key,
+    // The whole building is no class: a name for the files and the sheet it is written to, and for one row of it.
+    name: whole ? t("Alla klasser", "All classes") : found.name,
+    unit: whole ? t("element", "elements") : found.name,
+    count: found.count,
+    classes: whole ? found.classes.map((c) => c.name) : null,
+  };
   kept.class = found.key;
   save();
   pick = null;
   $(".sp-saved").hidden = true;
   $(".sp-count").textContent = t("läser …", "reading …");
-  const items = await viewer.readClass(found.key, {
-    progress: (done, total) => {
-      if (mine === reading) {
-        $(".sp-count").textContent = t(`läser ${done} av ${total}`, `reading ${done} of ${total}`);
-      }
-    },
-  });
-  if (mine !== reading) {
-    return;
+  const builder = tableBuilder({ classes: whole ? new Map(found.classes.map((c) => [c.key, c.name])) : null });
+  let before = 0;
+  for (const one of whole ? found.classes : [found]) {
+    const items = await viewer.readClass(one.key, {
+      progress: (done) => {
+        if (mine === reading) {
+          $(".sp-count").textContent = t(`läser ${before + done} av ${found.count}`, `reading ${before + done} of ${found.count}`);
+        }
+      },
+    });
+    if (mine !== reading) {
+      return;
+    }
+    builder.add(items);
+    before += one.count;
   }
-  const built = buildTable(items);
+  const built = builder.table();
   current.rows = built.rows;
   current.byGuid = new Map(built.rows.map((row) => [row.guid, row]));
   // A room is only drawn when it is what the table is about: it hides the building otherwise.
@@ -459,7 +506,14 @@ async function readClass(found) {
   if (mine !== reading) {
     return;
   }
-  table.setData({ columns: built.columns, rows: listed(), unit: found.name, layout: kept.layouts[found.key], emptyText: emptyText() });
+  table.setData({
+    columns: built.columns,
+    rows: listed(),
+    unit: current.unit,
+    // The whole building starts out grouped on its classes, and without the columns only some classes have (rows.js).
+    layout: kept.layouts[found.key] ?? (whole ? wholeLayout(built.columns, built.rows) : undefined),
+    emptyText: emptyText(),
+  });
   await applyRows();
 }
 
@@ -494,6 +548,8 @@ function applyStates() {
   const lit = new Set(pick?.guids ?? []);
   sheet.setStates({ lit, checked });
   table.setStates({ lit, checked, hidden, selected: pick?.guid ?? null });
+  // The section tool's Box and Isolera are of what is lit: a row, a group of the table, what was clicked on the sheet.
+  viewer.setBoxTarget(pick ? pick.guids : null).catch(report);
   const mine = [...current.byGuid.keys()];
   const litOnly = mine.filter((guid) => lit.has(guid));
   const done = mine.filter((guid) => checked.has(guid) && !lit.has(guid));
@@ -506,16 +562,16 @@ function applyStates() {
   if (pick) {
     const here = sheetInfo ? pick.guids.filter((guid) => current.byGuid.get(guid) && onSheet(current.byGuid.get(guid))).length : 0;
     const what = pick.column ? `${pick.column} = ${pick.value || t("(saknas)", "(none)")} · ` : "";
-    chip.textContent = `${what}${pick.guids.length} ${current.name}` + (sheetInfo ? t(`, ${here} på ritningen`, `, ${here} on the sheet`) : "");
+    chip.textContent = `${what}${pick.guids.length} ${current.unit}` + (sheetInfo ? t(`, ${here} på ritningen`, `, ${here} on the sheet`) : "");
   }
 }
 
 // ------------------------------------------------------------- written out
 
 /**
- * What an export is told (mall.js): the class, the table as the person has
- * set it up - the columns shown, what it is grouped on, the rows listed - and
- * where it is from.
+ * What an export is told (mall.js): the class - or the classes of the whole
+ * building -, the table as the person has set it up - the columns shown, what
+ * it is grouped on, the rows listed - and where it is from.
  */
 function exportInput() {
   const arranged = table.arrangement;
@@ -523,7 +579,8 @@ function exportInput() {
     t,
     lang,
     className: current.name,
-    subclassed: hasSubclasses(current.name),
+    classes: current.classes,
+    subclassed: !current.classes && hasSubclasses(current.name),
     columns: arranged.columns,
     rows: arranged.rows,
     groupColumns: arranged.groupColumns,
@@ -588,12 +645,14 @@ function describe() {
   const rows = listed();
   // "Only what is on the sheet" is a question for a sheet: with none chosen it is not asked.
   $(".sp-only").hidden = sheetId === null;
-  $(".sp-only-text").textContent = t(`Bara ${current.name || "element"} på ritningen`, `Only ${current.name || "elements"} on the sheet`);
+  $(".sp-only-text").textContent = t(`Bara ${current.unit || "element"} på ritningen`, `Only ${current.unit || "elements"} on the sheet`);
   $(".sp-only-box").disabled = !sheetInfo;
   const count = $(".sp-count");
+  // How many of the columns are shown is said when some are not: the whole building starts out with most of them hidden.
+  const columns = table.columnCount < table.columnTotal ? t(`${table.columnCount} av ${table.columnTotal}`, `${table.columnCount} of ${table.columnTotal}`) : table.columnCount;
   count.textContent = current.key
-    ? t(`${rows.length} av ${current.rows.length} ${current.name} · ${table.columnCount} kolumner`,
-      `${rows.length} of ${current.rows.length} ${current.name} · ${table.columnCount} columns`)
+    ? t(`${rows.length} av ${current.rows.length} ${current.unit} · ${columns} kolumner`,
+      `${rows.length} of ${current.rows.length} ${current.unit} · ${columns} columns`)
     : "";
   $(".sp-export").disabled = !current.key;
   count.title = current.key && placed.size > 0
@@ -699,13 +758,13 @@ async function showSheet(id) {
 
 $(".sp-fit").addEventListener("click", () => sheet.fit());
 $(".sp-class").addEventListener("change", (event) => {
-  const found = viewer.getClasses().find((c) => c.key === event.target.value);
+  const found = choices().find((c) => c.key === event.target.value);
   hidden = new Set();
   if (found) {
     void readClass(found);
   } else {
     reading++;
-    current = { key: null, name: "", rows: [], byGuid: new Map() };
+    current = NOTHING();
     kept.class = null;
     save();
     pick = null;
@@ -818,7 +877,7 @@ function receive(message) {
       reading++;
       pick = null;
       hidden = new Set();
-      current = { key: null, name: "", rows: [], byGuid: new Map() };
+      current = NOTHING();
       fits = [];
       foreign = new Set();
       placed = new Map();

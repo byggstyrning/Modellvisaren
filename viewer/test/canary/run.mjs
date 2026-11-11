@@ -983,8 +983,11 @@ try {
     const grouped = await exported();
     const groupedCsv = new TextDecoder().decode(bytes(grouped, "csv"));
     const groupedLines = groupedCsv.split("\r\n");
-    expect(groupedLines[0].startsWith("type.Name,Name,") && groupedLines[0].endsWith(",st") && groupedLines.length === 3
-      && groupedLines[1].startsWith('Wall type 200,"Wall A, Wall B",') && groupedLines[1].endsWith(",2"), `grouped: ${groupedCsv.slice(0, 400)}`);
+    // No Name and no Tag: each wall has its own, and gathered they would be every wall's in one cell. Their storey is one.
+    const groupedHead = groupedLines[0].split(",");
+    expect(groupedHead[0] === "type.Name" && groupedHead.at(-1) === "st" && !groupedHead.includes("Name") && !groupedHead.includes("Tag")
+      && groupedLines.length === 3 && groupedLines[1].split(",")[groupedHead.indexOf("storey.Name")] === "Plan 1"
+      && groupedLines[1].startsWith("Wall type 200,") && groupedLines[1].endsWith(",2"), `grouped: ${groupedCsv.slice(0, 400)}`);
     const groupedMall = sheets(unzip(bytes(grouped, "mall")));
     expect(cell("A4", "GROUP").test(groupedMall.Mall) && cell("A5", "type.Name").test(groupedMall.Mall) && groupedMall.Mall.includes(">SUM</t>")
       && groupedMall.Mall.includes(">CONCAT</t>") && groupedMall.Mall.includes(">COUNT</t>") && groupedMall.Mall.includes(">st</t>")
@@ -1062,6 +1065,106 @@ try {
       `the right edges of the sum and of the numbers under it: ${seen.open.edges.join(", ")}`);
     expect(seen.after.columns === seen.before && seen.after.first === 250 && seen.after.shut && seen.after.sums === 0, `put back: ${JSON.stringify(seen.after)} (${seen.before} columns before)`);
     return `Wall type 200: ${seen.closed.group[1]} = ${seen.open.numbers.join(" + ")}, under a head of ${seen.closed.head.join()} px`;
+  });
+
+  await check("sheet-whole-building", "fragments' getSpatialStructure still gives the tree the engine reads an element's storey from (classes and items in turn, a storey's elements under it); and the page's first choice is the whole building: every class in one table, each row with its class, grouped on it to begin with, written out with the classes as its query", async () => {
+    const options = await sheetPage.evaluate(() => [...document.querySelectorAll(".sp-class option")].map((o) => ({ value: o.value, text: o.textContent })));
+    const classes = options.filter((o) => o.value && o.value !== "*");
+    const total = classes.reduce((sum, o) => sum + Number(/\((\d+)\)$/.exec(o.text)[1]), 0);
+    // First in the list, and no "choose a class" before it: with a model open the table is never of nothing.
+    expect(options[0].value === "*" && options[0].text === `Hela byggnaden (${total})` && classes.length > 1, `the choices begin: ${options.slice(0, 3).map((o) => o.text).join(" | ")}`);
+    await choose("*");
+    await sheetPage.waitForFunction(() => /kolumner/.test(document.querySelector(".sp-count").textContent), null, { timeout: 60000 });
+    const seen = await sheetPage.evaluate(async () => {
+      const sep = String.fromCharCode(0x2063);
+      const state = window.bench.page();
+      const value = (row, name) => row.values[`Attribut${sep}${name}`] ?? "";
+      const tally = {};
+      for (const row of state.rows) {
+        tally[value(row, "Klass")] = (tally[value(row, "Klass")] ?? 0) + 1;
+      }
+      const file = async (kind) => {
+        const made = await window.bench.export(kind);
+        let binary = "";
+        for (let at = 0; at < made.bytes.length; at += 0x8000) {
+          binary += String.fromCharCode(...made.bytes.subarray(at, at + 0x8000));
+        }
+        return { name: made.name, base64: btoa(binary) };
+      };
+      return {
+        rows: state.rows.length,
+        tally,
+        storeys: state.rows.map((row) => `${value(row, "Name")}: ${value(row, "Våning") || "-"}`),
+        buildings: state.rows.filter((row) => value(row, "Byggnad")).length,
+        count: document.querySelector(".sp-count").textContent,
+        chips: [...document.querySelectorAll(".tb-chip")].map((chip) => chip.textContent.replace("×", "").trim()),
+        groups: [...document.querySelectorAll(".tb-group .tb-value")].map((e) => e.textContent),
+        head: [...document.querySelectorAll(".tb-head .tb-cell[data-sort] .tb-column-name")].map((e) => e.textContent),
+        kept: JSON.parse(localStorage.getItem("modellvisaren.sheet.state") ?? "{}").layouts?.["*"] ?? null,
+        mall: await file("mall"),
+        csv: await file("csv"),
+      };
+    });
+    // The checks after this one are of the walls' table again, whatever is found here.
+    await choose("IFCWALL");
+    expect(seen.rows === total, `${seen.rows} rows of ${total} elements`);
+    expect(seen.tally.IfcWall === 2 && seen.tally.IfcSlab === 1 && Object.keys(seen.tally).length === classes.length, `rows by class: ${JSON.stringify(seen.tally)}`);
+    // The walls stand on the canary's one storey; with one building there is no column for it.
+    expect(seen.storeys.filter((s) => /^Wall [AB]: Plan 1$/.test(s)).length === 2 && seen.buildings === 0, `where they stand: ${seen.storeys.join(", ")}; ${seen.buildings} rows with a building`);
+    expect(seen.chips.join() === "Klass" && seen.head[0] === "Klass" && seen.head.includes("Våning") && seen.groups.length > 0 && seen.groups.every((g) => g in seen.tally),
+      `grouped on ${seen.chips.join()}, columns ${seen.head.join()}, groups ${seen.groups.join()}`);
+    // How it starts out is not kept as a choice of the person's.
+    expect(seen.kept === null, `kept for the whole building: ${JSON.stringify(seen.kept)}`);
+    const parts = unzip(new Uint8Array(Buffer.from(seen.mall.base64, "base64")));
+    const mall = parts.find((f) => f.name === "xl/worksheets/sheet1.xml").text;
+    const cell = (ref, text) => new RegExp(`<c r="${ref}"(?: s="\\d+")? t="inlineStr"><is><t xml:space="preserve">${text}</t>`);
+    const query = Object.keys(seen.tally).sort().join(", ");
+    expect(seen.mall.name === "Template Alla klasser.xlsx" && cell("B1", query).test(mall), `the mall ${seen.mall.name} asks for: ${/<c r="B1"[^>]*>.*?<t[^>]*>(.*?)<\/t>/.exec(mall)?.[1]}, wanted ${query}`);
+    expect(cell("A4", "GROUP").test(mall) && cell("A5", "class").test(mall) && mall.includes(">storey.Name</t>") && mall.includes(">COUNT</t>"), "the mall groups on the class, and has the storey as a column");
+    // What is written out is what the table lists: with the sheet open and its box ticked, the classes the sheet draws.
+    const csv = Buffer.from(seen.csv.base64, "base64").toString("utf8").split("\r\n");
+    expect(seen.csv.name === "canary - Alla klasser.csv" && csv[0].startsWith("class,") && csv.at(-2).endsWith(",2")
+      && csv.slice(1, -1).map((line) => line.split(",")[0]).join() === seen.groups.join(), `the CSV ${seen.csv.name}: ${csv.join(" / ")}; the table's groups: ${seen.groups.join()}`);
+    return `${seen.count}; ${Object.entries(seen.tally).map(([name, n]) => `${name} ${n}`).join(", ")}; walls on Plan 1`;
+  });
+
+  await check("sheet-box-and-isolate", "nothing of a dependency's: the section tool's Box and Isolera are of what is lit in the Ritning tab - off with nothing lit, and Isolera draws that alone in the model until it is pressed again", async () => {
+    const tools = () => sheetPage.evaluate(async () => {
+      const button = (name) => document.querySelector(`#viewer [data-mv="section-${name}"]`);
+      let drawn = 0;
+      for (const entry of window.bench.models()) {
+        const shown = await entry.model.visibleOf([...(await entry.model.drawnIds())]);
+        drawn += Array.from(shown).filter(Boolean).length;
+      }
+      return {
+        box: !button("box").disabled, isolate: !button("isolate").disabled, on: button("isolate").classList.contains("on"),
+        label: button("isolate").textContent.trim(), drawn, lit: window.bench.page().pick?.guids.length ?? 0, alone: window.bench.viewer.isolated?.length ?? 0,
+      };
+    });
+    const press = async () => {
+      await sheetPage.click('#viewer [data-mv="section-isolate"]');
+      await sheetPage.waitForTimeout(600);
+    };
+    const before = await tools();
+    expect(!before.box && !before.isolate && before.lit === 0 && before.label === "Isolera", `with nothing lit: ${JSON.stringify(before)}`);
+    // One wall, lit from the table.
+    await sheetPage.locator(".tb-row[data-guid] .tb-cell").first().click({ modifiers: ["Alt"] });
+    await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
+    await sheetPage.waitForTimeout(300);
+    const lit = await tools();
+    expect(lit.box && lit.isolate && !lit.on && lit.lit === 1, `with a wall lit: ${JSON.stringify(lit)}`);
+    await press();
+    const alone = await tools();
+    expect(alone.on && alone.alone === 1 && alone.drawn === 1, `isolated: ${JSON.stringify(alone)}, of ${lit.drawn} drawn before`);
+    // Lit off, the isolation stays until its button is pressed again.
+    await sheetPage.keyboard.press("Escape");
+    await sheetPage.waitForTimeout(300);
+    const kept = await tools();
+    expect(kept.on && kept.isolate && kept.drawn === 1 && kept.lit === 0, `after Esc: ${JSON.stringify(kept)}`);
+    await press();
+    const after = await tools();
+    expect(!after.on && !after.isolate && after.drawn === lit.drawn && after.alone === 0, `pressed again: ${JSON.stringify(after)}`);
+    return `1 of ${lit.drawn} drawn while isolated, all back after`;
   });
 
   await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {

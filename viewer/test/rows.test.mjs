@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, allGroupKeys, buildTable, columnKey, compareValues, displayList, elementIdOf, filterRows,
-  formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns, sumsOf,
+  ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, FILE_COLUMN, STOREY_COLUMN, TYPE_COLUMN, allGroupKeys, buildTable, columnKey, compareValues,
+  displayList, elementIdOf, filterRows, formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns, sumsOf,
+  tableBuilder, wholeLayout,
 } from "../src/sheet/rows.js";
 
 /** A property the model holds as a number (props.js marks it so), as text. */
@@ -168,4 +169,56 @@ test("the same element from two files is one row, each file filling what the oth
   assert.ok(columns.some((c) => c.name === "Modell"));
   // Elements without a GlobalId are never one another.
   assert.equal(buildTable([{ guid: "", file: "a.ifc", attributes: [], groups: [] }, { guid: "", file: "a.ifc", attributes: [], groups: [] }]).rows.length, 2);
+});
+
+/** An element as the viewer reads one with its class: where it stands is said with it. */
+const element = (guid, category, name, storey, building, properties = []) => ({
+  guid, category, model: 1, file: "a.ifc", type: "", storey, building,
+  attributes: [{ name: "Name", value: name }],
+  groups: properties.length > 0 ? [{ name: "BIP", origin: "instance", properties }] : [],
+});
+
+test("where an element stands is a column: its storey always, its building only where there are several", () => {
+  const one = buildTable([element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1"), element("w2", "IFCWALL", "Vägg 2", "Plan 2", "Hus 1"), element("w3", "IFCWALL", "Vägg 3", "", "")]);
+  // One building: the same on every row, so no column; and no class, in a table of one.
+  assert.deepEqual(one.columns.map((c) => c.name), ["Name", STOREY_COLUMN]);
+  assert.deepEqual(one.rows.map((r) => r.values[columnKey(ATTRIBUTES, STOREY_COLUMN)]), ["Plan 1", "Plan 2", undefined]);
+  const two = buildTable([element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1"), element("w2", "IFCWALL", "Vägg 2", "Plan 1", "Hus 2"), element("w3", "IFCWALL", "Vägg 3", "", "")]);
+  assert.deepEqual(two.columns.map((c) => c.name), ["Name", BUILDING_COLUMN, STOREY_COLUMN]);
+  assert.deepEqual(two.rows.map((r) => r.values[columnKey(ATTRIBUTES, BUILDING_COLUMN)]), ["Hus 1", "Hus 2", undefined]);
+});
+
+test("the whole building is put together a class at a time, and every row says which class it is of", () => {
+  const classes = new Map([["IFCWALL", "IfcWall"], ["IFCDOOR", "IfcDoor"]]);
+  const walls = [element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1", [{ name: "TypeID", value: "IV01" }]), element("w2", "IFCWALL", "Vägg 2", "Plan 2", "Hus 1")];
+  const doors = [element("d1", "IFCDOOR", "Dörr 1", "Plan 1", "Hus 1", [{ name: "FireRating", value: "EI30" }])];
+  const built = tableBuilder({ classes }).add(walls).add(doors).table();
+  // The class first; then as any table.
+  assert.deepEqual(built.columns.map((c) => `${c.group} ${c.name}`), ["Attribut Klass", "Attribut Name", "Attribut Våning", "BIP FireRating", "BIP TypeID"]);
+  assert.deepEqual(built.rows.map((r) => [r.guid, r.values[columnKey(ATTRIBUTES, CLASS_COLUMN)]]), [["w1", "IfcWall"], ["w2", "IfcWall"], ["d1", "IfcDoor"]]);
+  // In parts or all at once, it is the same table.
+  assert.deepEqual(buildTable([...walls, ...doors], { classes }), built);
+  // A class the list does not have is said as the model writes it.
+  assert.equal(buildTable([element("x", "IFCPILE", "Påle", "", "")], { classes }).rows[0].values[columnKey(ATTRIBUTES, CLASS_COLUMN)], "IFCPILE");
+});
+
+test("the whole building starts out grouped on its classes, without the columns only some of them have", () => {
+  const classes = new Map([["IFCWALL", "IfcWall"], ["IFCDOOR", "IfcDoor"]]);
+  const all = (n, extra = []) => [{ name: "TypeID", value: `T${n}` }, ...extra];
+  const { columns, rows } = buildTable([
+    element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1", all(1, [{ name: "LoadBearing", value: "TRUE" }])),
+    element("w2", "IFCWALL", "Vägg 2", "", "", all(2)),
+    element("w3", "IFCWALL", "Vägg 3", "", "", all(3)),
+    element("d1", "IFCDOOR", "Dörr 1", "", "", all(4, [{ name: "FireRating", value: "EI30" }])),
+    element("d2", "IFCDOOR", "Dörr 2", "", "", all(5, [{ name: "FireRating", value: "EI30" }])),
+  ], { classes });
+  const layout = wholeLayout(columns, rows);
+  assert.deepEqual(layout.groupBy, [columnKey(ATTRIBUTES, CLASS_COLUMN)]);
+  assert.equal(layout.sort, null);
+  // TypeID is on every row and stays; a rating two of five have and a property one has are not shown. The storey
+  // one row in five has is: where an element stands is shown whatever the count.
+  assert.deepEqual(layout.hiddenColumns, [columnKey("BIP", "FireRating"), columnKey("BIP", "LoadBearing")]);
+  // A table of one class has no class to group on.
+  const single = buildTable([element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1")]);
+  assert.deepEqual(wholeLayout(single.columns, single.rows).groupBy, []);
 });

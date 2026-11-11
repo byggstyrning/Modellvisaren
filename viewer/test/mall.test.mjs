@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, columnKey } from "../src/sheet/rows.js";
+import { ATTRIBUTES, CLASS_COLUMN, FILE_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey } from "../src/sheet/rows.js";
 import { PREFIX, ROWS as MALL_ROWS, buildExport, fileName } from "../src/sheet/mall.js";
 import { STYLES } from "../src/sheet/xlsx.js";
 import { unzip } from "./unzip.mjs";
@@ -144,23 +144,26 @@ test("the mall is the pipeline's template, cell for cell: the query, and a type 
 });
 
 test("a grouped table is written as it is grouped, and its mall says the grouping in the template's words", async () => {
-  const grouped = input({ groupColumns: [TYPE] });
+  // A third door with the first one's class: a value doors share.
+  const rows = [...ROWS, row("g4", [[NAME, "Dörr 4"], [TYPE, "D10"], [AREA, 1.5], [FIRE, "EI30"]])];
+  const grouped = input({ rows, groupColumns: [TYPE] });
   const sheets = sheetsOf((await buildExport("xlsx", grouped)).bytes);
   assert.deepEqual(cellsOf(sheets.IfcDoor), [
-    ["type.Name", "Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "st"],
-    // The group's names and classes once each, its area added, and how many it holds.
-    ["D10", "Dörr 1, Dörr 3", 4.2, "EI30, EI60", 2],
+    // No Name: every door has its own, and a group's row would be all of them in one cell.
+    ["type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "st"],
+    // The group's area added, its classes once each, and how many it holds.
+    ["D10", 5.7, "EI30, EI60", 3],
     // The elements without a type are a group too, and it is last.
-    ["", "0101", 1.9, "", 1],
+    ["", 1.9, "", 1],
   ]);
   const mall = sheetsOf((await buildExport("mall", grouped)).bytes).Mall;
   assert.equal(mall, sheets.Mall);
   const read = asThePipelineReads(mall);
-  assert.deepEqual(read.types, ["GROUP", "CONCAT", "SUM", "CONCAT", "COUNT"]);
-  assert.deepEqual(read.names, ["type.Name", "Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "st"]);
-  assert.ok(mall.includes('sqref="A4:E4"'));
+  assert.deepEqual(read.types, ["GROUP", "SUM", "CONCAT", "COUNT"]);
+  assert.deepEqual(read.names, ["type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "st"]);
+  assert.ok(mall.includes('sqref="A4:D4"'));
   assert.equal(new TextDecoder().decode((await buildExport("csv", grouped)).bytes),
-    'type.Name,Name,BaseQuantities.GrossArea,"""Brand (BBR)"".Klass",st\r\nD10,"Dörr 1, Dörr 3",4.2,"EI30, EI60",2\r\n,0101,1.9,,1\r\n');
+    'type.Name,BaseQuantities.GrossArea,"""Brand (BBR)"".Klass",st\r\nD10,5.7,"EI30, EI60",3\r\n,1.9,,1\r\n');
 });
 
 test("grouped on a column that is not shown, and a number the table does not sum gets its greatest", async () => {
@@ -185,8 +188,8 @@ test("in English the sheet and the count are named in English, and the template'
   assert.deepEqual(Object.keys(sheets), ["Template"]);
   const rows = cellsOf(sheets.Template);
   assert.deepEqual([rows[0][0], rows[2][0]], ["IFC Query:", "IFC Excel Table:"]);
-  assert.deepEqual(rows[3], ["GROUP", "CONCAT", "SUM", "CONCAT", "COUNT"]);
-  assert.equal(rows[4][4], "count");
+  assert.deepEqual(rows[3], ["GROUP", "SUM", "COUNT"]);
+  assert.deepEqual(rows[4], ["type.Name", "BaseQuantities.GrossArea", "count"]);
 });
 
 test("what the IFC does not hold is in the table last, and not in the mall", async () => {
@@ -204,6 +207,32 @@ test("what the IFC does not hold is in the table last, and not in the mall", asy
   // A class with none under it is asked for by its name alone.
   assert.equal(read.query, "IfcDoor");
   assert.deepEqual(read.names, ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "GlobalId"]);
+});
+
+test("the whole building is written as any table: its classes in the query, and the class and the storey as columns", async () => {
+  const KLASS = column(ATTRIBUTES, CLASS_COLUMN);
+  const STOREY = column(ATTRIBUTES, STOREY_COLUMN);
+  const at = (r, klass, storey) => ({ ...r, values: { ...r.values, [KLASS.key]: klass, [STOREY.key]: storey } });
+  const rows = [at(ROWS[0], "IfcDoor", "Plan 2"), at(ROWS[1], "IfcWindow", "Plan 10"), at(ROWS[2], "IfcDoor", "Plan 10")];
+  const whole = input({ className: "Alla klasser", classes: ["IfcWindow", "IfcDoor"], subclassed: false, columns: [KLASS, NAME, AREA], rows, groupColumns: [STOREY, KLASS] });
+  // Named for what it is, not for a class.
+  const mall = await buildExport("mall", whole);
+  assert.equal(mall.name, "Template Alla klasser.xlsx");
+  const table = await buildExport("xlsx", whole);
+  assert.equal(table.name, "A-40-V-02 - Alla klasser.xlsx");
+  const sheets = sheetsOf(table.bytes);
+  assert.deepEqual(Object.keys(sheets), ["Alla klasser", "Mall"]);
+  const read = asThePipelineReads(sheets.Mall);
+  assert.equal(read.query, "IfcDoor, IfcWindow");
+  assert.deepEqual(read.types, ["GROUP", "GROUP", "CONCAT", "SUM", "COUNT"]);
+  assert.deepEqual(read.names, ["storey.Name", "class", "Name", "BaseQuantities.GrossArea", "st"]);
+  assert.deepEqual(cellsOf(sheets["Alla klasser"]), [
+    ["storey.Name", "class", "Name", "BaseQuantities.GrossArea", "st"],
+    // Plan 2 before Plan 10: the digits of a storey's name as a number.
+    ["Plan 2", "IfcDoor", "Dörr 1", 2.1, 1],
+    ["Plan 10", "IfcDoor", "Dörr 3", 2.1, 1],
+    ["Plan 10", "IfcWindow", "0101", 1.9, 1],
+  ]);
 });
 
 test("a table with no rows is still a mall: its columns", async () => {

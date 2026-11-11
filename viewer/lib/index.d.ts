@@ -114,6 +114,8 @@ export interface ViewerEvents {
   ready: { format: string };
   /** The section box was turned on, moved, resized or turned off. `box` is where it is, in the scene. */
   "section-box": { on: boolean; box: { min: [number, number, number]; max: [number, number, number] } | null };
+  /** Isolera was pressed, or isolate() called: the elements that alone are drawn, or null. */
+  isolate: { guids: string[] | null };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   failed: { id?: string | number; message: string };
@@ -142,7 +144,13 @@ export interface Viewer {
   /** The IFC classes with drawn elements, across the models or the opens `models` names, the largest first. `key` is upper case (IFCWALL), `name` as the schema writes it (IfcWall). */
   getClasses(options?: { models?: readonly (string | number)[] }): { key: string; name: string; count: number }[];
   /** Every drawn element of a class, read as a click reads one, 500 at a time; `model` is the id of the open it is from. */
-  readClass(key: string, options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<(Item & { model: string | number })[]>;
+  readClass(key: string, options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<(Item & {
+    model: string | number;
+    /** The Name of the IfcBuildingStorey it stands on, from the model's spatial structure; "" where it is on none. */
+    storey: string;
+    /** The Name of the IfcBuilding it is in; "" where it is in none. */
+    building: string;
+  })[]>;
   /** The named attributes of every drawn element, without its property sets (one attribute of a whole model: its Tags). */
   readAttributes(names: readonly string[], options?: { progress?(done: number, total: number): void; models?: readonly (string | number)[] }): Promise<{ guid: string; model: string | number; values: Record<string, string> }[]>;
   /** The elements' geometry in the scene, by GlobalId: triangles, nine numbers each (three corners, x y z, metres, Y up). */
@@ -167,6 +175,10 @@ export interface Viewer {
   /** The elements' boxes in the scene, by GlobalId, from every model. */
   boxesOfGuids(guids: readonly string[]): Promise<Map<string, { min: [number, number, number]; max: [number, number, number] }>>;
   readonly sectionBoxOn: boolean;
+  /** Draws only these elements (the tool's Isolera, from code), on top of showOnlyGuids and the filter; null draws the rest again. */
+  isolate(guids: readonly string[] | null): Promise<void>;
+  /** The isolated elements, by GlobalId, or null. */
+  readonly isolated: readonly string[] | null;
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;

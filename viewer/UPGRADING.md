@@ -84,6 +84,8 @@ whose shape is not a public promise and changed between major versions (the path
 | `sheet-optional` | nothing of a dependency's: without a sheet the page is the model and the table | `sheet/sheet-page.js`, `sheet.css` (`sp-no-sheet`) |
 | `sheet-as-the-app` | nothing of a dependency's: the page's messages with the app, played by a stand-in `chrome.webview` (`test/canary/as-app.mjs`), which the bench's own way in does not exercise | `sheet/sheet-page.js`, `host.js`, `app/Views/ModelViewer.xaml.cs` |
 | `sheet-table-groups-and-checks` | nothing of a dependency's: the table and the kept state | `sheet/table.js` |
+| `sheet-whole-building` | fragments' `getSpatialStructure()` still gives a tree in which a level of classes (a `category`, no `localId`) alternates with a level of items (a `localId`), a storey's elements under it - which is how an element's storey is read; and nothing of a dependency's: the whole building as the page's first choice, every class in one table, grouped on the class to begin with, written out with the classes as its query | `engine/model.js` (`placesOf`), `viewer.js` (`readClass`), `sheet/rows.js` (`tableBuilder`, `wholeLayout`), `sheet/sheet-page.js` (`choices`, `readClass`), `sheet/ifccsv.js` (`queryOf`) |
+| `sheet-box-and-isolate` | nothing of a dependency's: the section tool's Box and Isolera follow what is lit in the Ritning tab, and Isolera draws that alone until pressed again | `viewer.js` (`isolate`, `setBoxTarget`, `applyVisibility`), `markup.js`, `sheet/sheet-page.js` (`applyStates`) |
 | `sheet-table-first-column-sum` | nothing of a dependency's: with a summed column shown first, a group's row and the total's show its sum beside their label, over the elements' numbers (flex and text-overflow in one cell) | `sheet/table.js` (`lineLayout`, `labelCell`), `sheet.css` (`tb-with-sum`) |
 | `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; nothing of a dependency's, but of the pipeline's: the mall is its template's cells (the query in B1, types in row 4, names in row 5, an empty row 6 and nothing under it), named `Template <class>.xlsx`; the table's own grouping control is what the export groups on; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `sheet/mall.js`, `sheet/ifccsv.js` (`designOf`), `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
 | `sheet-export-as-the-app` | nothing of a dependency's: in the app the file is POSTed to `./export/{name}` and the answer says where it was saved; `reveal` asks the app to show it | `host.js` (`saveFile`), `sheet/sheet-page.js` (`exportTable`), `app/Views/ModelViewer.xaml.cs` (`SaveExport`) |
@@ -99,7 +101,11 @@ which no check in the release can see, because the release has no Python:
 - how the selector reads an attribute path (`get_element_grammar`, `_get_element_value`): which characters a
   name can hold as it stands, that a quoted name loses its backslashes, the words it reads as its own (`type`,
   `count`, `class` ...), that a property named `id` is thrown away, and that `count` is 1 for an element;
-- the `query:` facet, which is how the mall asks for one class without its subclasses;
+- the `query:` facet, which is how the mall asks for one class without its subclasses; that several classes
+  in one query (`IfcDoor, IfcWindow`) are every element of any of them, which is the whole building's query;
+  and the selector's words `class`, `storey` and `building`, which are the columns *Klass*, *Våning* and
+  *Byggnad* (`storey.Name` must be the storey fragments' spatial structure gives the same element, or the two
+  tables differ);
 - `IfcCsv.export` with `output=None, format=None`: the values are then in `results`, a row an element with the
   GlobalId first, and what it writes for a missing value, yes and no, and a list;
 - IfcCSV's own grouping (`group_results`), for what a mall may ask of a pipeline built on it: `MAX`, `MIN` and

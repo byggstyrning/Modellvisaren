@@ -19,7 +19,9 @@
  * what is said here about grouping and order is said there again, in Python.
  */
 
-import { ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, compareValues, numericColumns, summedColumns } from "./rows.js";
+import {
+  ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, FILE_COLUMN, STOREY_COLUMN, TYPE_COLUMN, compareValues, numericColumns, summedColumns,
+} from "./rows.js";
 
 /** The IfcCSV the spellings were last checked against (tools/check_ifccsv.py). */
 export const CHECKED_WITH = "IfcCSV 0.9.0, IfcOpenShell 0.9.0";
@@ -97,8 +99,12 @@ export function keyOf(name, asPattern = false) {
 /**
  * What a column of the table is in the IFC, and how IfcCSV is asked for it:
  * `{ attribute, from }`. `from` is "attribute" (the element's own), "type"
- * (the name of its type) or "set" (a property or a quantity, on the element or
- * on its type); `attribute` is then IfcCSV's path to it. Two kinds of column
+ * (the name of its type), "class" (its IFC class), "storey" or "building"
+ * (the name of the one it stands in) or "set" (a property or a quantity, on
+ * the element or on its type); `attribute` is then IfcCSV's path to it.
+ * `type`, `class`, `storey` and `building` are IfcCSV's own words: put to the
+ * real one, `class` gave IfcWallStandardCase, `storey.Name` Plan 13 and
+ * `building.Name` Hus 2 for a wall of an SBUF export. Two kinds of column
  * IfcCSV cannot give, and `attribute` is null: "file" (the file a row is from,
  * which no IFC says of itself) and "unreadable" (a property named `id`: IfcCSV
  * keeps the set's own id under that name and throws the property away).
@@ -110,6 +116,15 @@ export function attributeOf(column, attributes = new Set()) {
   if (column.group === ATTRIBUTES) {
     if (column.name === TYPE_COLUMN) {
       return { attribute: "type.Name", from: "type" };
+    }
+    if (column.name === CLASS_COLUMN) {
+      return { attribute: "class", from: "class" };
+    }
+    if (column.name === STOREY_COLUMN) {
+      return { attribute: "storey.Name", from: "storey" };
+    }
+    if (column.name === BUILDING_COLUMN) {
+      return { attribute: "building.Name", from: "building" };
     }
     if (column.name === FILE_COLUMN) {
       return { attribute: null, from: "file" };
@@ -129,15 +144,27 @@ export function attributeOf(column, attributes = new Set()) {
  * class and no other: where the schema has classes under this one
  * (`subclassed`), the query also asks for the class by name.
  *
+ * A table of SEVERAL classes, the whole building, names them (`classes`):
+ * `IfcDoor, IfcWindow` is every door and every window (put to the real one:
+ * 171 + 198 = 369), each class with the classes under it. Not `IfcElement` or
+ * `IfcProduct`, which would be shorter and fit any model: of an SBUF export's
+ * 7 784 IfcProduct, 1 030 are openings and 683 ports, which no table of a
+ * building lists, and its 304 rooms are no IfcElement.
+ *
  * NOT said, because the query cannot say it: the table lists what is drawn,
  * IfcCSV every element of the class. An element without a shape is in IfcCSV's
  * table and not in the app's (four IfcCovering of 2 113 in one real file, each
  * with a shape definition that holds no shape, so `Representation != NULL`
- * does not tell them apart). The mall says so in words.
+ * does not tell them apart).
  */
-export function queryOf(name, { subclassed = false } = {}) {
+export function queryOf(name, { subclassed = false, classes = null } = {}) {
   // The grammar wants `Ifc` in that case; the class after it is found whatever its case.
-  const cls = /^Ifc\w+$/.test(name) ? name : `Ifc${String(name).replace(/^ifc/i, "")}`;
+  const spelled = (cls) => (/^Ifc\w+$/.test(cls) ? cls : `Ifc${String(cls).replace(/^ifc/i, "")}`);
+  if (classes?.length > 0) {
+    // In the order of their names: the same classes are the same query, whichever has the most elements.
+    return [...new Set(classes.map(spelled))].sort().join(", ");
+  }
+  const cls = spelled(name);
   return subclassed ? `${cls}, query:class=${cls}` : cls;
 }
 
@@ -169,6 +196,13 @@ export const TYPES = ["GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES
  * of: IfcCSV's own MAX stops on a group without one (`max()` of nothing, seen
  * on a real table), and a mall is not to stop the pipeline on the very model
  * it was set up with. Such a column is CONCAT.
+ *
+ * A column in which EVERY ELEMENT HAS A VALUE OF ITS OWN - a name, a Tag - is
+ * not in a grouped table at all: gathered, it is every element's value in one
+ * cell (the names of 2 109 coverings outgrew what an Excel cell holds), and
+ * the one word that said "these differ", VARIES, is not the pipeline's. It
+ * stays where no group holds more than one of its values: then a cell is one
+ * element's, as in a table of elements.
  *
  * NOT GROUPED, a row is an element: the columns shown and the GlobalId last,
  * every one of them GROUP. Each element is then a group of its own, which is
@@ -214,10 +248,30 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
     const groupOf = rows.map((row) => groupKey(groupColumns.map((c) => valueOf(row, c))));
     const groups = new Set(groupOf).size;
     const inEveryGroup = (c) => new Set(groupOf.filter((_, r) => typeof valueOf(rows[r], c) === "number")).size === groups;
+    // No two elements share a value of the column, and some group holds more than one of them.
+    const aValueEach = (c) => {
+      const values = new Set();
+      const held = new Map();
+      let filled = 0;
+      let most = 0;
+      rows.forEach((row, r) => {
+        const value = valueOf(row, c);
+        if (value !== "") {
+          filled++;
+          values.add(`${typeof value}${value}`);
+          const count = (held.get(groupOf[r]) ?? 0) + 1;
+          held.set(groupOf[r], count);
+          most = Math.max(most, count);
+        }
+      });
+      return values.size === filled && most > 1;
+    };
+    const typeOf = (c) => (summed.has(c.key) ? "SUM" : numeric.has(c.key) && inEveryGroup(c) ? "MAX" : "CONCAT");
     specs = [
       ...groupColumns.map((c) => spec(c, "GROUP")),
       ...columns.filter((c) => !keys.has(c.key))
-        .map((c) => spec(c, summed.has(c.key) ? "SUM" : numeric.has(c.key) && inEveryGroup(c) ? "MAX" : "CONCAT")),
+        .map((c) => spec(c, typeOf(c)))
+        .filter((s) => !(s.type === "CONCAT" && aValueEach(s.column))),
       { type: "COUNT", name: count, attribute: count, from: "count", column: null },
     ];
   } else {

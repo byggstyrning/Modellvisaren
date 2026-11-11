@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, columnKey } from "../src/sheet/rows.js";
+import { ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, FILE_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey } from "../src/sheet/rows.js";
 import { TYPES, attributeOf, designOf, keyOf, queryOf, tableOf, toCsv } from "../src/sheet/ifccsv.js";
 
 const column = (group, name) => ({ key: columnKey(group, name), group, name });
@@ -26,6 +26,10 @@ test("a column is an attribute, the type's name, or a property of a set - or som
   assert.deepEqual(attributeOf(column(ATTRIBUTES, "Name")), { attribute: "Name", from: "attribute" });
   assert.deepEqual(attributeOf(column(ATTRIBUTES, "OverallHeight")), { attribute: "OverallHeight", from: "attribute" });
   assert.deepEqual(attributeOf(column(ATTRIBUTES, TYPE_COLUMN)), { attribute: "type.Name", from: "type" });
+  // What it is and where it stands, in IfcCSV's own words.
+  assert.deepEqual(attributeOf(column(ATTRIBUTES, CLASS_COLUMN)), { attribute: "class", from: "class" });
+  assert.deepEqual(attributeOf(column(ATTRIBUTES, STOREY_COLUMN)), { attribute: "storey.Name", from: "storey" });
+  assert.deepEqual(attributeOf(column(ATTRIBUTES, BUILDING_COLUMN)), { attribute: "building.Name", from: "building" });
   assert.deepEqual(attributeOf(column("Pset_WallCommon", "FireRating")), { attribute: "Pset_WallCommon.FireRating", from: "set" });
   assert.deepEqual(attributeOf(column("BaseQuantities", "GrossArea")), { attribute: "BaseQuantities.GrossArea", from: "set" });
   assert.deepEqual(attributeOf(column("Door_Solid:D10/21 med tröskel", "Panel Operation")),
@@ -48,6 +52,15 @@ test("the query is the class, and the class alone where the schema has classes u
   assert.equal(queryOf("IfcWall", { subclassed: true }), "IfcWall, query:class=IfcWall");
   // A class the schema's list does not have keeps its letters; the grammar only needs the Ifc.
   assert.equal(queryOf("IFCWALL"), "IfcWALL");
+});
+
+test("the whole building's query names its classes, in the order of their names", () => {
+  // Every element of any of them, each with the classes under it: no class is asked for alone.
+  assert.equal(queryOf("Alla klasser", { classes: ["IfcWallStandardCase", "IfcDoor", "IfcWall", "IfcDoor"] }), "IfcDoor, IfcWall, IfcWallStandardCase");
+  assert.equal(queryOf("Alla klasser", { subclassed: true, classes: ["IfcSpace"] }), "IfcSpace");
+  // No classes named: the one class, as before.
+  assert.equal(queryOf("IfcWall", { subclassed: true, classes: [] }), "IfcWall, query:class=IfcWall");
+  assert.equal(queryOf("IfcWall", { subclassed: true, classes: null }), "IfcWall, query:class=IfcWall");
 });
 
 const COLUMNS = [
@@ -97,22 +110,26 @@ test("the rows are ordered by their cells from the left, whatever order the tabl
   assert.deepEqual(tableOf(twins, ROWS).rows.map((r) => r[2]), ["g3", "g4", "g1", "g2"]);
 });
 
+/** The rows with a fire rating two of them share: a value that says something of a group. */
+const SHARED = ROWS.map((r) => (r.guid === "g3" ? { ...r, values: { ...r.values, [FIRE.key]: "EI30" } } : r));
+
 test("grouped, the design is a row a group: what it is grouped on, the rest gathered, and how many last", () => {
-  const design = designOf({ columns: COLUMNS, groupColumns: [TYPE], rows: ROWS });
+  const design = designOf({ columns: COLUMNS, groupColumns: [TYPE], rows: SHARED });
   assert.deepEqual(said(design), [
     // A sum where the table sums (an area), the greatest of any other number, and of text the group's values.
-    "GROUP type.Name", "CONCAT Name", "SUM BaseQuantities.GrossArea", 'CONCAT "Pset X"."Fire Rating"', "MAX BaseQuantities.Width", "COUNT st",
+    // No Name: every element has its own.
+    "GROUP type.Name", "SUM BaseQuantities.GrossArea", 'CONCAT "Pset X"."Fire Rating"', "MAX BaseQuantities.Width", "COUNT st",
     `CONCAT ${FILE_COLUMN}`, "CONCAT Odd · id",
   ]);
-  assert.deepEqual(design.columns.map((s) => s.from), ["type", "attribute", "set", "set", "set", "count", "file", "unreadable"]);
-  const table = tableOf(design, ROWS);
-  assert.deepEqual(table.headers, ["type.Name", "Name", "BaseQuantities.GrossArea", '"Pset X"."Fire Rating"', "BaseQuantities.Width", "st", FILE_COLUMN, "Odd · id"]);
+  assert.deepEqual(design.columns.map((s) => s.from), ["type", "set", "set", "set", "count", "file", "unreadable"]);
+  const table = tableOf(design, SHARED);
+  assert.deepEqual(table.headers, ["type.Name", "BaseQuantities.GrossArea", '"Pset X"."Fire Rating"', "BaseQuantities.Width", "st", FILE_COLUMN, "Odd · id"]);
   assert.deepEqual(table.rows, [
-    ["UT3a", 'say "hi", twice', 0, "two\r\nlines", 1010, 1, "a.ifc", ""],
-    // 13.35 + 0.30000000000000004 is 13.65, not 13.650000000000002; the names once each, in the one order of values.
-    ["UT5a", "Rum 9, Rum 101", 13.65, "EI30, EI60", 1010, 2, "a.ifc", "7"],
+    ["UT3a", 0, "EI30", 1010, 1, "a.ifc", ""],
+    // 13.35 + 0.30000000000000004 is 13.65, not 13.650000000000002; the ratings once each, in the one order of values.
+    ["UT5a", 13.65, "EI30, EI60", 1010, 2, "a.ifc", "7"],
     // The elements without a type are a group too, and it is last.
-    ["", "0101", 0.5, "", 900, 1, "a.ifc", ""],
+    ["", 0.5, "", 900, 1, "a.ifc", ""],
   ]);
   // The count's heading is the caller's to give.
   assert.equal(designOf({ columns: [NAME], groupColumns: [TYPE], rows: ROWS, count: "count" }).columns.at(-1).name, "count");
@@ -131,25 +148,41 @@ test("a column of numbers that a whole group lacks is not MAX: IfcCSV's own stop
 });
 
 test("grouped on two columns there is a row for every pair, the outer one first, and a hidden column can be grouped on", () => {
-  const design = designOf({ columns: [NAME, TYPE, AREA], groupColumns: [WIDTH, TYPE], rows: ROWS });
-  assert.deepEqual(said(design), ["GROUP BaseQuantities.Width", "GROUP type.Name", "CONCAT Name", "SUM BaseQuantities.GrossArea", "COUNT st"]);
-  assert.deepEqual(tableOf(design, ROWS).rows, [
-    [900, "", "0101", 0.5, 1],
-    [1010, "UT3a", 'say "hi", twice', 0, 1],
-    [1010, "UT5a", "Rum 9, Rum 101", 13.65, 2],
+  const design = designOf({ columns: [FIRE, TYPE, AREA], groupColumns: [WIDTH, TYPE], rows: SHARED });
+  assert.deepEqual(said(design), ["GROUP BaseQuantities.Width", "GROUP type.Name", 'CONCAT "Pset X"."Fire Rating"', "SUM BaseQuantities.GrossArea", "COUNT st"]);
+  assert.deepEqual(tableOf(design, SHARED).rows, [
+    [900, "", "", 0.5, 1],
+    [1010, "UT3a", "EI30", 0, 1],
+    [1010, "UT5a", "EI30, EI60", 13.65, 2],
   ]);
+});
+
+test("a column in which every element has a value of its own is not in a grouped table, unless a group is one element", () => {
+  // No two names alike, and the type UT5a has two elements: gathered, the column is every name in one cell. The
+  // ratings, three for three elements, are the same.
+  assert.deepEqual(said(designOf({ columns: [NAME, AREA, FIRE], groupColumns: [TYPE], rows: ROWS })), ["GROUP type.Name", "SUM BaseQuantities.GrossArea", "COUNT st"]);
+  // A value two elements share says something of a group: that column stays.
+  assert.deepEqual(said(designOf({ columns: [NAME, FIRE], groupColumns: [TYPE], rows: SHARED })), ["GROUP type.Name", 'CONCAT "Pset X"."Fire Rating"', "COUNT st"]);
+  // Grouped so that every group is one element, a name is that element's, and stays.
+  const ones = designOf({ columns: [NAME], groupColumns: [TYPE, AREA], rows: ROWS });
+  assert.deepEqual(said(ones), ["GROUP type.Name", "GROUP BaseQuantities.GrossArea", "CONCAT Name", "COUNT st"]);
+  assert.deepEqual(tableOf(ones, ROWS).rows.map((r) => r[2]), ['say "hi", twice', "Rum 9", "Rum 101", "0101"]);
+  // And a table of elements has every column shown.
+  assert.deepEqual(said(designOf({ columns: [NAME, FIRE], rows: ROWS })), ["GROUP Name", 'GROUP "Pset X"."Fire Rating"', "GROUP GlobalId"]);
 });
 
 test("every type means here what tools/table_from_mall.py makes of it", () => {
   // The app writes GROUP, SUM, MAX, CONCAT and COUNT; a mall can be changed by hand to any, and the script follows.
-  const design = designOf({ columns: [TYPE, AREA, WIDTH, FIRE, NAME], groupColumns: [TYPE], rows: ROWS });
+  const design = designOf({ columns: [TYPE, AREA, WIDTH], groupColumns: [TYPE], rows: ROWS });
   const set = (name, type) => {
     design.columns.find((s) => s.name === name).type = type;
   };
+  // Typed in by hand before the count, a column the app leaves out of a grouped table: the ratings, and a name.
+  design.columns.splice(-1, 0,
+    { type: "VARIES", name: '"Pset X"."Fire Rating"', attribute: '"Pset X"."Fire Rating"', from: "set", column: FIRE },
+    { type: "", name: "Name", attribute: "Name", from: "attribute", column: NAME });
   set("BaseQuantities.GrossArea", "AVERAGE");
   set("BaseQuantities.Width", "MIN");
-  set('"Pset X"."Fire Rating"', "VARIES");
-  set("Name", "");
   assert.deepEqual(tableOf(design, ROWS).rows, [
     ["UT3a", "", 1010, "two\r\nlines", 'say "hi", twice', 1],
     // The mean of 13.35 and 0.3; ratings that differ; and with no type, the first row's name.

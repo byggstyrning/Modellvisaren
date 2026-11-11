@@ -546,6 +546,10 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     get columnCount() {
       return columns.length;
     },
+    /** Every column there is, shown or not. */
+    get columnTotal() {
+      return allColumns.length;
+    },
     /**
      * The table as it is arranged now, for whoever writes it out: the columns
      * shown, the rows listed in their order (searched, sorted, group by group),
