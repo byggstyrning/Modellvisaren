@@ -125,6 +125,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .tb-group { font-weight: 500; }
 .tb-cell { flex: 0 0 auto; box-sizing: border-box; padding: 0 8px; line-height: 27px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--sp-border); }
 .tb-number { text-align: right; font-variant-numeric: tabular-nums; }
+/* The first column is a summed one: a group's label and the total's share its cell with that column's sum, which stands
+   at the right end, under the column's numbers (table.js lineLayout). */
+.tb-cell.tb-with-sum { display: flex; gap: 12px; }
+.tb-label-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tb-label-sum { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 .tb-th { display: flex; flex-direction: column; justify-content: center; line-height: 1.2; cursor: pointer; }
 .tb-th:hover { background: var(--sp-hover); }
 .tb-group-name { font-size: 10.5px; color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; }

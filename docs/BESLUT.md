@@ -484,7 +484,12 @@ plain JavaScript like the rest of the viewer:
 - The table (`sheet/table.js`, `sheet/rows.js`) is the portal's in what it does (grouping with sums, a click on
   a cell lights every row with that value, the eye, the checkmarks), drawn by hand and only the rows in view:
   a class of this app's choosing can hold tens of thousands of elements. Not the portal's React table: that
-  would have brought React, Tailwind and a second build into an app that has neither.
+  would have brought React, Tailwind and a second build into an app that has neither. The label of a group's
+  row, and of the total's, reaches up to the first summed column, so the sums stand in their columns; where
+  the first column shown is itself the summed one, the label and its sum share that column's cell, which is
+  made a column wider (`table.js` `lineLayout`). That is from 1.0.43: until then the label stood where that sum
+  was to stand, and a table of quantities alone - the set-up a mall is made from (25) - showed no area on any
+  group, though the file written from it had every one.
 - The library got the two calls the table needs, for any host: `getClasses()` and `readClass(key)`.
 
 Both pages now start WebView2 with `--disable-accelerated-2d-canvas` (they share one browser process, so one

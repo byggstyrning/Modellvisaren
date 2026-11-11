@@ -999,6 +999,71 @@ try {
     return `${made.xlsx.name}, ${made.csv.name}, ${made.mall.name}; grouped: ${groupedCsv.split("\r\n")[1].slice(0, 40)}`;
   });
 
+  await check("sheet-table-first-column-sum", "nothing of a dependency's: with a summed column shown first, a group's row and the total's show its sum beside their label, at the right end of a cell a column wider, over the elements' own numbers", async () => {
+    const seen = await sheetPage.evaluate(async () => {
+      const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+      const heads = () => [...document.querySelectorAll(".tb-head .tb-cell[data-sort]")];
+      const before = heads().length;
+      // Only the walls' length shown: a table of a quantity alone, as one is set up for a mall.
+      document.querySelector(".tb-gear").click();
+      await pause(50);
+      for (const box of document.querySelectorAll(".tb-columns-list input[type=checkbox]")) {
+        const keep = /Qto_WallBaseQuantities.Length$/.test(box.dataset.columnKey);
+        if (box.checked !== keep) {
+          box.click();
+          await pause(20);
+        }
+      }
+      const add = document.querySelector(".tb-add");
+      add.value = [...add.options].find((o) => o.textContent === "Typ").value;
+      add.dispatchEvent(new Event("change"));
+      await pause(100);
+      const group = document.querySelector(".tb-group");
+      const closed = {
+        head: heads().map((c) => `${c.querySelector(".tb-column-name").textContent} ${c.offsetWidth}`),
+        total: [document.querySelector(".tb-total .tb-label-text")?.textContent, document.querySelector(".tb-total .tb-label-sum")?.textContent],
+        group: [group?.querySelector(".tb-value")?.textContent, group?.querySelector(".tb-label-sum")?.textContent, group?.querySelector(".tb-group-label")?.offsetWidth],
+      };
+      // Opened, the group's sum stands over its elements' numbers: the same right edge.
+      group.querySelector(".tb-chevron").click();
+      await pause(100);
+      const right = (node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return Math.round(range.getBoundingClientRect().right);
+      };
+      const rows = [...document.querySelectorAll(".tb-row[data-guid]")];
+      const open = {
+        numbers: rows.map((row) => row.querySelector(".tb-cell").textContent),
+        // Of the rows that have a number: one of the canary's walls has no length.
+        edges: [document.querySelector(".tb-group .tb-label-sum"), ...rows.map((row) => row.querySelector(".tb-cell")).filter((cell) => cell.textContent)].map(right),
+      };
+      // Back as it was: not grouped, every column shown, the chooser shut.
+      document.querySelector(".tb-chip [data-ungroup]").click();
+      await pause(50);
+      document.querySelector(".tb-columns-all").click();
+      await pause(50);
+      document.querySelector(".tb-gear").click();
+      await pause(50);
+      return {
+        before, closed, open,
+        after: { columns: heads().length, first: heads()[0].offsetWidth, shut: document.querySelector(".tb-columns").hidden, sums: document.querySelectorAll(".tb-label-sum").length },
+      };
+    });
+    const number = (text) => Number(String(text).replace(/\s/g, "").replace(",", "."));
+    const sum = seen.open.numbers.reduce((total, text) => total + number(text), 0);
+    // The label's 250 and a column's 150.
+    expect(seen.closed.head.join() === "Length 400", `the head: ${seen.closed.head.join()}`);
+    expect(seen.open.numbers.length === 2 && sum > 0, `the walls' lengths: ${seen.open.numbers.join(" + ")}`);
+    expect(seen.closed.group[0] === "Wall type 200" && number(seen.closed.group[1]) === sum && seen.closed.group[2] === 400,
+      `the group's row: ${JSON.stringify(seen.closed.group)}, the walls' lengths add to ${sum}`);
+    expect(/^Totalt · 2 /.test(seen.closed.total[0] ?? "") && number(seen.closed.total[1]) === sum, `the total's row: ${JSON.stringify(seen.closed.total)}`);
+    expect(seen.open.edges.length >= 2 && seen.open.edges.every((edge) => Math.abs(edge - seen.open.edges[0]) <= 1),
+      `the right edges of the sum and of the numbers under it: ${seen.open.edges.join(", ")}`);
+    expect(seen.after.columns === seen.before && seen.after.first === 250 && seen.after.shut && seen.after.sums === 0, `put back: ${JSON.stringify(seen.after)} (${seen.before} columns before)`);
+    return `Wall type 200: ${seen.closed.group[1]} = ${seen.open.numbers.join(" + ")}, under a head of ${seen.closed.head.join()} px`;
+  });
+
   await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {
     const outline = sheetPage.locator(".sv-item").first();
     const box = await outline.boundingBox();

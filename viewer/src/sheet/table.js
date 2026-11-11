@@ -25,6 +25,31 @@ const OVERSCAN = 8;
 
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+/**
+ * How the table's lines are laid out, from the columns shown and which of them
+ * are summed: `{ widths, labelSpan, sumInLabel }`.
+ *
+ * The label of a group's row, and of the total's, reaches up to the first
+ * summed column, so the sums stay in their columns: across `labelSpan`
+ * columns. When the very FIRST column is the summed one there is nothing
+ * before it to reach across, and the label stood where its sum was to stand:
+ * a table of quantities alone, grouped on a column that is not shown, had no
+ * area on any group's row (seen in 1.0.42, the set-up a mall is made from).
+ * Then the two share the first column's cell, the label to the left and the
+ * sum at its right end, where that column's numbers stand (`sumInLabel`), and
+ * the column is a column's width wider, so the label keeps the room it has
+ * everywhere else.
+ */
+export function lineLayout(columns, summed) {
+  const firstSum = columns.findIndex((c) => summed.has(c.key));
+  const sumInLabel = firstSum === 0;
+  return {
+    widths: columns.map((c, i) => (i === 0 ? FIRST_WIDTH + (sumInLabel ? WIDTH : 0) : WIDTH)),
+    labelSpan: Math.max(1, firstSum < 0 ? columns.length : firstSum),
+    sumInLabel,
+  };
+}
+
 const EYE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.5 13.5 13.5 2.5" stroke="currentColor" stroke-width="1.4"/></svg>';
 const GEAR = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M9.1 1l.4 1.9c.4.1.8.3 1.200.5l1.600-1 1.300 1.300-1 1.600c.2.4.4.8.5 1.200l1.900.4v1.900l-1.900.4c-.1.4-.3.8-.5 1.200l1 1.600-1.300 1.300-1.600-1c-.4.2-.8.4-1.200.5L9.100 15H7l-.5-1.900c-.4-.1-.8-.3-1.200-.5l-1.600 1-1.300-1.300 1-1.600c-.2-.4-.4-.8-.5-1.200L1 9.100V7l1.900-.5c.1-.4.3-.8.5-1.200l-1-1.600 1.300-1.300 1.600 1c.4-.2.8-.4 1.200-.5L7 1h2.100ZM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>';
@@ -103,6 +128,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
   let totals = {};
   let widths = [];
   let labelSpan = 1;
+  let sumInLabel = false;
   /** The row a Shift+click on a checkbox ranges from. */
   let checkAnchor = null;
 
@@ -120,10 +146,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     groups = groupRows(shown, groupBy, summed, sort);
     list = displayList(shown, groups, expanded);
     totals = sumsOf(shown, summed);
-    widths = columns.map((c, i) => (i === 0 ? FIRST_WIDTH : WIDTH));
-    // A group's label reaches up to the first summed column, so the sums stay in their columns.
-    const firstSum = columns.findIndex((c) => summed.has(c.key));
-    labelSpan = Math.max(1, firstSum < 0 ? columns.length : firstSum);
+    ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed));
   }
 
   const lineWidth = () => widths.reduce((sum, w) => sum + w, 0) + PIN_WIDTH;
@@ -147,6 +170,22 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
       cell(summed.has(c.key) ? escape(formatCell(sums[c.key])) : "", widths[from + i], "tb-number")).join("");
   }
 
+  /**
+   * The first cell of a group's row and of the total's: its label, across the
+   * columns before the first summed one - and, where the first column is the
+   * summed one, that column's sum at the cell's right end (`lineLayout`).
+   */
+  function labelCell(label, sums, cls, title = "") {
+    const width = widths.slice(0, labelSpan).reduce((sum, w) => sum + w, 0);
+    if (!sumInLabel) {
+      return cell(label, width, cls, title);
+    }
+    return cell(
+      `<span class="tb-label-text">${label}</span><span class="tb-label-sum">${escape(formatCell(sums[columns[0].key]))}</span>`,
+      width, `${cls} tb-with-sum`, title,
+    );
+  }
+
   function renderHead() {
     head.style.width = `${lineWidth()}px`;
     head.innerHTML = columns.map((c, i) => {
@@ -159,10 +198,9 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
       <button type="button" class="tb-eye${hidden.size > 0 ? " tb-off" : ""}" data-eye-all title="${t("Visa alla igen", "Show all again")}">${hidden.size > 0 ? EYE_OFF : EYE}</button>
       <span class="tb-tick">✓</span></div>`;
 
-    const spanWidth = widths.slice(0, labelSpan).reduce((sum, w) => sum + w, 0);
     const done = shown.filter((r) => checked.has(r.guid)).length;
     total.style.width = `${lineWidth()}px`;
-    total.innerHTML = cell(`${t("Totalt", "Total")} · ${shown.length} ${escape(unit)}`, spanWidth, "tb-total-label")
+    total.innerHTML = labelCell(`${t("Totalt", "Total")} · ${shown.length} ${escape(unit)}`, totals, "tb-total-label")
       + sumCells(totals, labelSpan)
       + `<div class="tb-pin" style="width:${PIN_WIDTH}px"><span class="tb-count">${done}/${shown.length}</span></div>`;
   }
@@ -171,7 +209,6 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     const top = Math.max(0, scroll.scrollTop - body.offsetTop);
     const first = Math.max(0, Math.floor(top / ROW) - OVERSCAN);
     const last = Math.min(list.length, Math.ceil((top + scroll.clientHeight) / ROW) + OVERSCAN);
-    const spanWidth = widths.slice(0, labelSpan).reduce((sum, w) => sum + w, 0);
     let html = "";
     for (let i = first; i < last; i++) {
       const entry = list[i];
@@ -184,7 +221,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
           + `<span class="tb-value">${g.value === "" ? t("(saknas)", "(none)") : escape(g.value)}</span>`
           + `<span class="tb-muted"> · ${g.guids.length} ${escape(unit)}</span>`;
         html += `<div class="tb-row tb-group${allLit ? " tb-lit" : ""}" data-group="${escape(g.key)}">`
-          + cell(label, spanWidth, "tb-group-label", g.value).replace('style="', `style="padding-left:${8 + g.depth * 16}px;`)
+          + labelCell(label, g.sums, "tb-group-label", g.value).replace('style="', `style="padding-left:${8 + g.depth * 16}px;`)
           + sumCells(g.sums, labelSpan)
           + pin(g.guids, `g:${g.key}`)
           + "</div>";
