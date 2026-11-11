@@ -131,6 +131,14 @@ export function attributeOf(column, attributes = new Set()) {
     }
     return { attribute: column.name, from: "attribute" };
   }
+  if (column.kind === "material") {
+    // IfcCSV's own word: the names of the element's materials, a layer set's layer by layer, joined as the table joins them.
+    return { attribute: "materials.Name", from: "material" };
+  }
+  if (column.kind === "classification" || column.kind === "group") {
+    // IfcCSV gives an element's classifications as one list across every system, not a system a column.
+    return { attribute: null, from: column.kind };
+  }
   if (column.name === "id") {
     return { attribute: null, from: "unreadable" };
   }

@@ -26,9 +26,147 @@ export const ITEM_QUERY = {
     HasPropertySets: { attributes: true, relations: true },
     HasProperties: { attributes: true, relations: true },
     Quantities: { attributes: true, relations: true },
+    // What it is classified as and made of, and the groups it is in: which they are. What each of them
+    // says is read apart (ASSOCIATION_QUERY): followed from here, a classification would bring every
+    // element that has it along, for every element read.
+    HasAssociations: { attributes: true, relations: false },
+    HasAssignments: { attributes: true, relations: false },
   },
   relationsDefault: { attributes: false, relations: false },
 };
+
+/**
+ * What is asked of a classification reference, a material or a group itself:
+ * its attributes and one step on (the classification it is of, a list's
+ * materials, a layer set's layers), and not the elements that have it.
+ */
+export const ASSOCIATION_QUERY = {
+  attributesDefault: true,
+  relations: {
+    ClassificationForObjects: { attributes: false, relations: false },
+    AssociatedTo: { attributes: false, relations: false },
+    IsGroupedBy: { attributes: false, relations: false },
+  },
+  relationsDefault: { attributes: true, relations: false },
+};
+
+const localIdOf = (x) => (typeof x?._localId?.value === "number" ? x._localId.value : null);
+const categoryOf = (x) => show(x?._category?.value).toUpperCase();
+
+/**
+ * One classification reference, material or group as fragments gives it
+ * (ASSOCIATION_QUERY), kept small: `{ category, attributes: { name: text },
+ * children: [localId] }`. The children are what it leads on to that is of the
+ * same matter - a classification, a material in any form - by their class and
+ * not by the name of the attribute that holds them.
+ */
+export function associationNode(item) {
+  const attributes = {};
+  const children = [];
+  for (const [key, value] of Object.entries(item ?? {})) {
+    if (key.startsWith("_")) {
+      continue;
+    }
+    if (isAttribute(value)) {
+      attributes[key] = show(value.value);
+    } else if (Array.isArray(value)) {
+      for (const child of value) {
+        if (localIdOf(child) !== null && /MATERIAL|CLASSIFICATION/.test(categoryOf(child))) {
+          children.push(localIdOf(child));
+        }
+      }
+    }
+  }
+  return { category: categoryOf(item), attributes, children };
+}
+
+/** The local ids of what an item, and its type, is classified as, made of and grouped in. */
+export function associationIds(item) {
+  const ids = [];
+  const take = (owner) => {
+    for (const key of ["HasAssociations", "HasAssignments"]) {
+      for (const one of Array.isArray(owner?.[key]) ? owner[key] : []) {
+        if (localIdOf(one) !== null) {
+          ids.push(localIdOf(one));
+        }
+      }
+    }
+  };
+  take(item);
+  for (const related of [...(Array.isArray(item?.IsDefinedBy) ? item.IsDefinedBy : []), ...(Array.isArray(item?.IsTypedBy) ? item.IsTypedBy : [])]) {
+    take(related);
+  }
+  return ids;
+}
+
+/** The names of the materials a material of any form holds, in its own order: a layer set's layers, a list's members. */
+function materialNames(id, nodes, depth = 0) {
+  const node = nodes.get(id);
+  if (!node || depth > 6) {
+    return [];
+  }
+  if (node.category === "IFCMATERIAL") {
+    return node.attributes.Name ? [node.attributes.Name] : [];
+  }
+  return node.children.flatMap((child) => materialNames(child, nodes, depth + 1));
+}
+
+/**
+ * The groups that say what an owner (an element, or its type) is classified
+ * as, made of and grouped in, from what was read of each (`nodes`, local id ->
+ * associationNode). Each group has a `kind`, so that nothing takes it for a
+ * property set of the same name:
+ *
+ *   Klassificering   a property a classification system (CoClass_KO), its value the code and the name (QQC Dörr)
+ *   Material         one property, Material: the materials' names, in their order
+ *   Grupp            one property, Grupp: the names of the groups, systems and zones it is in
+ */
+function associationGroups(owners, nodes) {
+  const classes = new Map();
+  let materials = null;
+  const groups = [];
+  for (const owner of owners) {
+    for (const one of Array.isArray(owner?.HasAssociations) ? owner.HasAssociations : []) {
+      const id = localIdOf(one);
+      const node = nodes.get(id);
+      if (!node) {
+        continue;
+      }
+      if (node.category.includes("CLASSIFICATION")) {
+        const source = node.children.map((child) => nodes.get(child)).find((n) => n?.category === "IFCCLASSIFICATION");
+        const system = source?.attributes.Name || "Klassificering";
+        const value = [node.attributes.Identification || node.attributes.ItemReference, node.attributes.Name].filter(Boolean).join(" ");
+        // The element's own before its type's: the first of a system is kept.
+        if (value && !classes.has(system)) {
+          classes.set(system, value);
+        }
+      } else if (node.category.includes("MATERIAL") && materials === null) {
+        const names = materialNames(id, nodes);
+        materials = names.length > 0 ? names.join(", ") : node.attributes.Name || node.attributes.LayerSetName || "";
+      }
+    }
+    for (const one of Array.isArray(owner?.HasAssignments) ? owner.HasAssignments : []) {
+      const name = isAttribute(one?.Name) ? show(one.Name.value) : "";
+      if (name && /GROUP|SYSTEM|ZONE/.test(categoryOf(one)) && !groups.includes(name)) {
+        groups.push(name);
+      }
+    }
+  }
+  const out = [];
+  if (classes.size > 0) {
+    out.push({
+      name: "Klassificering", origin: "instance", kind: "classification",
+      properties: [...classes].map(([name, value]) => ({ name, value })).sort((a, b) => a.name.localeCompare(b.name)),
+    });
+  }
+  if (materials) {
+    out.push({ name: "Material", origin: "instance", kind: "material", properties: [{ name: "Material", value: materials }] });
+  }
+  if (groups.length > 0) {
+    out.push({ name: "Grupp", origin: "instance", kind: "group", properties: [{ name: "Grupp", value: groups.join(", ") }] });
+  }
+  return out;
+}
 
 /**
  * The attribute names that hold a property's VALUE, in the order they are
@@ -119,9 +257,11 @@ function group(set, origin) {
  * `typeAttributes` are the type object's own (its Tag is where a Revit IFC2x3
  * export keeps a room's ElementId: the IfcSpace has none, its IfcSpaceType does).
  * `origin` is "instance" or "type": a type's sets hold for every occurrence of
- * it, and the pane says which is which.
+ * it, and the pane says which is which. `associations` is what was read of the
+ * item's classifications, materials and groups (local id -> associationNode);
+ * with it the groups Klassificering, Material and Grupp are there too.
  */
-export function describe(item, localId) {
+export function describe(item, localId, associations = new Map()) {
   const attributes = [];
   for (const [key, attr] of Object.entries(item)) {
     if (key.startsWith("_") || !isAttribute(attr)) {
@@ -137,11 +277,8 @@ export function describe(item, localId) {
     if (found) {
       groups.push(found);
     } else if (Array.isArray(related.HasPropertySets) || /(TYPE|STYLE)$/i.test(show(related._category?.value))) {
-      // STYLE: an IFC2x3 door's and window's type is an IfcDoorStyle, an IfcWindowStyle, and is read
-      // as the type where the data holds one. Our own conversion does NOT: fragments' importer (3.4.8)
-      // has IfcDoorType among the classes it takes and not the two styles, so a door or a window of an
-      // IFC2x3 model has no type here (seen 2026-11-10: IfcCSV gives such a door a type.Name). Taking
-      // them in is a change to the conversion, and so to every cached model.
+      // STYLE: an IFC2x3 door's and window's type is an IfcDoorStyle, an IfcWindowStyle. Fragments'
+      // importer does not take the two by itself; the conversion adds them (convert.js takeEverything).
       types.push(related);
     }
   }
@@ -167,6 +304,8 @@ export function describe(item, localId) {
   groups.sort((a, b) => (a.origin === b.origin
     ? a.name.localeCompare(b.name)
     : a.origin === "instance" ? -1 : 1));
+  // The element's own first, then its type's: a material or a class of a system the element does not say itself.
+  groups.push(...associationGroups([item, ...types], associations));
 
   return {
     localId,

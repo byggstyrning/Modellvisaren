@@ -58,7 +58,7 @@ import { MARKUP } from "./markup.js";
  * than shown without their annotations.
  */
 // eslint-disable-next-line no-undef
-export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-1`;
+export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-1+every-kind-1`;
 
 /** The size of the slices a model is read and converted in. */
 const DEFAULT_SLICE = 32 * 1024 * 1024;

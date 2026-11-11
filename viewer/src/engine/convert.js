@@ -24,6 +24,61 @@
 import * as FRAGS from "@thatopen/fragments";
 import * as WEBIFC from "web-ifc";
 import { readAnnotations } from "../annotations.js";
+import { classesUnder } from "./schema.js";
+
+/**
+ * WHAT THE IFC HOLDS ABOUT AN ELEMENT IS READ, whatever kind it is (user,
+ * 2026-11-11: "what the IFC got we should be able to read"). Fragments'
+ * importer takes the classes on its own lists and passes over the rest in
+ * silence, and its lists are short of things real files hold. Of an SBUF Revit
+ * export, IFC2x3: the doors' and windows' types (IfcDoorStyle, IfcWindowStyle:
+ * 32, so 369 elements had no type), 294 properties that are a choice from a
+ * list (IfcPropertyEnumeratedValue), the door and window lining and panel
+ * sets, 97 classification references and 38 groups.
+ *
+ * So the lists are filled from the schema, by KIND and not by name: every
+ * class under these, in every schema web-ifc knows. A class a later schema
+ * adds under one of them is taken without a change here.
+ */
+const KINDS = [
+  // A type, of any class: IfcDoorStyle and IfcWindowStyle are types too, as is a bare IfcTypeProduct.
+  "IfcTypeObject",
+  // A property and a quantity of any kind (a single value, a choice, a list, a range, a table, a complex one),
+  // and every set of them, the door and window lining and panel sets among them.
+  "IfcProperty", "IfcPhysicalQuantity", "IfcPropertyDefinition",
+  // What an element is classified as, and the classification that is of.
+  "IfcClassification", "IfcClassificationReference",
+  // A group, a system, a zone.
+  "IfcGroup",
+  // A material in any form, and a unit of any kind.
+  "IfcMaterial", "IfcMaterialDefinition", "IfcMaterialLayer", "IfcMaterialLayerSet", "IfcMaterialLayerSetUsage", "IfcMaterialList",
+  "IfcMaterialUsageDefinition", "IfcNamedUnit", "IfcDerivedUnit",
+];
+/** The relations that tie those to an element, beside the importer's own, and the names they are read by. */
+const RELATIONS = {
+  IFCRELASSOCIATESCLASSIFICATION: { forRelating: "ClassificationForObjects", forRelated: "HasAssociations" },
+  IFCRELASSIGNSTOGROUP: { forRelating: "IsGroupedBy", forRelated: "HasAssignments" },
+};
+
+/** The importer's lists with what the schema has of those kinds, and the relations to them. */
+function takeEverything(importer) {
+  let added = 0;
+  for (const name of classesUnder(KINDS)) {
+    const code = WEBIFC[name];
+    // A relation is no thing of its own, and a class the importer draws stays where it is.
+    if (typeof code === "number" && !name.startsWith("IFCREL") && !importer.classes.elements.has(code) && !importer.classes.abstract.has(code)) {
+      importer.classes.abstract.add(code);
+      added++;
+    }
+  }
+  for (const [name, names] of Object.entries(RELATIONS)) {
+    const code = WEBIFC[name];
+    if (typeof code === "number" && !importer.relations.has(code)) {
+      importer.relations.set(code, names);
+    }
+  }
+  return added;
+}
 
 /** Runs `work` with web-ifc's geometry model read for annotations before it is disposed. */
 async function withAnnotations(work) {
@@ -63,6 +118,7 @@ export function convertIfc({ read, wasmPath, webIfc, onProgress }) {
   const importer = new FRAGS.IfcImporter();
   importer.wasm = { path: wasmPath, absolute: true };
   importer.webIfcSettings = webIfc;
+  takeEverything(importer);
   return withAnnotations(() => importer.process({
     readFromCallback: true,
     readCallback: read,

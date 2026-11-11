@@ -491,6 +491,20 @@ plain JavaScript like the rest of the viewer:
   was to stand, and a table of quantities alone - the set-up a mall is made from (25) - showed no area on any
   group, though the file written from it had every one.
 - The library got the two calls the table needs, for any host: `getClasses()` and `readClass(key)`.
+- **What the IFC holds about an element is read** (user, 2026-11-11: "what the IFC got we should be able to
+  read", of the doors and windows of an IFC2x3 file that had no type). Fragments' importer takes the classes on
+  its own lists and passes over the rest in silence. Its lists lack IfcDoorStyle and IfcWindowStyle (an IFC2x3
+  door's and window's type), every property that is not a single value (IfcPropertyEnumeratedValue: 294 in the
+  SBUF file), the door and window lining and panel sets, classifications and groups. The conversion now fills
+  the lists from the schema by KIND, not by name (`engine/convert.js` `takeEverything`, `schema.js`
+  `classesUnder`): every class under IfcTypeObject, IfcProperty, IfcPhysicalQuantity, IfcPropertyDefinition,
+  IfcClassification, IfcClassificationReference, IfcGroup and the materials, in every schema web-ifc knows, and
+  the two relations that tie a classification and a group to an element. What an element is classified as,
+  made of and grouped in is shown as three groups of its properties (`props.js`): *Klassificering* (a system a
+  property), *Material* (the names, a layer set's layer by layer) and *Grupp*. Each of those is read once a
+  model and not through every element that has it, and never asked for beside what leads to it: fragments then
+  answers without what it leads on to (a wall's layer set, asked for beside its usage, had no layers). The
+  format of a converted model has a new name (`+every-kind-1`), so a cached one is converted again.
 - **Box and Isolera are of what is lit** (user, 2026-11-11: "Box-verktyget verkar ej funka nu", and "ett isolera
   verktyg jämte boxen som gör bara det jag klickat på visuellt i vyn"). The Box was off in this tab unless an
   element had been clicked in the model itself: the page lights elements itself (`drawSelection: false`) and

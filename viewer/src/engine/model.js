@@ -12,7 +12,7 @@
 import * as THREE from "three";
 import { RenderedFaces } from "@thatopen/fragments";
 import { cssColour } from "./colour.js";
-import { ITEM_QUERY, describe } from "./props.js";
+import { ASSOCIATION_QUERY, ITEM_QUERY, associationIds, associationNode, describe } from "./props.js";
 import { drawnClasses } from "../filter.js";
 
 /** How far a tint moves each material's colour toward it: the look operan-pulse-portal's discipline tint had. */
@@ -112,6 +112,47 @@ export function wrapModel(model, engine) {
    * Revit export: every one of 6 052 drawn elements is in the tree, and it is
    * read in 5 ms.
    */
+  /**
+   * What has been read of the model's classification references, materials and
+   * groups, by local id (props.js associationNode): each is read once, however
+   * many elements have it, and what it leads on to (a layer set's layers,
+   * their materials) a few steps down.
+   */
+  const associations = new Map();
+  async function readAssociations(ids) {
+    let wanted = [...new Set(ids)].filter((id) => !associations.has(id));
+    for (let step = 0; step < 8 && wanted.length > 0; step++) {
+      const data = await model.getItemsData(wanted, ASSOCIATION_QUERY);
+      const read = data.map((item, i) => [typeof item?._localId?.value === "number" ? item._localId.value : wanted[i], associationNode(item)]);
+      // An item that is asked for together with one that leads to it comes back WITHOUT what it leads on to
+      // itself (fragments 3.4.8: a wall's layer set, asked for beside its layer set usage, had no layers; asked
+      // for alone it has them). So what another answer of this round points at is not kept: it is asked for again.
+      const pointedAt = new Set(read.flatMap(([, node]) => node.children));
+      const next = new Set();
+      for (const [id, node] of read) {
+        if (pointedAt.has(id)) {
+          next.add(id);
+          continue;
+        }
+        associations.set(id, node);
+        for (const child of node.children) {
+          next.add(child);
+        }
+      }
+      for (const id of pointedAt) {
+        next.add(id);
+      }
+      // One that was asked for and not answered at all is not asked for again.
+      const answered = new Set(read.map(([id]) => id));
+      for (const id of wanted) {
+        if (!answered.has(id)) {
+          associations.set(id, associationNode(null));
+        }
+      }
+      wanted = [...next].filter((id) => !associations.has(id));
+    }
+  }
+
   let places = null;
   async function readPlaces() {
     const where = new Map();
@@ -327,7 +368,17 @@ export function wrapModel(model, engine) {
      */
     async items(ids) {
       const data = await model.getItemsData(ids, ITEM_QUERY);
-      return ids.map((id, i) => describe(data[i] ?? {}, id));
+      await readAssociations(data.flatMap((item) => associationIds(item)));
+      return ids.map((id, i) => describe(data[i] ?? {}, id, associations));
+    },
+
+    /** What fragments itself gives for `ids`, before `describe`: for the bench, and for seeing what a model holds. */
+    /** What has been read of classifications, materials and groups so far, by local id: for the bench. */
+    get associations() {
+      return associations;
+    },
+    rawItems(ids, query = ITEM_QUERY) {
+      return model.getItemsData(ids, query);
     },
 
     /** Shows everything except `hidden` (a Set of local ids). Hidden items are not picked either. */

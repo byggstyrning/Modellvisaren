@@ -277,13 +277,16 @@ format - and the script follows what it says:
   same file byte for byte. `tools\check_ifccsv.py` holds the two to one another. Last run 2026-11-11 (IfcCSV
   0.9.0) on the SBUF models: 18 set-ups of the tables of A-40-V-02 as IFC2x3 and 10 of it as IFC4, a row an
   element and grouped on one and two columns, and the whole building four ways in each: every CSV the same
-  bytes, every workbook the same cells in the same order - the class and the storey of each of 6 052 elements
-  among them - but for one thing in the IFC2x3 file; and 74 awkward set and property names each read back right
-  by IfcCSV.
-- **An IFC2x3 door or window has no *Typ* in the app**, and IfcCSV gives it one: its type there is an
-  IfcDoorStyle or IfcWindowStyle, which the viewer's importer does not read. A table of doors has no *Typ*
-  column at all; in the whole building's table theirs is empty where the script's is not (369 cells of the
-  SBUF file). IFC4 has no such difference.
+  bytes, every workbook the same cells in the same order - the class, the storey, the type and the materials
+  of each of 6 052 elements among them; and 74 awkward set and property names each read back right by IfcCSV.
+- **What the IFC holds about an element is read** (from 1.0.45), whatever kind it is: a type of any class (an
+  IFC2x3 door's and window's is an IfcDoorStyle, an IfcWindowStyle, which the viewer's importer passes over by
+  itself: 369 elements of the SBUF file had no *Typ* until then), a property of any kind (a choice from a list,
+  a list, a range), the door and window lining and panel sets, and what the element is classified as, made of
+  and grouped in. Those three are columns too: *Klassificering*, a system a column (`CoClass_KO`: *QQC Dörr*),
+  *Material* (the materials' names, a layer set's layer by layer; IfcCSV's `materials.Name`) and *Grupp*. A
+  classification system a column is not something IfcCSV gives, so those columns are written last and are not
+  in the mall. A model opened before 1.0.45 is converted once more the next time it is opened.
 - **The mall is read as the pipeline reads it.** The same check reads every mall with the pipeline script's own
   lines - the sheet the workbook opens on, B1, rows 4 to 6 across the sheet's whole width - and gets a type and
   a name for every column and nothing else. And the pipeline's own template runs through
