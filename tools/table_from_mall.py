@@ -1,35 +1,67 @@
 """Makes a table from an IFC file as a mall says it is to be.
 
-    python tools/table_from_mall.py <mall.xlsx> <model.ifc> [<table.xlsx> | <table.csv>]
+    python tools/table_from_mall.py <mall.xlsx> <model.ifc> [<table.xlsx> | <table.csv> | <folder>]
+    python tools/table_from_mall.py <folder of malls> <model.ifc> [<folder>]
 
     pip install ifcopenshell ifccsv openpyxl
 
-A mall is what Modellvisaren's Ritning tab writes with Exportera > Mall: the table as it was set up
-there - which elements, which columns, what it is grouped on, how it is ordered - without its values.
-This script puts the values in, from any IFC file, so the table can be made in a pipeline. The mall's
-sheet says everything in IfcCSV's terms (https://docs.ifcopenshell.org/ifccsv.html), and IfcCSV is what
-reads the IFC here: its query picks the elements and its attribute paths fetch the values.
+A mall is a template: a workbook whose sheet says which elements a table is of and what its columns
+are, and holds no values. Modellvisaren's Ritning tab writes one with Exportera > Mall, of the table as
+it is set up there, and one can as well be written by hand. Its layout is the one the quantity
+pipeline's own templates have ("Template 4401 Gipsväggar.xlsx" and the script that reads it,
+docs/BESLUT.md 25), and this script reads the same cells that one does:
 
-The table Modellvisaren writes with its values (Exportera > Excel) carries the same sheet, so it works
-as a mall too.
+         A                  B                               C
+    1    IFC Query:         IfcWall, query:class=IfcWall           which elements: IfcOpenShell's selector
+    2
+    3    IFC Excel Table:
+    4    GROUP              SUM                             COUNT  what each column is to a group
+    5    type.Name          Qto_WallBaseQuantities.Length   st     the column: an IfcCSV attribute, its heading too
+    6                       scale({{value}},0.001, 1)              a format for its values, where one is wanted
 
-Without a third argument the table is written beside the IFC file, as Excel: a copy of the mall with
-its table filled in, and the sheet that says what the table is kept with it. Name a .csv for the table
-alone, as IfcCSV writes a CSV.
+What a column can be (row 4):
 
-Grouping and order are done HERE, not by IfcCSV, though they mean what IfcCSV's own mean. IfcCSV groups
-on a number as it is printed, so 1010.0 and 1009.9999999999957 - one door width in a Revit export - are
-two groups; it sorts a column that mixes numbers and missing values by comparing a number with a text,
-and stops; and its CONCAT comes out in another order every run. So the values are taken from IfcCSV
-ungrouped, every number rounded to twelve digits as Modellvisaren shows it, and then grouped and
-ordered by the rules below, which are the ones Modellvisaren's own table follows
-(viewer/src/sheet/ifccsv.js `tableOf`, viewer/src/sheet/rows.js `compareValues`). tools/check_ifccsv.py
-holds the two to one another on real models.
+    GROUP      the elements that agree in every GROUP column are one row
+    SUM  AVERAGE  MIN  MAX     of the group's numbers
+    CONCAT     the group's values, each once
+    VARIES     the value they all share, or the word Varies
+    COUNT      how many elements the group holds; its name (row 5) is only its heading
+    nothing, or a word that is none of these (the pipeline's Link):
+               the value of the group's first element, by GlobalId
+
+A table with a row for every element is said the same way: every column GROUP, the GlobalId among
+them. A mall where no column has any of the words is read as a row an element too.
+
+What a format can be (row 6), with {{value}} where the value goes:
+
+    scale({{value}}, 0.001, 1)   the number times 0.001, to one decimal; it stays a number
+    upper({{value}}), round({{value}}, 2), ...   anything IfcCSV's own format language takes; a text
+    anything else                the value put where {{value}} stands, as text (a web address)
+
+`scale` is the pipeline's word and not IfcCSV's. That pipeline's own IfcCSV could not be read when this
+was written, so what `scale` and COUNT do here is how its template reads, not something held against
+it; neither does this script write that pipeline's last row of sums.
+
+A query IfcOpenShell cannot read as it stands is tried once more with its single quotes as double
+quotes, and the script says so: the pipeline's templates write BIP.ContractID = '4401 Gipsväggar' (their
+query goes through a command line, inside double quotes), and IfcOpenShell 0.9.0 knows only "...".
+
+The table goes where the third argument says: an .xlsx (the table, and after it the mall it was made
+from) or a .csv (the table alone, as IfcCSV writes a CSV). Without one it is written beside the mall
+under the mall's name without "Template ", which is where the pipeline puts it. With a folder of malls
+every "Template *.xlsx" in it is made, the IFC opened once.
+
+The rows are ordered by their cells from the left. Grouping and order are done HERE, not by IfcCSV,
+though they mean what IfcCSV's own mean. IfcCSV groups on a number as it is printed, so 1010.0 and
+1009.9999999999957 - one door width in a Revit export - are two groups; it sorts a column that mixes
+numbers and missing values by comparing a number with a text, and stops; and its CONCAT comes out in
+another order every run. So the values are taken from IfcCSV ungrouped, every number rounded to twelve
+digits as Modellvisaren shows it, and then grouped and ordered by the rules below, which are the ones
+Modellvisaren's own table follows (viewer/src/sheet/ifccsv.js `tableOf`, viewer/src/sheet/rows.js
+`compareValues`). tools/check_ifccsv.py holds the two to one another on real models.
 """
 
-import copy
 import csv
-import datetime
 import functools
 import math
 import pathlib
@@ -37,6 +69,8 @@ import re
 import sys
 
 import openpyxl
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 import ifcopenshell
@@ -44,12 +78,20 @@ import ifcopenshell.util.selector
 
 import ifccsv
 
-#: The mall's format this script reads (the `mall` setting).
-MALL_FORMAT = 1
-GROUPINGS = ("NONE", "GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES")
-SUMMARIES = ("NONE", "SUM", "AVERAGE", "MIN", "MAX")
-SORTS = ("NONE", "ASC", "DESC")
-SETTINGS = ("mall", "query", "include_global_id", "null", "empty", "bool_true", "bool_false", "concat")
+#: Where a mall says what: the query's cell, and the rows of types, names and formats.
+QUERY_CELL = "B1"
+TYPES_ROW, NAMES_ROW, FORMATS_ROW = 4, 5, 6
+#: What a mall's sheet begins with (A1), and what a mall's file name holds: the pipeline finds its templates by it.
+LABEL = "IFC Query:"
+PREFIX = "Template "
+#: What a column can be to a group. COUNT is the template's own word; the others are IfcCSV's.
+TYPES = ("GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES", "COUNT")
+#: The most text an Excel cell holds. A CONCAT of a name every element has its own of gets there.
+MAX_TEXT = 32767
+#: What VARIES says of a group whose values differ.
+VARIES = "Varies"
+#: A format that is the pipeline's own: the value times a factor, to so many decimals.
+SCALE = re.compile(r"\s*scale\(\s*\{\{value\}\}\s*,\s*([^,()]+?)\s*,\s*([0-9]+)\s*\)\s*\Z")
 
 
 class MallError(Exception):
@@ -70,80 +112,55 @@ def as_text(value):
     return str(value)
 
 
-def as_flag(value):
-    return as_text(value).strip().upper() in ("TRUE", "YES", "JA", "1")
+def mall_sheet(book):
+    """The sheet that is the mall: the first that begins "IFC Query:", or the one the workbook opens on.
+
+    The pipeline's script reads the sheet the workbook opens on. A table Modellvisaren wrote with its
+    values opens on the table and carries its mall as the second sheet, so the label is looked for first.
+    """
+    for sheet in book.worksheets:
+        if as_text(sheet["A1"].value).strip().lower().startswith(LABEL.lower().rstrip(":")):
+            return sheet
+    return book.active
 
 
 def read_mall(path):
-    """The mall at `path`: `(workbook, design sheet, table sheet, settings, columns)`.
+    """The mall at `path`: `(workbook, sheet, query, columns)`.
 
-    The design sheet is the one with a row that begins `attribute`, `header`: the words over the
-    columns. The rows under it, down to the first without an attribute, are the table's columns.
-    The settings are above it, a word in column A and its value in column B.
+    A column is `{type, said, name, format, letter}`: what rows 4, 5 and 6 say in one column of the
+    sheet. `type` is in capitals, "" for none, and `said` is the word as it stands there. Only a column
+    with a name is a column of the table.
     """
     book = openpyxl.load_workbook(path)
-    design = None
-    words_row = 0
-    for sheet in book.worksheets:
-        for row in range(1, sheet.max_row + 1):
-            if as_text(sheet.cell(row, 1).value) == "attribute" and as_text(sheet.cell(row, 2).value) == "header":
-                design, words_row = sheet, row
-                break
-        if design is not None:
-            break
-    if design is None:
-        raise MallError("%s has no sheet that says what the table is (a row that begins: attribute, header)" % path)
-
-    settings = {}
-    for row in range(1, words_row):
-        word = as_text(design.cell(row, 1).value)
-        if word in SETTINGS:
-            settings[word] = design.cell(row, 2).value
-    if as_text(settings.get("mall")) != str(MALL_FORMAT):
-        raise MallError("the mall is of format %r, this script reads format %d" % (settings.get("mall"), MALL_FORMAT))
-    if not as_text(settings.get("query")).strip():
-        raise MallError("the mall names no query: which elements are the rows?")
-
-    place = {}
-    for column in range(1, design.max_column + 1):
-        word = as_text(design.cell(words_row, column).value)
-        if word:
-            place[word] = column
+    sheet = mall_sheet(book)
+    query = as_text(sheet[QUERY_CELL].value).strip()
+    if not query:
+        raise MallError("%s: %s of the sheet %r holds no query: which elements are the rows?" % (path, QUERY_CELL, sheet.title))
     columns = []
-    for row in range(words_row + 1, design.max_row + 1):
-        attribute = as_text(design.cell(row, place["attribute"]).value)
-        if not attribute:
-            break
-
-        def said(word, default=""):
-            return as_text(design.cell(row, place[word]).value).strip() if word in place else default
-
-        spec = {
-            "attribute": attribute,
-            "header": as_text(design.cell(row, place["header"]).value) or attribute,
-            "group": said("group", "NONE").upper() or "NONE",
-            "varies_value": as_text(design.cell(row, place["varies_value"]).value) if "varies_value" in place else "",
-            "summary": said("summary", "NONE").upper() or "NONE",
-            "sort": said("sort", "NONE").upper() or "NONE",
-            "sort_rank": said("sort_rank"),
-            "formatting": said("formatting", "{{value}}") or "{{value}}",
-        }
-        for word, allowed in (("group", GROUPINGS), ("summary", SUMMARIES), ("sort", SORTS)):
-            if spec[word] not in allowed:
-                raise MallError("row %d of %s: %s is %r, and can be %s" % (row, design.title, word, spec[word], ", ".join(allowed)))
-        try:
-            spec["sort_rank"] = float(spec["sort_rank"]) if spec["sort_rank"] else math.inf
-        except ValueError:
-            raise MallError("row %d of %s: sort_rank is %r, and is a number" % (row, design.title, spec["sort_rank"])) from None
-        if spec["group"] == "VARIES" and not spec["varies_value"]:
-            spec["varies_value"] = "Varies"
-        columns.append(spec)
+    for c in range(1, sheet.max_column + 1):
+        kind = as_text(sheet.cell(TYPES_ROW, c).value).strip()
+        name = as_text(sheet.cell(NAMES_ROW, c).value).strip()
+        form = as_text(sheet.cell(FORMATS_ROW, c).value).strip()
+        letter = get_column_letter(c)
+        if not name:
+            if kind or form:
+                raise MallError("%s: column %s of the sheet %r has %s and no name in row %d"
+                                % (path, letter, sheet.title, "a type" if kind else "a format", NAMES_ROW))
+            continue
+        columns.append({"type": kind.upper(), "said": kind, "name": name, "format": form, "letter": letter})
     if not columns:
-        raise MallError("the mall lists no columns")
+        raise MallError("%s: row %d of the sheet %r names no columns" % (path, NAMES_ROW, sheet.title))
+    return book, sheet, query, columns
 
-    others = [sheet for sheet in book.worksheets if sheet is not design]
-    table = others[0] if others else book.create_sheet("Table", 0)
-    return book, design, table, settings, columns
+
+def notes_on(columns):
+    """What of a mall this script does in its own way: said aloud, because a misspelt type is one of them."""
+    notes = []
+    for spec in columns:
+        if spec["type"] and spec["type"] not in TYPES:
+            notes.append("column %s (%s): the type %r is not one of %s; the column gets the value of the group's first element"
+                         % (spec["letter"], spec["name"], spec["said"], ", ".join(TYPES)))
+    return notes
 
 
 # ------------------------------------------------------------------ the values, from IfcCSV
@@ -170,28 +187,61 @@ def is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def fetch(model, settings, columns):
-    """A row an element, `[GlobalId, value, ...]`, each value as IfcCSV gives it and then tidied."""
-    elements = ifcopenshell.util.selector.filter_elements(model, as_text(settings["query"]))
+def elements_of(model, query, notes):
+    """The elements the query asks for. One that IfcOpenShell cannot read is tried again with its
+    single quotes as double quotes, which is how the pipeline's own templates write a text with a space."""
+    try:
+        return ifcopenshell.util.selector.filter_elements(model, query)
+    except Exception as error:  # noqa: BLE001
+        if "'" in query:
+            again = query.replace("'", '"')
+            try:
+                found = ifcopenshell.util.selector.filter_elements(model, again)
+            except Exception:  # noqa: BLE001
+                pass
+            else:
+                notes.append("the query's single quotes were read as double quotes, the only ones IfcOpenShell knows: %s" % again)
+                return found
+        raise MallError("IfcOpenShell does not read the query %r: %s: %s" % (query, type(error).__name__, str(error)[:300])) from None
+
+
+def fetch(model, query, columns, notes=None):
+    """A row an element, in the order of their GlobalIds: `[GlobalId, value, ...]`, a value for every
+    column of the mall, as IfcCSV gives it and then tidied. A COUNT column's value is 1: an element.
+    `notes` is a list that gets what is worth saying of how it went."""
+    asked = []
+    for spec in columns:
+        if spec["type"] != "COUNT" and spec["name"] not in asked:
+            asked.append(spec["name"])
+    elements = elements_of(model, query, [] if notes is None else notes)
     engine = ifccsv.IfcCsv()
-    engine.export(
-        model,
-        elements,
-        # A list of its own: IfcCSV puts the GlobalId into the one it is handed.
-        [spec["attribute"] for spec in columns],
-        output=None,
-        format=None,
-        include_global_id=True,
-        null=as_text(settings.get("null")),
-        empty=as_text(settings.get("empty")),
-        bool_true=as_text(settings.get("bool_true")) or "TRUE",
-        bool_false=as_text(settings.get("bool_false")) or "FALSE",
-        concat=", " if settings.get("concat") is None else as_text(settings["concat"]),
-        # Named, and by a column that is always text: left to itself IfcCSV orders by the first column,
-        # and stops when that one mixes numbers with the text of a missing value.
-        sort=[{"name": "GlobalId", "order": "ASC"}],
-    )
-    return [[clean(value) for value in row] for row in engine.results]
+    try:
+        engine.export(
+            model,
+            elements,
+            # A list of its own: IfcCSV puts the GlobalId into the one it is handed.
+            list(asked),
+            output=None,
+            format=None,
+            include_global_id=True,
+            null="",
+            empty="",
+            bool_true="TRUE",
+            bool_false="FALSE",
+            concat=", ",
+            # Named, and by a column that is always text: left to itself IfcCSV orders by the first column,
+            # and stops when that one mixes numbers with the text of a missing value.
+            sort=[{"name": "GlobalId", "order": "ASC"}],
+        )
+    except Exception as error:  # noqa: BLE001
+        raise MallError("IfcCSV stopped on the mall's names (%s): %s: %s"
+                        % (", ".join(asked), type(error).__name__, str(error)[:300])) from None
+    place = {name: n + 1 for n, name in enumerate(asked)}
+    lines = [[row[0]] + [1 if spec["type"] == "COUNT" else clean(row[place[spec["name"]]]) for spec in columns]
+             for row in engine.results]
+    # By the GlobalId as it is written: IfcCSV's own order takes two ids that differ in case alone as one.
+    lines.sort(key=lambda line: line[0])
+    return lines
 
 
 # ------------------------------------------------------------------ the one order of values
@@ -273,7 +323,7 @@ def as_cell_text(value):
     return js_number(value) if is_number(value) else value
 
 
-# ------------------------------------------------------------------ grouping, order, the last row
+# ------------------------------------------------------------------ grouping, order, formats
 
 
 def add(numbers):
@@ -286,20 +336,21 @@ def add(numbers):
     return total
 
 
-def gather(values, spec):
-    """One value of a group of rows, as the column's grouping says."""
+def gather(values, kind):
+    """One value of a group of rows, as the column's type says."""
     # From the least up: a sum then comes out the same whatever order the elements are in, to the last digit.
     # Modellvisaren meets them in the model's order and adds them the same way, and its file is to be this one.
     numbers = sorted(value for value in values if is_number(value))
-    kind = spec["group"]
+    if kind == "COUNT":
+        return len(values)
     if kind == "SUM":
         return tidy(add(numbers)) if numbers else 0
     if kind == "AVERAGE":
         return tidy(add(numbers) / len(numbers)) if numbers else ""
     if kind == "MIN":
-        return min(numbers) if numbers else ""
+        return numbers[0] if numbers else ""
     if kind == "MAX":
-        return max(numbers) if numbers else ""
+        return numbers[-1] if numbers else ""
     if kind == "CONCAT":
         seen = {}
         for value in values:
@@ -309,153 +360,189 @@ def gather(values, spec):
     if kind == "VARIES":
         first = values[0]
         same = all(is_number(value) == is_number(first) and value == first for value in values)
-        return first if same else spec["varies_value"]
-    # GROUP: the value the rows share. NONE in a grouped table: the first row's, whichever that is.
+        return first if same else VARIES
+    # GROUP: the value the rows share. No type, or a word that is not one of these: the first element's.
     return values[0]
 
 
-def build(lines, columns, include_global_id):
-    """The table's rows from a row an element: grouped where a column says so, then ordered.
+def formatter(spec, notes):
+    """What row 6 makes of a value of this column, or None where it says nothing."""
+    form = spec["format"]
+    if not form or form == "{{value}}" or "{{value}}" not in form:
+        return None
+    scale = SCALE.match(form)
+    if scale:
+        try:
+            factor, decimals = float(scale.group(1)), int(scale.group(2))
+        except ValueError:
+            raise MallError("column %s (%s): the format %r scales by %r, which is no number"
+                            % (spec["letter"], spec["name"], form, scale.group(1))) from None
+        return lambda value: tidy(round(value * factor, decimals)) if is_number(value) else value
 
-    Gives `(headers, rows, last)`: `last` is the row of summaries, or None.
+    failed = []
+
+    def formatted(value):
+        text = as_cell_text(value)
+        try:
+            # As IfcCSV formats a value: quoted into the expression, and what comes out is a text.
+            made = ifcopenshell.util.selector.format(form.replace("{{value}}", '"' + text.replace('"', '\\"') + '"'))
+            return made if isinstance(made, str) or is_number(made) else str(made)
+        except Exception:  # noqa: BLE001
+            # Not IfcCSV's format language: a web address, say. The value where it is asked for.
+            if not failed and re.match(r"\s*\w+\(", form):
+                notes.append("column %s (%s): the format %r is not one IfcCSV reads; the value is put where {{value}} stands"
+                             % (spec["letter"], spec["name"], form))
+            failed.append(True)
+            return form.replace("{{value}}", text)
+
+    return formatted
+
+
+def build(lines, columns, notes=None):
+    """The table from a row an element (`fetch`): grouped where the mall says so, ordered, formatted.
+
+    Gives `(headers, rows)`. `notes` is a list that gets what is worth saying of how it went.
     """
-    lead = 1 if include_global_id else 0
-    if not include_global_id:
-        lines = [line[1:] for line in lines]
+    notes = [] if notes is None else notes
+    rows = [line[1:] for line in lines]
 
-    if any(spec["group"] != "NONE" for spec in columns):
+    if any(spec["type"] in TYPES for spec in columns):
+        keyed = [c for c, spec in enumerate(columns) if spec["type"] == "GROUP"]
         groups = {}
-        keyed = [c for c, spec in enumerate(columns) if spec["group"] == "GROUP"]
-        for line in lines:
-            key = tuple((is_number(line[lead + c]), line[lead + c]) for c in keyed)
-            groups.setdefault(key, []).append(line)
-        lines = [
-            ([members[0][0]] if lead else []) + [gather([line[lead + c] for line in members], spec) for c, spec in enumerate(columns)]
-            for members in groups.values()
-        ]
-
-    last = None
-    if any(spec["summary"] != "NONE" for spec in columns):
-        last = [""] * (lead + len(columns))
-        for c, spec in enumerate(columns):
-            numbers = sorted(line[lead + c] for line in lines if is_number(line[lead + c]))
-            if spec["summary"] == "NONE" or not numbers:
-                continue
-            total = {"SUM": add, "AVERAGE": lambda n: add(n) / len(n), "MIN": min, "MAX": max}[spec["summary"]](numbers)
-            last[lead + c] = spec["summary"].title() + ": " + js_number(tidy(total))
-
-    keys = sorted(
-        ((spec["sort_rank"], c, spec["sort"] == "DESC") for c, spec in enumerate(columns) if spec["sort"] != "NONE"),
-        key=lambda key: key[:2],
-    )
+        for row in rows:
+            key = tuple((is_number(row[c]), row[c]) for c in keyed)
+            groups.setdefault(key, []).append(row)
+        rows = [[gather([row[c] for row in members], spec["type"]) for c, spec in enumerate(columns)]
+                for members in groups.values()]
 
     def order(x, y):
-        for _, c, falling in keys:
-            a, b = x[lead + c], y[lead + c]
-            if a == "" or b == "":
-                found = (a == "") - (b == "")
-            else:
-                found = -compare_values(a, b) if falling else compare_values(a, b)
-            if found:
-                return found
         for a, b in zip(x, y):
             found = compare_values(a, b)
             if found:
                 return found
         return 0
 
-    lines.sort(key=functools.cmp_to_key(order))
+    rows.sort(key=functools.cmp_to_key(order))
 
     for c, spec in enumerate(columns):
-        formatting = spec["formatting"]
-        if formatting == "{{value}}" or "{{value}}" not in formatting:
-            continue
+        made = formatter(spec, notes)
+        if made is not None:
+            for row in rows:
+                if row[c] != "":
+                    row[c] = made(row[c])
 
-        def formatted(value):
-            # As IfcCSV formats a value: quoted into the expression, and what comes out is a text.
-            quoted = '"' + as_cell_text(value).replace('"', '\\"') + '"'
-            return ifcopenshell.util.selector.format(formatting.replace("{{value}}", quoted))
-
-        for line in lines:
-            if line[lead + c] != "":
-                line[lead + c] = formatted(line[lead + c])
-        if last is not None and last[lead + c] != "":
-            label, _, value = last[lead + c].partition(": ")
-            last[lead + c] = label + ": " + str(formatted(value))
-
-    headers = (["GlobalId"] if lead else []) + [spec["header"] for spec in columns]
-    return headers, lines, last
+    return [spec["name"] for spec in columns], rows
 
 
 # ------------------------------------------------------------------ writing the table
 
 
-def write_csv(path, headers, rows, last):
+def write_csv(path, headers, rows):
     """The table alone, as IfcCSV writes a CSV: comma, UTF-8, quotes only where a cell needs them."""
     with open(path, "w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(headers)
-        for row in rows + ([last] if last else []):
+        for row in rows:
             writer.writerow([as_cell_text(value) for value in row])
 
 
-def write_xlsx(path, book, design, table, headers, rows, last, made):
-    """The mall with its table filled in: the table first, and the sheet that says what it is kept."""
-    look = copy.copy(table.cell(1, 1)._style) if table.max_row >= 1 and table.cell(1, 1).value is not None else None
-    if table.max_row:
-        table.delete_rows(1, table.max_row)
+def as_excel_holds(value):
+    """A text as an Excel cell can hold it, which is how Modellvisaren writes it: at most 32 767
+    characters, and none that XML has no place for. (A CSV has every text whole.)"""
+    return ILLEGAL_CHARACTERS_RE.sub("", value[:MAX_TEXT]) if isinstance(value, str) else value
+
+
+def write_xlsx(path, book, mall, title, headers, rows):
+    """The table first, and after it the mall it was made from: the workbook the mall came in, without
+    its other sheets."""
+    for other in [sheet for sheet in book.worksheets if sheet is not mall]:
+        book.remove(other)
+    table = book.create_sheet(title, 0)
+    # Its headings as Modellvisaren writes them: bold on grey, a line under.
+    look = (Font(bold=True), PatternFill("solid", fgColor="FFE7E6E6"), Border(bottom=Side(style="thin", color="FF808080")))
     for c, header in enumerate(headers, start=1):
         cell = table.cell(1, c, header)
-        if look is not None:
-            cell._style = copy.copy(look)
-    body = rows + ([last] if last else [])
-    for r, row in enumerate(body, start=2):
+        cell.font, cell.fill, cell.border = look
+    for r, row in enumerate(rows, start=2):
         for c, value in enumerate(row, start=1):
             if value == "":
                 continue
+            value = as_excel_holds(value)
             table.cell(r, c, int(value) if isinstance(value, float) and value.is_integer() and abs(value) < 1e15 else value)
     for c, header in enumerate(headers, start=1):
-        longest = max([len(header)] + [len(as_cell_text(row[c - 1])) for row in body[:300]])
+        longest = max([len(header)] + [len(as_cell_text(row[c - 1])) for row in rows[:300]])
         table.column_dimensions[get_column_letter(c)].width = max(8, min(60, longest + 2))
     table.freeze_panes = "A2"
-    table.auto_filter.ref = "A1:%s%d" % (get_column_letter(max(1, len(headers))), len(body) + 1)
-    for row in range(1, design.max_row + 1):
-        if as_text(design.cell(row, 1).value) == "made":
-            design.cell(row, 2, made)
-            break
-    book.move_sheet(table, offset=-book.index(table))
+    table.auto_filter.ref = "A1:%s%d" % (get_column_letter(max(1, len(headers))), len(rows) + 1)
     book.active = 0
     for sheet in book.worksheets:
         sheet.sheet_view.tabSelected = sheet is table
     book.save(path)
 
 
-def make_table(mall_path, ifc_path, output=None):
-    """The table of `mall_path` from `ifc_path`, written to `output`. Gives `(output, elements, rows)`."""
+def table_path(mall_path, ifc_path, output=None):
+    """Where a mall's table goes when nobody says: beside the mall (or into the folder `output`), under
+    the mall's name without "Template ". A mall that is not named so gets the IFC file's name in front."""
+    if output is not None and not output.is_dir():
+        return output
+    name = mall_path.name.replace(PREFIX, "") if PREFIX in mall_path.name else "%s - %s" % (ifc_path.stem, mall_path.name)
+    return (output if output is not None else mall_path.parent) / name
+
+
+def make_table(mall_path, ifc_path, output=None, model=None, notes=None):
+    """The table of the mall at `mall_path` from the IFC at `ifc_path` (or from `model`, that file opened),
+    written to `output`. Gives `(output, elements, rows)`."""
     mall_path, ifc_path = pathlib.Path(mall_path), pathlib.Path(ifc_path)
-    book, design, table, settings, columns = read_mall(mall_path)
-    output = pathlib.Path(output) if output else ifc_path.with_name("%s - %s.xlsx" % (ifc_path.stem, table.title))
+    notes = [] if notes is None else notes
+    book, mall, query, columns = read_mall(mall_path)
+    notes.extend(notes_on(columns))
+    output = table_path(mall_path, ifc_path, pathlib.Path(output) if output else None)
     kind = output.suffix.lower()
     if kind not in (".xlsx", ".csv"):
         raise MallError("the table is written as .xlsx or .csv, not as %s" % (output.suffix or "a file without an ending"))
-    model = ifcopenshell.open(str(ifc_path))
-    lines = fetch(model, settings, columns)
-    headers, rows, last = build(lines, columns, as_flag(settings.get("include_global_id", True)))
+    if model is None:
+        model = ifcopenshell.open(str(ifc_path))
+    lines = fetch(model, query, columns, notes)
+    headers, rows = build(lines, columns, notes)
     if kind == ".csv":
-        write_csv(output, headers, rows, last)
+        write_csv(output, headers, rows)
     else:
-        made = "%s · table_from_mall.py, IfcCSV %s · %d %s · %s" % (
-            datetime.date.today().isoformat(), getattr(ifccsv, "__version__", "?"), len(lines),
-            "element" if len(lines) == 1 else "elements", ifc_path.name)
-        write_xlsx(output, book, design, table, headers, rows, last, made)
+        # The table's sheet is named as Modellvisaren names it: by the class the query begins with.
+        named = re.match(r"\s*(Ifc\w+)", query)
+        write_xlsx(output, book, mall, named.group(1)[:31] if named else "Table", headers, rows)
+    book.close()
     return output, len(lines), len(rows)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) not in (3, 4) or sys.argv[1] in ("-h", "--help"):
+def main(arguments):
+    if len(arguments) not in (2, 3) or arguments[0] in ("-h", "--help"):
         raise SystemExit(__doc__)
+    for stream in (sys.stdout, sys.stderr):
+        # A name with a letter the console has no place for is no reason to stop after the work is done.
+        stream.reconfigure(errors="replace")
+    source, ifc_path = pathlib.Path(arguments[0]), pathlib.Path(arguments[1])
+    output = pathlib.Path(arguments[2]) if len(arguments) == 3 else None
     try:
-        written, elements, count = make_table(*sys.argv[1:])
+        if source.is_dir():
+            if output is not None and not output.is_dir():
+                raise MallError("the tables of a folder of malls go into a folder; %s is none" % output)
+            malls = sorted(path for path in source.glob("*.xlsx") if PREFIX in path.name and not path.name.startswith("~$"))
+            if not malls:
+                raise MallError("%s holds no mall: a mall's name holds %r and ends .xlsx" % (source, PREFIX))
+            jobs = [(path, output) for path in malls]
+            model = ifcopenshell.open(str(ifc_path))
+        else:
+            jobs = [(source, output)]
+            model = None
+        for mall_path, target in jobs:
+            notes = []
+            written, elements, count = make_table(mall_path, ifc_path, target, model, notes)
+            print("%d elements -> %d rows -> %s" % (elements, count, written))
+            for note in notes:
+                print("   note: %s" % note, file=sys.stderr)
     except MallError as error:
         raise SystemExit("table_from_mall: %s" % error) from None
-    print("%d elements -> %d rows -> %s" % (elements, count, written))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

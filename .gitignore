@@ -6,6 +6,8 @@ dist/
 app/Assets/viewer/
 node_modules/
 .playwright-mcp/
+# tools/check_ifccsv.py imports tools/table_from_mall.py
+__pycache__/
 
 # models and project data — never commit
 *.ifc

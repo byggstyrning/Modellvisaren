@@ -511,32 +511,68 @@ IFC". And the same day, on seeing 1.0.40, where the mall was a zip (an explanati
 a note): "The zip file is not what I want. I want an Excel mall exactly of the design but in IfcCSV style, so the
 table with grouping etc. we can rebuild and put into a pipeline. So it basically shows columns, rows, what IFC
 schema. We put up exactly how we want it in Modellvisaren to be exported and then we get a mall of that but not
-the values."
+the values." And on 2026-11-11, on seeing 1.0.41 (a sheet of its own making: settings by their word, a row a
+column), with a template of the quantity pipeline, `Template 4401 Gipsväggar.xlsx`, and the script that reads
+it: "Så som Template 4401 Gipsväggar ser ut här vill jag att den ska vara. Du kan skippa StreamBIM-raden." The
+mall is to look as that template does; its StreamBIM link is left out.
 
-**The mall is the table's own workbook without its values.** The table is set up in the Ritning tab - the
-class, the columns shown, what it is grouped on, what it is sorted on - and written out as it stands. The
-workbook has the table and a second sheet that says what the table is: the query (which elements) and every
-column with its IfcCSV attribute, where in the IFC that stands, and how the column is grouped, summed and
-ordered, in IfcCSV's words. The mall is that workbook with the table's headings and no rows. One design
-(`viewer/src/sheet/ifccsv.js` `designOf`) gives all three: the rows (`tableOf`), the sheet, the mall; so the
-mall cannot say another table than the one written.
-
-**The sheet is for a person and for a script at once.** The settings are a word in column A (`query`,
-`include_global_id`, `null` ...) and its value in column B; the columns are a row each under a row of words
-(`attribute`, `header`, `group`, `varies_value`, `summary`, `sort`, `sort_rank`, `formatting`). Those words are
-IfcCSV's names for the same things, never translated, and `tools/table_from_mall.py` finds both blocks by
-them, wherever they stand; everything else on the sheet is explanation, in the app's language. The sheet can be
-changed in Excel (the three columns of words offer theirs), and the script follows what it says: that is how a
-last row of sums, a mean, or a heading of one's own is had, which the app does not write itself.
+**The mall is a template in the pipeline's own layout** (from 1.0.42). One sheet and nothing else: `IFC Query:`
+in A1 and the query beside it in B1; `IFC Excel Table:` in A3; then a column of the sheet for every column of
+the table - row 4 its type (what it is to a group), row 5 its name, which is its IfcCSV attribute and its
+heading at once, row 6 a format for its values. The looks are the template's too: the query and the types in
+italics, the names bold, centred and boxed. The file is named `Template <class>.xlsx`, because the pipeline's
+script finds its templates by `Template ` in the name and names the table it makes by the rest. That script
+reads the sheet the workbook opens on, B1, and rows 4 to 6 across the sheet's WHOLE width, and joins the names
+with spaces: so the mall is one sheet, nothing stands to the right of the last column, and no column is
+without a name. The sheet the 1.0.41 mall had (settings by their word, a row a column, explanations in the
+app's language) is gone, and with it what the layout has no place for: a heading other than the attribute, a
+sort, a last row of sums, the words that said what the table leaves out. One design
+(`viewer/src/sheet/ifccsv.js` `designOf`) still gives all three exports - the rows (`tableOf`), the table's
+workbook, which carries the mall as its second sheet, and the mall alone - so the mall cannot say another table
+than the one written.
 
 **Grouped, a row is a group**, because that is what IfcCSV's grouping makes and what a pipeline can make
 again: IfcCSV has no table of groups with their elements under them. The columns grouped on are `GROUP`; then
-`count`, IfcCSV's own attribute (1 for an element), summed, which is the number the table shows on a group's
-row; then the other columns shown, `SUM` where the table sums and `VARIES` elsewhere - the value when the whole
-group has one, *Varierar* when not, as a Revit schedule does. No GlobalId: a row is several elements. The
-table's own "Totalt" row is not written: it is always there, so it is no part of what the person set up, and as
-IfcCSV writes a summary (a last row of texts, `Sum: 12.5`) it would be in the way of every program that reads
-the table. A mall can ask for it (`summary`).
+the other columns shown: `SUM` where the table sums, `MAX` for any other column of numbers (as the pipeline's
+template has a height), and `CONCAT` - the group's values, each once - for the rest; and last `COUNT`, how many
+the group holds, under the heading `st` (`count` in English). `COUNT` is the pipeline's word and not IfcCSV's,
+whose way is its attribute `count`, summed. Not `VARIES`, which 1.0.41 wrote: IfcCSV's needs a `varies_value`
+beside the type, and the pipeline's script hands over a type and a name and no more. And `MAX` only where every
+group of the table has a number: IfcCSV's own is `max()` of the group's numbers and stops on a group that has
+none (seen on a real table, a column some types of covering lack), and a mall is not to stop the pipeline on
+the very model it was set up with; such a column is `CONCAT`. A column every element has its own value of (a
+name, a Tag) makes a long cell as `CONCAT`: it is hidden before a grouped table is exported, or its cell is cut
+at Excel's 32 767 characters in the workbook (the CSV has it whole, and the script cuts where the app does).
+
+**Not grouped, a row is an element, said as groups**: every column shown is `GROUP` and the GlobalId is added
+last, `GROUP` too, so each element is a group of its own. Not columns without a type: handed columns that have
+none and no `GROUP`, IfcCSV's grouping makes one row of the whole table, and what the pipeline's own IfcCSV
+makes of a missing type is not known, while `GROUP` is a word its template uses. The GlobalId is last, where
+the pipeline's template has its own (the link column that was left out), and taking it away by hand gives the
+rows that are alike as one.
+
+**The rows are ordered by their cells from the left**, in the one order of values. The template has no place
+for an order, and a table ordered one way in the app's file and another from the pipeline is two tables; so
+the table's own sort is not written out (1.0.41 wrote it, into a sheet that could say it). The table's "Totalt"
+row is not written either: it is always there, so it is no part of what the person set up, and as IfcCSV writes
+a summary (a last row of texts, `Sum: 12.5`) it is in the way of every program that reads the table. The
+pipeline's script hands its IfcCSV one, for the last `SUM` column; `table_from_mall.py` writes none.
+
+**What of the pipeline is known, and what is not.** Its script was read: it finds `Template *.xlsx`, reads
+the cells above with openpyxl, and for each template runs an IfcCSV of its own - not IfcOpenShell's, a changed
+copy with `--groups`, `--summaries` and `--formatting` on its command line. That copy was not at hand. So
+`COUNT`, the format `scale({{value}}, factor, decimals)` and the type `Link` are read here as the template
+reads - how many; the number times the factor, to so many decimals, still a number; and for `Link`, as for any
+word that is no type, the value of the group's first element (by GlobalId) - and none of it is held against the
+pipeline's own. Its template's query writes a text in single quotes (`BIP.ContractID = '4401 Gipsväggar'`: the
+query goes through a command line, inside double quotes); IfcOpenShell 0.9.0 reads only double quotes there,
+so `table_from_mall.py` tries a query it cannot read once more with them, and says that it did. With that the
+pipeline's own template runs through the script unchanged (2026-11-11, on a model made for it: four of five
+walls by the query, two groups, the length in metres to one decimal). One thing the mall cannot do for that
+pipeline: its script puts the names on a command line as they are, so a name with a space in it - written in
+IfcCSV's double quotes, `"Brand (BBR)".Klass` - does not get through there. `table_from_mall.py` hands nothing
+to a command line and reads it right. `tools/check_ifccsv.py` reads every mall the app's code writes with the
+pipeline script's own lines, and gets a type and a name for every column.
 
 **IfcCSV fetches; the script groups and orders.** IfcCSV's own grouping was the first choice and does not
 hold: it groups on `str(value)`, so on a number as it is printed - 1010.0 and 1009.9999999999957, one door
@@ -548,8 +584,9 @@ column. So `table_from_mall.py` asks IfcCSV for what only it can do - the query,
 element (`export` with no output: the values are in `results`) - rounds every number to twelve digits as the
 app has it, and groups, sums and orders by rules written out twice, in `ifccsv.js` and in the script. Where
 the groups are texts IfcCSV's own grouping gives the same groups: on eleven such tables the same number of
-rows and 94 to 100 % of the cells, the cells apart being numbers whose noise it takes for varying. So the mall
-still means in IfcCSV's own tools what it means here; the order of the rows aside.
+rows and 94 to 100 % of the cells (measured with 1.0.41's malls, which wrote `VARIES`), the cells apart being
+numbers whose noise it takes for varying. So a mall's `GROUP`, `SUM`, `MAX` and `CONCAT` mean in IfcCSV's own
+tools what they mean here; `COUNT` is the pipeline's, and the order of the rows is the script's.
 
 **One order of values, written out** (`rows.js` `compareValues`): a number before a text, numbers by size,
 texts with case apart, runs of digits as numbers and å ä ö after z, and nothing last. It replaces the browser's
@@ -558,9 +595,9 @@ before `-` and both before the digits, and no library the pipeline has knows it)
 one way on screen, another in its file and a third from the pipeline is three tables.
 
 **The table the script makes is the table the app writes, and that is checked** (`tools/check_ifccsv.py`,
-2026-11-10, IfcCSV 0.9.0): on the SBUF model A-40-V-02, 18 set-ups as IFC2x3 and 10 as IFC4 - ungrouped,
-grouped on a text, on a number with noise in it, on two columns, sorted on a text, a number and a sum - every
-workbook the same cells in the same order and every CSV the same bytes. Getting to the same bytes took two
+2026-11-11, IfcCSV 0.9.0): on the SBUF model A-40-V-02, 18 set-ups as IFC2x3 and 10 as IFC4 - a row an
+element, grouped on a text, on a number with noise in it, on two columns - every workbook the same cells in
+the same order and every CSV the same bytes. Getting to the same bytes took two
 things: a group's numbers are added from the least up on both sides (the app meets the elements in the
 model's order, the script in another), and the script adds them one after the other and not with Python's
 `sum`, which since 3.12 carries the rounding along and differed in the twelfth digit in four tables of
@@ -574,7 +611,7 @@ property named `count` came out as 1, one named `type` stopped the export with a
 backslash together with a space (in quotes the grammar drops every backslash), and for a set named like an
 attribute (IfcCSV looks for an attribute first; a pattern is only looked for among the sets). A property named
 `id` cannot be reached at all: IfcCSV keeps the set's own id under that name and deletes it. Such a column is
-written last in the app's table and is not in the mall, which says so.
+written last in the app's table and is not in the mall.
 
 **One class means one class.** IfcCSV's `IfcWall` is every kind of wall. The table is of the class chosen and no
 other, so where the schema has classes under it the query is `IfcWall, query:class=IfcWall` (which classes:
@@ -599,7 +636,8 @@ this was built on has none.
 Excel puts it all in one column on a double-click, and a semicolon in its place would make Excel read `1.5` as
 the first of May; the Excel file is what is meant for Excel.
 
-**What the app's table and the one made from an IFC differ in, and the mall says so**: the app lists what is
+**What the app's table and the one made from an IFC differ in** (the README says it; the mall has no place
+to): the app lists what is
 drawn, IfcCSV every element of the class (four IfcCovering of 2 113 in the SBUF model have a shape definition
 that holds no shape; `Representation != NULL` does not tell them apart, so the query cannot ask for it); the
 *Modell* column is no part of an IFC; and a table held to a sheet or a search is only those rows.
@@ -612,14 +650,21 @@ the file just saved and no other: the page names no path.
 **Tried in the real app without the mouse.** A Debug build listens for the DevTools protocol on a port named in
 `LocalState\devtools-port.txt` (this machine only; not compiled into a release), which is how the page inside
 the dev copy is driven (`viewer/tools/dev-page.mjs`); the app's file dialogs are answered with window messages
-(`tools/dev_drive.ps1` `Complete-MvFileDialog`; UI Automation sees their file name box as a bare pane).
+(`tools/dev_drive.ps1` `Complete-MvFileDialog`; UI Automation sees their file name box as a bare pane), and
+`Get-MvFileDialogName` reads what a save dialog suggests, which is how the mall's name was seen to reach the
+person as `Template <class>.xlsx`. So tried 2026-11-11: the walls of the SBUF model grouped on two BIP
+properties, three quantities shown; the mall, the table and its CSV saved through the app's own dialog; the mall
+read with the pipeline script's lines; and the table made again from it by `table_from_mall.py`, the same 13
+rows and as CSV the same bytes.
 
-**Gone with the zip (1.0.40 only):** Bonsai's JSON template and the script that read it. The mall's columns are
-the fields of Bonsai's spreadsheet panel (name, header, sort, group, summary, formatting), so a mall can be
-typed into it; a file Bonsai loads is not written any more, since nobody asked for Bonsai.
+**Gone with the zip (1.0.40 only):** Bonsai's JSON template and the script that read it; a file Bonsai loads
+is not written any more, since nobody asked for Bonsai. **Gone with 1.0.41's sheet:** its settings (what is
+written for a missing value, for yes and no), a heading other than the attribute, a sort, a summary row,
+`VARIES` with a word of one's own, and the words that said where in the IFC each column stands.
 
 **Not built:** a table of groups with their elements under them, in the file (the pipeline could not make it
-with IfcCSV); grouping the screen's table on a number to more than the two decimals it shows (the file groups
+with IfcCSV); a format written by the app (the template has a row for one, and the app knows no unit to scale
+to: it is typed in); grouping the screen's table on a number to more than the two decimals it shows (the file groups
 on the whole number, so 2.131 and 2.133 are one group on screen and two in the file); reading a changed table
 back into the IFC (IfcCSV's import would take an ungrouped file, its headings being the attributes; not
 tried); a type for IFC2x3 doors and windows - fragments' importer does not take IfcDoorStyle and

@@ -6,8 +6,8 @@ the property sets of its type.
 
 A second tab, *Ritning*, puts a sheet PDF exported from Revit beside the model and a table of its elements,
 joined by the Revit ElementId ([below](#the-ritning-tab)). The table is written out as Excel or CSV as it is set
-up there, in IfcCSV's terms, and so is its mall: the same set-up without the values, from which a pipeline makes
-the table again from an IFC file.
+up there, in IfcCSV's terms, and so is its mall: a template that says the same set-up without the values, in the
+layout the quantity pipeline's own templates have, from which a pipeline makes the table again from an IFC file.
 
 It is a WinUI 3 app (Windows App SDK 1.8, packaged as MSIX) with the model view in a WebView2. The view is
 [That Open Engine](https://github.com/ThatOpen) (`@thatopen/components`, `@thatopen/fragments`) on three.js,
@@ -181,67 +181,114 @@ Its own viewer is apart from the Modell tab's: a model open in one is not open i
 
 ### The table as a file, and its mall
 
-Set the table up as it is to be - the class, the columns shown (the gear), what it is grouped on, what it is
-sorted on - and *Exportera…* writes it out that way. The app asks where to save the file, and says where it
-went; *Visa i mappen* shows it.
+Set the table up as it is to be - the class, the columns shown (the gear), what it is grouped on - and
+*Exportera…* writes it out that way. The app asks where to save the file, and says where it went; *Visa i mappen*
+shows it.
 
 | Choice | What it is |
 |---|---|
-| *Excel (.xlsx)* | the table with its values, and a second sheet, *Mall*, that says what the table is |
+| *Excel (.xlsx)* | the table with its values, and a second sheet, *Mall*, that is its mall |
 | *CSV (.csv)* | the table alone, as IfcCSV writes a CSV: comma between the cells, UTF-8. For other programs. A Swedish Excel does not open it right by double-click (the comma is its decimal sign): there, take the Excel file. |
-| *Mall (.xlsx)* | the same workbook **without the values**: the sheet that says what the table is, and the table's headings. From it the table is made again from an IFC file. |
+| *Mall (.xlsx)* | `Template <class>.xlsx`: one sheet that says what the table is and holds **none of its values**. From it the table is made again from an IFC file. |
 
-**The table is said in [IfcCSV](https://docs.ifcopenshell.org/ifccsv.html)'s terms** (IfcOpenShell's tool for
-making a spreadsheet straight from an IFC). Every column's heading is its IfcCSV attribute, the path to the value
-in the IFC file: `Name`, `type.Name`, `Pset_DoorCommon.FireRating`, `"Brand (BBR)".Klass`. The *Mall* sheet lists
-the columns, each with that attribute, where in the IFC it stands (the attribute, or the set and the property),
-and how the column is grouped, summed and ordered, in IfcCSV's own words; and it gives the query that says which
-elements are rows: `IfcDoor`, or `IfcWall, query:class=IfcWall` for a class the schema has classes under
-(IfcCSV's `IfcWall` alone takes IfcWallStandardCase with it; the table is of one class).
+**The mall is a template in the layout the quantity pipeline's own templates have** (user, 2026-11-11: as
+`Template 4401 Gipsväggar.xlsx` looks, without its StreamBIM link), so what reads those reads this. For walls
+grouped on their type:
 
-- **Not grouped, a row is an element**: the GlobalId first, then the columns shown.
-- **Grouped, a row is a group**, which is what the table shows with its groups closed and what IfcCSV's grouping
-  makes: the columns it is grouped on (`GROUP`), then `count` - IfcCSV's own attribute, 1 for every element,
-  summed: how many the group holds - then the other columns shown: `SUM` where the table sums (a length, an
-  area, a volume) and `VARIES` for the rest, which is the value when the whole group has one and *Varierar*
-  when it has several. The groups follow the table's sort: by their sum when it is sorted on a summed column,
-  else by the value they are grouped on.
+|   | A | B | C | D |
+|---|---|---|---|---|
+| **1** | IFC Query: | *IfcWall, query:class=IfcWall* | | |
+| **2** | | | | |
+| **3** | IFC Excel Table: | | | |
+| **4** | *GROUP* | *MAX* | *SUM* | *COUNT* |
+| **5** | **type.Name** | **BIP.Height** | **BIP.Area** | **st** |
+| **6** | | | | |
+
+- **B1 is the query**: which elements are rows, in IfcOpenShell's selector. `IfcDoor`, or
+  `IfcWall, query:class=IfcWall` for a class the schema has classes under (`IfcWall` alone takes
+  IfcWallStandardCase with it; the table is of one class).
+- **Row 5 names the columns**, each by its [IfcCSV](https://docs.ifcopenshell.org/ifccsv.html) attribute, the
+  path to the value in the IFC file: `Name`, `type.Name`, `Pset_DoorCommon.FireRating`, `"Brand (BBR)".Klass`.
+  It is the column's heading in the table too.
+- **Row 4 says what each column is to a group.** `GROUP`, `SUM`, `MAX`, `CONCAT` and `COUNT` are what the app
+  writes; `AVERAGE`, `MIN` and `VARIES` can be typed in. Excel offers the words in those cells.
+- **Row 6 is a format** for the column's values. The app leaves it empty.
+
+What the app writes into it:
+
+- **Grouped, a row is a group**, which is what the table shows with its groups closed: the columns it is grouped
+  on (`GROUP`), then the other columns shown - `SUM` where the table sums (a length, an area, a volume), `MAX`
+  for any other column of numbers, `CONCAT` (the group's values, each once) for the rest - and last `COUNT`, how
+  many the group holds, under the heading `st`. A column of numbers that a whole group lacks is `CONCAT` and not
+  `MAX`: IfcCSV's `MAX` stops on a group without a number.
+- **Not grouped, a row is an element**: every column shown is `GROUP`, and the GlobalId is added last, `GROUP`
+  too, so each element is a group of its own. Take the GlobalId column away in Excel and the rows that are alike
+  become one.
+- **The rows are ordered by their cells from the left**: numbers by size, texts as people read them, a row
+  without a value last. The template has no place for an order, so the table's own sort is not written out.
 - **A number is a number and a text is a text, as the model holds them.** A littera `0101` is text and keeps its
   zero; a count of 101 is a number. Yes and no are `TRUE` and `FALSE`, and a value that is not there is an empty
   cell. The table on screen follows the same rule since 1.0.40.
+- **Hide what says something else for every element** (a name, a Tag) before a grouped table is exported: as
+  `CONCAT` it is every value of the group in one cell, which the workbook cuts at Excel's 32 767 characters (the
+  CSV has it whole).
 
-**The mall goes into a pipeline.** `tools\table_from_mall.py` reads the *Mall* sheet, fetches the values from an
-IFC file with IfcCSV, and writes the table into a copy of the mall:
+**The mall goes into a pipeline.** The quantity pipeline's own script finds a mall by `Template ` in its name
+and reads B1 and rows 4 to 6. `tools\table_from_mall.py` reads the same cells, fetches the values from an IFC
+file with IfcCSV, and writes the table:
 
 ```
 pip install ifcopenshell ifccsv openpyxl
-python tools\table_from_mall.py "A-40-V-02 - IfcDoor-mall.xlsx" modell.ifc
+python tools\table_from_mall.py "Template IfcDoor.xlsx" modell.ifc
+python tools\table_from_mall.py mallar modell.ifc
 ```
 
-The table is written beside the IFC as Excel, with the *Mall* sheet kept in it; name a `.csv` as a third
-argument for the table alone. A table written with its values carries the same sheet, so it serves as a mall
-too. The sheet can be changed in Excel before it is used - another heading, another sort, a grouping of `AVERAGE`,
-`MIN`, `MAX` or `CONCAT`, a last row of sums (`summary`) - and the script follows what it says; the three
-columns of words offer their words in Excel.
+The table is written beside the mall under the mall's name without `Template ` (`IfcDoor.xlsx`), which is where
+the pipeline puts its tables: the table, and after it the mall it was made from. A third argument says
+otherwise: an `.xlsx`, a `.csv` (the table alone) or a folder. Given a folder in place of a mall, the script
+makes every `Template *.xlsx` in it. A table written with its values carries its mall as its second sheet, and
+the script takes that as a mall too.
+
+The sheet can be changed in Excel before it is used - another query, a column more or less, another type, a
+format - and the script follows what it says:
+
+| In row 6 | Gives |
+|---|---|
+| `scale({{value}}, 0.001, 1)` | the number times 0.001, to one decimal (millimetres as metres); still a number |
+| `upper({{value}})`, `round({{value}}, 2)` ... | anything IfcCSV's format language takes; a text |
+| anything else with `{{value}}` in it | the value put there, as text (a web address) |
 
 - **The table the script makes is the table the app writes**: the same rows in the same order, and as CSV the
-  same file byte for byte. `tools\check_ifccsv.py` holds the two to one another. Last run 2026-11-10 (IfcCSV
-  0.9.0) on the SBUF models: 18 set-ups of the tables of A-40-V-02 as IFC2x3 and 10 of it as IFC4, ungrouped and
-  grouped on one and two columns, sorted on texts, numbers and sums: every CSV the same bytes, every workbook the
-  same cells in the same order; and 74 awkward set and property names each read back right by IfcCSV.
+  same file byte for byte. `tools\check_ifccsv.py` holds the two to one another. Last run 2026-11-11 (IfcCSV
+  0.9.0) on the SBUF models: 18 set-ups of the tables of A-40-V-02 as IFC2x3 and 10 of it as IFC4, a row an
+  element and grouped on one and two columns: every CSV the same bytes, every workbook the same cells in the same
+  order; and 74 awkward set and property names each read back right by IfcCSV.
+- **The mall is read as the pipeline reads it.** The same check reads every mall with the pipeline script's own
+  lines - the sheet the workbook opens on, B1, rows 4 to 6 across the sheet's whole width - and gets a type and
+  a name for every column and nothing else. And the pipeline's own template runs through
+  `table_from_mall.py` unchanged (2026-11-11, on a model made for it).
+- **What is not held against the pipeline** is its own IfcCSV, a changed copy that was not at hand. `COUNT`,
+  `scale` and its `Link` columns are that copy's words, and what they do here is how its template reads: how
+  many; times the factor, to so many decimals; and for `Link`, as for any word that is no type, the value of the
+  group's first element. Its script also hands on the last `SUM` column as a summary, which in IfcCSV is a last
+  row with that column's total; this script writes no such row. Its template's query has a text in single quotes
+  (`BIP.ContractID = '4401 Gipsväggar'`), which IfcOpenShell 0.9.0 does not read: this script tries such a query
+  once more with double quotes, and says so. And its script puts the names on a command line as they are, so a
+  name with a space in it - in IfcCSV's quotes, `"Brand (BBR)".Klass` - does not get through there;
+  `table_from_mall.py` reads it right.
 - **Grouping and order are the script's, with IfcCSV's meanings.** IfcCSV itself groups on a number as it is
   printed, so 1010.0 and 1009.9999999999957 - one door width in a Revit export - are two groups (three door
   widths came out as eight rows); it stops on a sort of a column that mixes numbers and missing values; and its
   `CONCAT` comes in another order every run. So the script takes the values from IfcCSV ungrouped, rounds every
   number to twelve digits as the app shows it, and groups and orders them by the rules the app's table follows.
-  Where the groups are texts, IfcCSV's own grouping makes the same groups and 94 to 100 % of the same cells (eleven
-  tables); a cell apart is a number whose noise it takes for varying.
-- **What the app's table and the one made from an IFC differ in**, said in the mall too: the app lists the
-  elements that are drawn, IfcCSV every element of the class (4 of 2 113 IfcCovering in the SBUF model have no
-  shape, and are a group of their own in the script's table). With several IFCs open the app's table has a
-  *Modell* column, written last: no IFC says its own file name, so it is not in the mall, and the mall is run on
-  each file. A property named `id` cannot be read by IfcCSV at all. And a table held to a sheet (*Bara … på
-  ritningen*) or to a search is those rows only; the mall is of every element of the class.
+  Where the groups are texts, IfcCSV's own grouping makes the same groups.
+- **What the app's table and the one made from an IFC differ in.** The mall has no place to say it, so it is
+  said here: the app lists the elements that are drawn, IfcCSV every element of the class (4 of 2 113
+  IfcCovering in the SBUF model have no shape, and are a group of their own in the script's table). With several
+  IFCs open the app's table has a *Modell* column, written last: no IFC says its own file name, so it is not in
+  the mall, and the mall is run on each file. A property named `id` cannot be read by IfcCSV at all; it too is
+  written last and is not in the mall. And a table held to a sheet (*Bara … på ritningen*) or to a search is
+  those rows only; the mall is of every element of the class.
 - **No Python in the app** (docs/BESLUT.md 2, 25): the page writes the files itself, the workbook and its zip
   included. The workbooks pass Microsoft's Open XML validator; they were not opened in Excel itself on the
   machine they were built on, which has none.
@@ -280,15 +327,15 @@ registration over a packaged install (`0x80073CFB`). `.\tools\dev_copy.ps1 -Star
 a second app instead, *Modellvisaren (dev)*, under an identity of its own (`Modellvisaren.Dev`): it runs beside
 the release with its own data, and the release is neither closed nor replaced. Run it again after a change;
 `-Remove` takes the copy away. `tools\dev_drive.ps1` drives the copy through UI Automation, answers its file
-dialogs and captures its own window, so a change can be tried without taking the mouse, the keyboard or the
-foreground from whoever is at the machine. The page inside the copy is reached through the DevTools protocol:
+dialogs (and reads the name a save dialog suggests) and captures its own window, so a change can be tried
+without taking the mouse, the keyboard or the foreground from whoever is at the machine. The page inside the copy is reached through the DevTools protocol:
 `Set-MvPagePort` names a port a Debug build listens on (this machine only; a release has none), and
 `node viewer\tools\dev-page.mjs` chooses, clicks and reads in the page through it.
 
 `python tools\check_ifccsv.py` holds the Ritning tab's export and `tools\table_from_mall.py` to one another and
 to the real IfcCSV: the spellings of awkward names, the class queries, and the app's own code against the script
-on a model it makes; and with a model and an exported table it compares the export with what the script makes
-from the model. It needs `pip install ifcopenshell ifccsv openpyxl` and node, and is run when IfcCSV has a new
+on a model it makes, every mall read the way the pipeline's own script reads a template; and with a model and an
+exported table it compares the export with what the script makes from the model. It needs `pip install ifcopenshell ifccsv openpyxl` and node, and is run when IfcCSV has a new
 version or `viewer\src\sheet\ifccsv.js`, `mall.js` or the script changes; the release does not run it.
 
 ### The bench

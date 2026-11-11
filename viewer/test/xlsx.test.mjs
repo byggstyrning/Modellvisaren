@@ -99,6 +99,36 @@ test("cells that take one of a few words offer them in Excel", () => {
     + "<formula1>&quot;NONE,SUM,A&amp;B&quot;</formula1></dataValidation></dataValidations><ignoredErrors>"));
 });
 
+test("a mall's looks are among the styles, an empty row keeps its place, and a list can take other words", () => {
+  const parts = workbookParts([{
+    name: "Mall",
+    rows: [["IFC Query:", { value: "IfcDoor", style: "italic" }], [], [{ value: "Name", style: "name" }]],
+    lists: [{ ref: "A3:A3", values: ["GROUP", "SUM"], open: true }],
+  }]);
+  const sheet = part(parts, "xl/worksheets/sheet1.xml");
+  assert.ok(sheet.includes(`<c r="B1" s="${STYLES.italic}" t="inlineStr">`) && sheet.includes(`<c r="A3" s="${STYLES.name}" t="inlineStr">`));
+  // An empty row is a row all the same: the rows after it keep their numbers.
+  assert.ok(sheet.includes('<row r="2"></row><row r="3">'));
+  // Offered, not enforced: no error for a word that is not in the list.
+  assert.ok(sheet.includes('<dataValidation type="list" allowBlank="1" sqref="A3:A3"><formula1>&quot;GROUP,SUM&quot;</formula1>'));
+
+  const styles = part(parts, "xl/styles.xml");
+  const xfs = [...styles.match(/<cellXfs count="\d+">(.*?)<\/cellXfs>/s)[1].matchAll(/<xf [^>]*?(?:\/>|>.*?<\/xf>)/gs)].map((m) => m[0]);
+  const fonts = [...styles.matchAll(/<font>(.*?)<\/font>/gs)].map((m) => m[1]);
+  // As many looks as STYLES names, and every count says what is there: Excel repairs a file where one does not.
+  assert.equal(xfs.length, Object.keys(STYLES).length);
+  assert.equal(Number(styles.match(/<cellXfs count="(\d+)">/)[1]), xfs.length);
+  assert.equal(Number(styles.match(/<fonts count="(\d+)">/)[1]), fonts.length);
+  assert.equal(Number(styles.match(/<borders count="(\d+)">/)[1]), [...styles.matchAll(/<border>/g)].length);
+  const fontOf = (xf) => fonts[Number(/fontId="(\d+)"/.exec(xf)[1])];
+  assert.ok(fontOf(xfs[STYLES.italic]).startsWith("<i/>"));
+  // A name: bold italic, centred, a line on every side.
+  const name = xfs[STYLES.name];
+  assert.ok(fontOf(name).startsWith("<b/><i/>") && name.includes('<alignment horizontal="center" vertical="top"/>'));
+  const border = [...styles.matchAll(/<border>(.*?)<\/border>/gs)][Number(/borderId="(\d+)"/.exec(name)[1])][1];
+  assert.equal([...border.matchAll(/style="thin"/g)].length, 4);
+});
+
 test("a large sheet is written in pieces, and too large a one is refused with the reason", () => {
   const rows = Array.from({ length: 1201 }, (_, i) => [`g${i}`, i]);
   const data = workbookParts([{ name: "s", rows }]).find((p) => p.name === "xl/worksheets/sheet1.xml").data;

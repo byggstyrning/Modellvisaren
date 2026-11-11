@@ -37,7 +37,7 @@
  *                {type:"state", value}                          keep this (the checkmarks, the table's arrangement)
  *                {type:"reveal"}                                the file last saved: show it in its folder
  *                POST ./export/{file name}, the file as the body: a file for the person to keep (the table as Excel
- *                or CSV, or its mall: the same workbook without the values); the app asks where and answers
+ *                or CSV, or its mall: the template a pipeline makes the table from); the app asks where and answers
  *                {saved, name, path} (host.js `saveFile`)
  *
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?version= (the app's, for what it writes out). In the bench
@@ -91,7 +91,7 @@ app.innerHTML = `
       <span class="sp-count"></span>
       <span class="sp-grow"></span>
       <span class="sp-saved" hidden><span class="sp-saved-text"></span><button type="button" class="sp-reveal" hidden>${t("Visa i mappen", "Show in folder")}</button></span>
-      <select class="sp-export" title="${t("Skriv ut tabellen som den är uppställd (kolumner, gruppering, sortering), eller dess mall: samma uppställning utan värdena, som tabellen byggs ur en IFC-fil med", "Write the table out as it is set up (columns, grouping, order), or its template: the same set-up without the values, which the table is made from an IFC file with")}">
+      <select class="sp-export" title="${t("Skriv ut tabellen som den är uppställd (kolumner och gruppering), eller dess mall: frågan och kolumnernas typ och IfcCSV-attribut, utan värden, som tabellen byggs ur en IFC-fil med", "Write the table out as it is set up (columns and grouping), or its template: the query and the columns' types and IfcCSV attributes, without values, which the table is made from an IFC file with")}">
         <option value="">${t("Exportera…", "Export…")}</option>
         <optgroup label="${t("Tabellen, med värden", "The table, with its values")}">
           <option value="xlsx">Excel (.xlsx)</option>
@@ -514,8 +514,8 @@ function applyStates() {
 
 /**
  * What an export is told (mall.js): the class, the table as the person has
- * set it up - the columns shown, what it is grouped and sorted on, the rows
- * listed - and where it is from.
+ * set it up - the columns shown, what it is grouped on, the rows listed - and
+ * where it is from.
  */
 function exportInput() {
   const arranged = table.arrangement;
@@ -526,11 +526,7 @@ function exportInput() {
     subclassed: hasSubclasses(current.name),
     columns: arranged.columns,
     rows: arranged.rows,
-    sort: arranged.sort,
     groupColumns: arranged.groupColumns,
-    search: arranged.query.trim(),
-    total: current.rows.length,
-    onSheet: onlySheet() ? sheets.find((s) => s.id === sheetId)?.name ?? null : null,
     models: viewer.getModels().map((model) => model.name),
     app: MADE_WITH,
     now: new Date(),

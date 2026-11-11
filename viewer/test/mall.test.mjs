@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ATTRIBUTES, FILE_COLUMN, TYPE_COLUMN, columnKey } from "../src/sheet/rows.js";
-import { COLUMN_WORDS, MALL_FORMAT, buildExport, fileName } from "../src/sheet/mall.js";
+import { PREFIX, ROWS as MALL_ROWS, buildExport, fileName } from "../src/sheet/mall.js";
+import { STYLES } from "../src/sheet/xlsx.js";
 import { unzip } from "./unzip.mjs";
 
 const column = (group, name) => ({ key: columnKey(group, name), group, name });
@@ -9,11 +10,12 @@ const COLUMNS = [
   column(ATTRIBUTES, "Name"), column(ATTRIBUTES, TYPE_COLUMN), column("BaseQuantities", "GrossArea"), column("Brand (BBR)", "Klass"),
 ];
 const [NAME, TYPE, AREA, FIRE] = COLUMNS;
+const HEIGHT = column("BaseQuantities", "Height");
 const row = (guid, values) => ({ guid, files: ["A-40-V-02.ifc"], values: Object.fromEntries(values.map(([c, v]) => [c.key, v])) });
 const ROWS = [
-  row("g1", [[NAME, "Dörr 1"], [TYPE, "D10"], [AREA, 2.1], [FIRE, "EI30"]]),
-  row("g2", [[NAME, "0101"], [AREA, 1.9]]),
-  row("g3", [[NAME, "Dörr 3"], [TYPE, "D10"], [AREA, 2.1], [FIRE, "EI60"]]),
+  row("g1", [[NAME, "Dörr 1"], [TYPE, "D10"], [AREA, 2.1], [FIRE, "EI30"], [HEIGHT, 2100]]),
+  row("g2", [[NAME, "0101"], [AREA, 1.9], [HEIGHT, 2000]]),
+  row("g3", [[NAME, "Dörr 3"], [TYPE, "D10"], [AREA, 2.1], [FIRE, "EI60"], [HEIGHT, 2040]]),
 ];
 
 const input = (over = {}) => ({
@@ -23,14 +25,10 @@ const input = (over = {}) => ({
   subclassed: true,
   columns: COLUMNS,
   rows: ROWS,
-  sort: null,
   groupColumns: [],
-  search: "",
-  total: 3,
-  onSheet: null,
   models: ["A-40-V-02.ifc"],
-  app: "Modellvisaren 1.0.41",
-  now: new Date(2026, 10, 10, 14, 30),
+  app: "Modellvisaren 1.0.42",
+  now: new Date(2026, 10, 11, 14, 30),
   ...over,
 });
 
@@ -50,24 +48,22 @@ function cellsOf(xml) {
     return Array.from(cells, (value) => value ?? "");
   });
 }
+/** The look of every cell that has one: its place in xlsx.js's STYLES, by the cell's name. */
+const looksOf = (xml) => Object.fromEntries([...xml.matchAll(/<c r="([A-Z]+\d+)" s="(\d+)"/g)].map(([, ref, style]) => [ref, Number(style)]));
 const sheetsOf = (bytes) => {
   const files = unzip(bytes);
   const names = [...files.find((f) => f.name === "xl/workbook.xml").text.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1]);
   return Object.fromEntries(names.map((name, i) => [name, files.find((f) => f.name === `xl/worksheets/sheet${i + 1}.xml`).text]));
 };
-/** The design sheet as the script reads it: the settings by their word, and the columns under the row of words. */
-function readDesign(xml) {
+/**
+ * A mall as the pipeline's own script reads a template: the query in B1, and
+ * rows 4, 5 and 6 across the sheet's whole width, nothing as null.
+ */
+function asThePipelineReads(xml) {
   const rows = cellsOf(xml);
-  const words = rows.findIndex((r) => r[0] === "attribute" && r[1] === "header");
-  const settings = Object.fromEntries(rows.slice(0, words).filter((r) => r.length > 0 && /^[a-z_]+$/.test(String(r[0]))).map((r) => [r[0], r[1] ?? ""]));
-  const columns = [];
-  for (const r of rows.slice(words + 1)) {
-    if (!r[0]) {
-      break;
-    }
-    columns.push(Object.fromEntries(rows[words].map((word, c) => [word, r[c] ?? ""])));
-  }
-  return { settings, columns, words: rows[words] };
+  const width = Math.max(...rows.map((r) => r.length));
+  const across = (n) => Array.from({ length: width }, (_, c) => (rows[n - 1]?.[c] ?? "") || null);
+  return { query: rows[MALL_ROWS.query - 1][1], types: across(MALL_ROWS.types), names: across(MALL_ROWS.names), formats: across(MALL_ROWS.formats) };
 }
 
 test("the CSV is the table as it is set up, in UTF-8 without a byte order mark", async () => {
@@ -75,136 +71,147 @@ test("the CSV is the table as it is set up, in UTF-8 without a byte order mark",
   assert.equal(file.name, "A-40-V-02 - IfcDoor.csv");
   assert.equal(file.type, "text/csv");
   assert.notEqual(file.bytes[0], 0xef);
+  // A row an element, ordered by its cells from the left, and the GlobalId last.
   assert.equal(new TextDecoder().decode(file.bytes), [
-    'GlobalId,Name,type.Name,BaseQuantities.GrossArea,"""Brand (BBR)"".Klass"',
-    "g2,0101,,1.9,",
-    "g1,Dörr 1,D10,2.1,EI30",
-    "g3,Dörr 3,D10,2.1,EI60",
+    'Name,type.Name,BaseQuantities.GrossArea,"""Brand (BBR)"".Klass",GlobalId',
+    "0101,,1.9,,g2",
+    "Dörr 1,D10,2.1,EI30,g1",
+    "Dörr 3,D10,2.1,EI60,g3",
     "",
   ].join("\r\n"));
 });
 
-test("the Excel file is the table, and a second sheet that says what the table is", async () => {
+test("the Excel file is the table, and a second sheet that is its mall", async () => {
   const file = await buildExport("xlsx", input());
   assert.equal(file.name, "A-40-V-02 - IfcDoor.xlsx");
   const sheets = sheetsOf(file.bytes);
   // The table first: it is what a program reads when it is handed the file.
   assert.deepEqual(Object.keys(sheets), ["IfcDoor", "Mall"]);
   assert.deepEqual(cellsOf(sheets.IfcDoor), [
-    ["GlobalId", "Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass'],
-    ["g2", "0101", "", 1.9],
-    ["g1", "Dörr 1", "D10", 2.1, "EI30"],
-    ["g3", "Dörr 3", "D10", 2.1, "EI60"],
+    ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "GlobalId"],
+    ["0101", "", 1.9, "", "g2"],
+    ["Dörr 1", "D10", 2.1, "EI30", "g1"],
+    ["Dörr 3", "D10", 2.1, "EI60", "g3"],
   ]);
-  const { settings, columns, words } = readDesign(sheets.Mall);
-  assert.deepEqual(words, COLUMN_WORDS);
-  assert.equal(settings.mall, MALL_FORMAT);
-  assert.equal(settings.query, "IfcDoor, query:class=IfcDoor");
-  assert.equal(settings.include_global_id, "TRUE");
-  assert.deepEqual([settings.null, settings.empty, settings.bool_true, settings.bool_false, settings.concat], ["", "", "TRUE", "FALSE", ", "]);
-  assert.equal(settings.designed, "2026-11-10 · Modellvisaren 1.0.41 · A-40-V-02.ifc");
-  // Made here, of these elements.
-  assert.equal(settings.made, "2026-11-10 · Modellvisaren 1.0.41 · 3 IfcDoor · A-40-V-02.ifc");
-  assert.deepEqual(columns.map((c) => [c.attribute, c.header, c.group, c.sort, c.sort_rank, c.formatting]), [
-    ["Name", "Name", "NONE", "ASC", 1, "{{value}}"],
-    ["type.Name", "type.Name", "NONE", "NONE", "", "{{value}}"],
-    ["BaseQuantities.GrossArea", "BaseQuantities.GrossArea", "NONE", "NONE", "", "{{value}}"],
-    ['"Brand (BBR)".Klass', '"Brand (BBR)".Klass', "NONE", "NONE", "", "{{value}}"],
-  ]);
-  // Where in the IFC each column's value stands: in words, and as the set and the name.
-  assert.deepEqual(columns.map((c) => [c.ifc_set, c.ifc_name]), [["", "Name"], ["", "Name"], ["BaseQuantities", "GrossArea"], ["Brand (BBR)", "Klass"]]);
-  assert.equal(columns[3].ifc, "Egenskapen Klass i uppsättningen Brand (BBR) (IfcPropertySet eller IfcElementQuantity), på elementet eller på dess typ");
-  assert.equal(columns[1].ifc, "Namnet på elementets typ: Name på det typobjekt (IfcTypeObject) som IfcRelDefinesByType knyter till elementet");
+  assert.ok(sheets.IfcDoor.includes("<pane ") && sheets.IfcDoor.includes("<autoFilter "));
+  assert.equal(asThePipelineReads(sheets.Mall).query, "IfcDoor, query:class=IfcDoor");
 });
 
-test("the mall is that workbook without the values: the table's headings, and the sheet that says what the table is", async () => {
+test("the mall is the pipeline's template, cell for cell: the query, and a type and a name for every column", async () => {
   const file = await buildExport("mall", input());
-  assert.equal(file.name, "A-40-V-02 - IfcDoor-mall.xlsx");
+  // Named as the pipeline finds its templates, and not after the model: a mall is for every model.
+  assert.equal(PREFIX, "Template ");
+  assert.equal(file.name, "Template IfcDoor.xlsx");
   assert.equal(file.type, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   const sheets = sheetsOf(file.bytes);
-  // What the table is first here: the file is for reading, and its table is only the headings.
-  assert.deepEqual(Object.keys(sheets), ["Mall", "IfcDoor"]);
-  assert.deepEqual(cellsOf(sheets.IfcDoor), [["GlobalId", "Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass']]);
-  const whole = await buildExport("xlsx", input());
-  const mall = readDesign(sheets.Mall);
-  const table = readDesign(sheetsOf(whole.bytes).Mall);
-  // The same design as the table written with its values, to the last column.
-  assert.deepEqual(mall.columns, table.columns);
-  assert.deepEqual({ ...mall.settings, made: "" }, { ...table.settings, made: "" });
-  // Not made yet: whoever makes the table says when, and from what.
-  assert.equal(mall.settings.made, "");
+  assert.deepEqual(Object.keys(sheets), ["Mall"]);
+  assert.deepEqual(cellsOf(sheets.Mall), [
+    ["IFC Query:", "IfcDoor, query:class=IfcDoor"],
+    [],
+    ["IFC Excel Table:"],
+    // A row an element: every column grouped on, the GlobalId among them.
+    ["GROUP", "GROUP", "GROUP", "GROUP", "GROUP"],
+    ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "GlobalId"],
+    // The formats' row: there, and empty.
+    [],
+  ]);
+  // Its looks are the template's: the query and the types in italics, the names bold, centred and boxed.
+  const looks = looksOf(sheets.Mall);
+  assert.deepEqual(looks, {
+    B1: STYLES.italic,
+    A4: STYLES.italic, B4: STYLES.italic, C4: STYLES.italic, D4: STYLES.italic, E4: STYLES.italic,
+    A5: STYLES.name, B5: STYLES.name, C5: STYLES.name, D5: STYLES.name, E5: STYLES.name,
+  });
+  // Nothing of a table's own sheet: no frozen row, no filter.
+  assert.ok(!sheets.Mall.includes("<pane ") && !sheets.Mall.includes("<autoFilter "));
+  // In Excel the types' cells offer the words, and take another: the pipeline has words of its own.
+  assert.ok(sheets.Mall.includes('<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="A4:E4">'
+    + "<formula1>&quot;GROUP,SUM,AVERAGE,MIN,MAX,CONCAT,VARIES,COUNT&quot;</formula1></dataValidation></dataValidations>"));
+
+  // The pipeline's script reads rows 4 to 6 across the whole sheet: every column it meets has a name and a type.
+  const read = asThePipelineReads(sheets.Mall);
+  assert.deepEqual(read.types, ["GROUP", "GROUP", "GROUP", "GROUP", "GROUP"]);
+  assert.deepEqual(read.names, ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "GlobalId"]);
+  assert.deepEqual(read.formats, [null, null, null, null, null]);
+
+  // The very sheet the table written with its values carries.
+  assert.equal(sheetsOf((await buildExport("xlsx", input())).bytes).Mall, sheets.Mall);
   // None of the model's values, anywhere in the file.
-  const all = Object.values(sheets).join("");
-  for (const value of ["Dörr 1", ">0101<", "EI30", "EI60", ">2.1<", ">1.9<", ">g1<"]) {
+  const all = unzip(file.bytes).map((f) => f.text).join("");
+  for (const value of ["Dörr 1", ">0101<", "EI30", "EI60", ">2.1<", ">1.9<", ">g1<", "A-40-V-02"]) {
     assert.ok(!all.includes(value), value);
   }
-  // In Excel the three columns of words offer their words.
-  assert.ok(sheets.Mall.includes('<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="C21:C24"><formula1>&quot;NONE,GROUP,SUM,AVERAGE,MIN,MAX,CONCAT,VARIES&quot;</formula1>'));
-  assert.ok(sheets.Mall.includes('sqref="F21:F24"><formula1>&quot;NONE,ASC,DESC&quot;</formula1>'));
 });
 
-test("a grouped table is written as it is grouped, and its mall says the grouping in IfcCSV's words", async () => {
-  const grouped = input({ groupColumns: [TYPE], sort: { column: AREA.key, desc: true } });
+test("a grouped table is written as it is grouped, and its mall says the grouping in the template's words", async () => {
+  const grouped = input({ groupColumns: [TYPE] });
   const sheets = sheetsOf((await buildExport("xlsx", grouped)).bytes);
   assert.deepEqual(cellsOf(sheets.IfcDoor), [
-    ["type.Name", "count", "Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass'],
-    ["D10", 2, "Varierar", 4.2, "Varierar"],
-    ["", 1, "0101", 1.9],
+    ["type.Name", "Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "st"],
+    // The group's names and classes once each, its area added, and how many it holds.
+    ["D10", "Dörr 1, Dörr 3", 4.2, "EI30, EI60", 2],
+    // The elements without a type are a group too, and it is last.
+    ["", "0101", 1.9, "", 1],
   ]);
-  const { settings, columns } = readDesign(sheets.Mall);
-  // A row is several elements: no GlobalId.
-  assert.equal(settings.include_global_id, "FALSE");
-  assert.deepEqual(columns.map((c) => [c.attribute, c.group, c.varies_value, c.sort, c.sort_rank]), [
-    ["type.Name", "GROUP", "", "ASC", 2],
-    ["count", "SUM", "", "NONE", ""],
-    ["Name", "VARIES", "Varierar", "NONE", ""],
-    ["BaseQuantities.GrossArea", "SUM", "", "DESC", 1],
-    ['"Brand (BBR)".Klass', "VARIES", "Varierar", "NONE", ""],
-  ]);
-  assert.equal(columns[1].ifc, "IfcCSV:s eget: 1 för varje element. Summerat är det antalet element i gruppen");
-  const mall = sheetsOf((await buildExport("mall", grouped)).bytes);
-  assert.deepEqual(cellsOf(mall.IfcDoor), [["type.Name", "count", "Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass']]);
-  assert.deepEqual(readDesign(mall.Mall).columns, columns);
+  const mall = sheetsOf((await buildExport("mall", grouped)).bytes).Mall;
+  assert.equal(mall, sheets.Mall);
+  const read = asThePipelineReads(mall);
+  assert.deepEqual(read.types, ["GROUP", "CONCAT", "SUM", "CONCAT", "COUNT"]);
+  assert.deepEqual(read.names, ["type.Name", "Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "st"]);
+  assert.ok(mall.includes('sqref="A4:E4"'));
   assert.equal(new TextDecoder().decode((await buildExport("csv", grouped)).bytes),
-    'type.Name,count,Name,BaseQuantities.GrossArea,"""Brand (BBR)"".Klass"\r\nD10,2,Varierar,4.2,Varierar\r\n,1,0101,1.9,\r\n');
+    'type.Name,Name,BaseQuantities.GrossArea,"""Brand (BBR)"".Klass",st\r\nD10,"Dörr 1, Dörr 3",4.2,"EI30, EI60",2\r\n,0101,1.9,,1\r\n');
 });
 
-test("in English the words for people are English, and the script's words are the same", async () => {
+test("grouped on a column that is not shown, and a number the table does not sum gets its greatest", async () => {
+  const grouped = input({ columns: [AREA, HEIGHT], groupColumns: [FIRE, TYPE] });
+  const sheets = sheetsOf((await buildExport("xlsx", grouped)).bytes);
+  assert.deepEqual(asThePipelineReads(sheets.Mall).types, ["GROUP", "GROUP", "SUM", "MAX", "COUNT"]);
+  assert.deepEqual(cellsOf(sheets.IfcDoor), [
+    ['"Brand (BBR)".Klass', "type.Name", "BaseQuantities.GrossArea", "BaseQuantities.Height", "st"],
+    ["EI30", "D10", 2.1, 2100, 1],
+    ["EI60", "D10", 2.1, 2040, 1],
+    ["", "", 1.9, 2000, 1],
+  ]);
+  const one = sheetsOf((await buildExport("xlsx", input({ columns: [AREA, HEIGHT], groupColumns: [TYPE] }))).bytes);
+  assert.deepEqual(cellsOf(one.IfcDoor).slice(1), [["D10", 4.2, 2100, 2], ["", 1.9, 2000, 1]]);
+});
+
+test("in English the sheet and the count are named in English, and the template's own words are the same", async () => {
   const file = await buildExport("mall", input({ t: (sv, en) => en, lang: "en", groupColumns: [TYPE] }));
-  assert.equal(file.name, "A-40-V-02 - IfcDoor-template.xlsx");
+  // The pipeline looks for "Template " whatever the language.
+  assert.equal(file.name, "Template IfcDoor.xlsx");
   const sheets = sheetsOf(file.bytes);
-  assert.deepEqual(Object.keys(sheets), ["Template", "IfcDoor"]);
-  const { settings, columns, words } = readDesign(sheets.Template);
-  assert.deepEqual(words, COLUMN_WORDS);
-  assert.equal(settings.query, "IfcDoor, query:class=IfcDoor");
-  assert.equal(columns[2].varies_value, "Varies");
-  assert.ok(sheets.Template.includes(">Template for the table IfcDoor</t>"));
+  assert.deepEqual(Object.keys(sheets), ["Template"]);
+  const rows = cellsOf(sheets.Template);
+  assert.deepEqual([rows[0][0], rows[2][0]], ["IFC Query:", "IFC Excel Table:"]);
+  assert.deepEqual(rows[3], ["GROUP", "CONCAT", "SUM", "CONCAT", "COUNT"]);
+  assert.equal(rows[4][4], "count");
 });
 
-test("the sheet says when the table held only some of the class, and what the IFC does not hold", async () => {
-  const columns = [...COLUMNS, column(ATTRIBUTES, FILE_COLUMN)];
-  const rows = [{ ...ROWS[0], files: ["a.ifc", "b.ifc"], values: { ...ROWS[0].values, [columns[4].key]: "a.ifc, b.ifc" } }];
-  const file = await buildExport("xlsx", input({ columns, rows, total: 171, onSheet: "A-40-1-100.pdf", search: "EI30", subclassed: false }));
+test("what the IFC does not hold is in the table last, and not in the mall", async () => {
+  const columns = [...COLUMNS, column(ATTRIBUTES, FILE_COLUMN), column("BIP", "id")];
+  const rows = [{ ...ROWS[0], files: ["a.ifc", "b.ifc"], values: { ...ROWS[0].values, [columns[4].key]: "a.ifc, b.ifc", [columns[5].key]: "7" } }];
+  const file = await buildExport("xlsx", input({ columns, rows, subclassed: false }));
   // Several files: the class alone names the file.
   assert.equal(file.name, "IfcDoor.xlsx");
   const sheets = sheetsOf(file.bytes);
-  const { settings, columns: listed } = readDesign(sheets.Mall);
-  assert.equal(settings.query, "IfcDoor");
-  assert.equal(settings.made, "2026-11-10 · Modellvisaren 1.0.41 · 1 av 171 IfcDoor (bara de på ritningen A-40-1-100.pdf; sökning: EI30) · a.ifc, b.ifc");
-  // The file's column is written last in the table, and is not among the mall's columns: no IFC holds it.
-  assert.deepEqual(cellsOf(sheets.IfcDoor)[0], ["GlobalId", "Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "Modell"]);
-  assert.deepEqual(listed.map((c) => c.attribute), ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass']);
-  assert.ok(sheets.Mall.includes(">Inte i mallen, för de står inte i IFC-filen så att IfcCSV kan läsa dem: Modell.</t>"));
-  const mall = sheetsOf((await buildExport("mall", input({ columns, rows, total: 171 }))).bytes);
-  assert.deepEqual(cellsOf(mall.IfcDoor), [["GlobalId", "Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass']]);
+  assert.deepEqual(cellsOf(sheets.IfcDoor), [
+    ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "GlobalId", "Modell", "BIP · id"],
+    ["Dörr 1", "D10", 2.1, "EI30", "g1", "a.ifc, b.ifc", "7"],
+  ]);
+  const read = asThePipelineReads(sheets.Mall);
+  // A class with none under it is asked for by its name alone.
+  assert.equal(read.query, "IfcDoor");
+  assert.deepEqual(read.names, ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "GlobalId"]);
 });
 
-test("a table with no rows is still a mall: its columns, and the open models named", async () => {
-  const file = await buildExport("mall", input({ rows: [], total: 0 }));
-  assert.equal(file.name, "A-40-V-02 - IfcDoor-mall.xlsx");
-  const { settings, columns } = readDesign(sheetsOf(file.bytes).Mall);
-  assert.equal(columns.length, 4);
-  assert.equal(settings.designed, "2026-11-10 · Modellvisaren 1.0.41 · A-40-V-02.ifc");
+test("a table with no rows is still a mall: its columns", async () => {
+  const file = await buildExport("mall", input({ rows: [] }));
+  assert.equal(file.name, "Template IfcDoor.xlsx");
+  assert.deepEqual(asThePipelineReads(sheetsOf(file.bytes).Mall).names, ["Name", "type.Name", "BaseQuantities.GrossArea", '"Brand (BBR)".Klass', "GlobalId"]);
+  // And a table of no rows is its headings.
+  assert.equal(new TextDecoder().decode((await buildExport("csv", input({ rows: [] }))).bytes), 'Name,type.Name,BaseQuantities.GrossArea,"""Brand (BBR)"".Klass",GlobalId\r\n');
 });
 
 test("a file's name is made safe for Windows", () => {

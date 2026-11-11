@@ -84,7 +84,7 @@ whose shape is not a public promise and changed between major versions (the path
 | `sheet-optional` | nothing of a dependency's: without a sheet the page is the model and the table | `sheet/sheet-page.js`, `sheet.css` (`sp-no-sheet`) |
 | `sheet-as-the-app` | nothing of a dependency's: the page's messages with the app, played by a stand-in `chrome.webview` (`test/canary/as-app.mjs`), which the bench's own way in does not exercise | `sheet/sheet-page.js`, `host.js`, `app/Views/ModelViewer.xaml.cs` |
 | `sheet-table-groups-and-checks` | nothing of a dependency's: the table and the kept state | `sheet/table.js` |
-| `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; the table's own grouping control is what the export groups on; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `sheet/ifccsv.js` (`designOf`), `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
+| `sheet-export-files` | the browser's `CompressionStream("deflate-raw")` packs the workbook (a zip that reads back); web-ifc's `IfcWall` is still the class `IfcWallStandardCase` is derived from after minifying, which is how the mall's query knows to ask for the class alone; nothing of a dependency's, but of the pipeline's: the mall is its template's cells (the query in B1, types in row 4, names in row 5, an empty row 6 and nothing under it), named `Template <class>.xlsx`; the table's own grouping control is what the export groups on; a blob with a `download` name is handed over as a download | `sheet/zip.js`, `sheet/xlsx.js`, `sheet/mall.js`, `sheet/ifccsv.js` (`designOf`), `engine/schema.js` (`hasSubclasses`), `host.js` (`saveFile`) |
 | `sheet-export-as-the-app` | nothing of a dependency's: in the app the file is POSTed to `./export/{name}` and the answer says where it was saved; `reveal` asks the app to show it | `host.js` (`saveFile`), `sheet/sheet-page.js` (`exportTable`), `app/Views/ModelViewer.xaml.cs` (`SaveExport`) |
 | `sheet-offline-and-clean` | pdf.js fetches its worker, character maps, fonts and decoders from `pdfjs/` beside the page, and nothing else | `build.mjs` (`PDFJS_FILES`, `PDFJS_FOLDERS`), `sheet/sheet-view.js` (`pdfOptions`) |
 
@@ -101,6 +101,12 @@ which no check in the release can see, because the release has no Python:
 - the `query:` facet, which is how the mall asks for one class without its subclasses;
 - `IfcCsv.export` with `output=None, format=None`: the values are then in `results`, a row an element with the
   GlobalId first, and what it writes for a missing value, yes and no, and a list;
+- IfcCSV's own grouping (`group_results`), for what a mall may ask of a pipeline built on it: `MAX`, `MIN` and
+  `AVERAGE` stop on a group without a number, `VARIES` needs a `varies_value` beside the type, and columns with
+  no `GROUP` among them make one row of the whole table. So `designOf` writes `MAX` only where every group has a
+  number, never `VARIES`, and a table of elements as `GROUP` on every column and the GlobalId;
+- the selector's format language (`ifcopenshell.util.selector.format`), which the script hands a format of row
+  6 to when it is not the pipeline's own `scale`;
 - Python's own arithmetic: the script adds a group's numbers one after the other, from the least up, because
   the page does (`sum` carries the rounding along since Python 3.12, and the two then differ in the twelfth
   digit now and then).
@@ -111,13 +117,15 @@ which no check in the release can see, because the release has no Python:
 `tools/table_from_mall.py` on a model it makes - the CSV byte for byte. With a model and an exported table it
 compares a real export the same way. **Run it when IfcCSV or IfcOpenShell has a new version**, and when
 `ifccsv.js`, `mall.js`, `rows.js` (`compareValues`) or the script changes; then write the version it passed with
-into `CHECKED_WITH` (`sheet/ifccsv.js`), which the mall prints. Last passed: IfcCSV 0.9.0, IfcOpenShell
-0.9.0.post1, Python 3.12, 2026-11-10.
+into `CHECKED_WITH` (`sheet/ifccsv.js`). Last passed: IfcCSV 0.9.0, IfcOpenShell 0.9.0.post1, Python 3.12,
+2026-11-11.
 
 **The page and the script say the same rules twice**, in JavaScript and in Python: how a group's values are
 gathered (`gather`), the one order of values (`compareValues`), how a number is printed (`String(n)` there,
-`js_number` here), the mall's words (`COLUMN_WORDS`, `MALL_FORMAT`). A change to one is a change to the other,
-and `MALL_FORMAT` is raised when a mall written before can no longer be read the same way.
+`js_number` here), the cut of a text an Excel cell cannot hold (`MAX_TEXT`), and where a mall says what (`ROWS`,
+`PREFIX` and `TYPES` there; `QUERY_CELL`, `TYPES_ROW`, `NAMES_ROW`, `FORMATS_ROW`, `PREFIX` and `TYPES` here). A
+change to one is a change to the other. The mall's layout is not this repository's to change at all: it is the
+layout of the quantity pipeline's own templates, which that pipeline's script reads cell by cell (BESLUT 25).
 
 ## After an upgrade
 

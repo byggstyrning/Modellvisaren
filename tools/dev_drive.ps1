@@ -28,8 +28,11 @@
         Invoke-Mv OpenSheetModel; Complete-MvFileDialog C:\models\a.ifc      # the app's own file dialog
         node viewer\tools\dev-page.mjs select .sp-class IFCDOOR              # the page, from outside
         node viewer\tools\dev-page.mjs select .sp-export xlsx; Complete-MvFileDialog C:\out\doors.xlsx
+        node viewer\tools\dev-page.mjs select .sp-export mall; Get-MvFileDialogName   # the name the app suggests
 
-    Complete-MvFileDialog answers the open or save dialog the copy has up, also through UI Automation.
+    Complete-MvFileDialog answers the open or save dialog the copy has up, and Get-MvFileDialogName reads
+    what stands in its file name box (the name the app suggests, before it is answered): both with window
+    messages to the dialog's own controls.
 
     Windows PowerShell 5.1.
 #>
@@ -51,6 +54,7 @@ public delegate bool EnumProc(System.IntPtr hwnd, System.IntPtr lparam);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetDlgItem(System.IntPtr dialog, int id);
 [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr SendMessage(System.IntPtr hwnd, uint message, System.IntPtr wparam, string lparam);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr hwnd, uint message, System.IntPtr wparam, System.IntPtr lparam);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern System.IntPtr ReadText(System.IntPtr hwnd, uint message, System.IntPtr size, System.Text.StringBuilder text);
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@
 }
@@ -211,13 +215,46 @@ function Get-MvFileDialog {
 # command posted as a click posts it - so no key is sent, the mouse stays where it is and the dialog
 # need not be in front. Waits for the dialog to come and to go. A save over a file that is there
 # asks once more, and this does not answer that: save to a name that is free.
-function Complete-MvFileDialog([string]$path, [int]$seconds = 20) {
+function Wait-MvFileDialog([int]$seconds = 20) {
     $dialog = [IntPtr]::Zero
     for ($i = 0; $i -lt $seconds * 4 -and $dialog -eq [IntPtr]::Zero; $i++) {
         $dialog = Get-MvFileDialog
         if ($dialog -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 250 }
     }
     if ($dialog -eq [IntPtr]::Zero) { throw "the copy has no file dialog up" }
+    $dialog
+}
+
+# What stands in that dialog's file name box: in a save dialog that has just come up, the name the app
+# suggests - which for an export is the name the page gave the file. Read with WM_GETTEXT: the box is
+# another process's, and GetWindowText does not reach into one. The dialog fills the box in a moment
+# after it shows, so an empty box is asked again for a second.
+function Get-MvFileDialogName([int]$seconds = 20) {
+    $dialog = Wait-MvFileDialog $seconds
+    $script:MvEdit = [IntPtr]::Zero
+    $each = [Mv.Native+EnumProc]{
+        param($hwnd, $unused)
+        $id = [Mv.Native]::GetDlgCtrlID($hwnd)
+        if ($id -eq 1148 -or $id -eq 1001) {
+            $class = New-Object System.Text.StringBuilder 64
+            [void][Mv.Native]::GetClassName($hwnd, $class, 64)
+            if ("$class" -eq "Edit") { $script:MvEdit = $hwnd; return $false }
+        }
+        $true
+    }
+    [void][Mv.Native]::EnumChildWindows($dialog, $each, [IntPtr]::Zero)
+    if ($script:MvEdit -eq [IntPtr]::Zero) { throw "the dialog has no file name box" }
+    $name = New-Object System.Text.StringBuilder 1024
+    for ($i = 0; $i -lt 5 -and $name.Length -eq 0; $i++) {
+        if ($i -gt 0) { Start-Sleep -Milliseconds 250 }
+        # 0x000D = WM_GETTEXT
+        [void][Mv.Native]::ReadText($script:MvEdit, 0x000D, [IntPtr]1024, $name)
+    }
+    "$name"
+}
+
+function Complete-MvFileDialog([string]$path, [int]$seconds = 20) {
+    $dialog = Wait-MvFileDialog $seconds
     $text = New-Object System.Text.StringBuilder 256
     [void][Mv.Native]::GetWindowText($dialog, $text, 256)
     $title = "$text"

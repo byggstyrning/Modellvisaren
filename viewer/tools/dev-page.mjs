@@ -47,10 +47,23 @@ try {
     case "eval":
       console.log(JSON.stringify(await page.evaluate(rest.join(" ")), null, 1));
       break;
-    case "wait":
-      await page.waitForFunction(rest[0], null, { timeout: Number(rest[1] ?? 60) * 1000 });
-      console.log(JSON.stringify(await page.evaluate(rest[0])));
+    case "wait": {
+      // Asked again and again from outside. Not Playwright's waitForFunction: that polls from inside the
+      // page by evaluating the string there, which the page's own policy refuses (script-src without
+      // 'unsafe-eval'), while an evaluation from the protocol's side is not the page's to refuse.
+      const seconds = Number(rest[1] ?? 60);
+      const until = Date.now() + seconds * 1000;
+      let value = await page.evaluate(rest[0]);
+      while (!value && Date.now() < until) {
+        await new Promise((done) => setTimeout(done, 250));
+        value = await page.evaluate(rest[0]);
+      }
+      if (!value) {
+        throw new Error(`still not so after ${seconds} s: ${rest[0]}`);
+      }
+      console.log(JSON.stringify(value));
       break;
+    }
     case "select":
       console.log(JSON.stringify(await page.selectOption(rest[0], rest[1])));
       break;

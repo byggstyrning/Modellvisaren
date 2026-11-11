@@ -15,14 +15,14 @@
  *   freeze   the top rows that stay when the sheet is scrolled
  *   filter   the first row is a heading with a filter on every column
  *   texts    numbers kept as text are meant so (Tag "3496806"): no warning
- *   lists    cells that take one of a few words, each `{ ref: "C18:C40", values: [...] }`:
- *            Excel offers the words in the cell and refuses another
+ *   lists    cells that take one of a few words, each `{ ref: "C18:C40", values: [...], open? }`:
+ *            Excel offers the words in the cell, and refuses another unless the list is `open`
  */
 
 import { zip } from "./zip.js";
 
 /** The looks a cell can have, by name: their place in styles.xml's cellXfs. */
-export const STYLES = { plain: 0, head: 1, title: 2, bold: 3, code: 4, muted: 5 };
+export const STYLES = { plain: 0, head: 1, title: 2, bold: 3, code: 4, muted: 5, italic: 6, name: 7 };
 
 const MAX_ROWS = 1048576;
 const MAX_COLUMNS = 16384;
@@ -132,7 +132,7 @@ function sheetXml(sheet) {
   if (sheet.lists?.length > 0) {
     // The words in the formula itself, in quotes: no other cells to point at, and at most 255 characters.
     tail += `<dataValidations count="${sheet.lists.length}">${sheet.lists.map((list) =>
-      `<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${list.ref}"><formula1>${xml(`"${list.values.join(",")}"`)}</formula1></dataValidation>`).join("")}</dataValidations>`;
+      `<dataValidation type="list" allowBlank="1"${list.open ? "" : ' showErrorMessage="1"'} sqref="${list.ref}"><formula1>${xml(`"${list.values.join(",")}"`)}</formula1></dataValidation>`).join("")}</dataValidations>`;
   }
   if (sheet.texts && rows.length > 0 && columns > 0) {
     tail += `<ignoredErrors><ignoredError sqref="A1:${last}" numberStoredAsText="1"/></ignoredErrors>`;
@@ -143,28 +143,38 @@ function sheetXml(sheet) {
 
 /**
  * The looks of STYLES, in their order: the heading of a table (bold on grey,
- * a line under it), a title, bold, code (a fixed-width face), muted (grey).
+ * a line under it), a title, bold, code (a fixed-width face), muted (grey),
+ * italic, and a name: bold italic, centred, in a box - the look of the row of
+ * attribute names in the mall (mall.js), which is the look of the template it
+ * follows.
  */
 const STYLES_XML = `${HEAD}<styleSheet xmlns="${MAIN}">`
-  + '<fonts count="5">'
+  + '<fonts count="7">'
   + '<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
   + '<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
   + '<font><b/><sz val="14"/><name val="Calibri"/><family val="2"/></font>'
   + '<font><sz val="10"/><name val="Consolas"/><family val="3"/></font>'
   + '<font><sz val="11"/><color rgb="FF707070"/><name val="Calibri"/><family val="2"/></font>'
+  + '<font><i/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
+  + '<font><b/><i/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
   + "</fonts>"
   + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
   + '<fill><patternFill patternType="solid"><fgColor rgb="FFE7E6E6"/><bgColor indexed="64"/></patternFill></fill></fills>'
-  + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
-  + '<border><left/><right/><top/><bottom style="thin"><color rgb="FF808080"/></bottom><diagonal/></border></borders>'
+  + '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>'
+  + '<border><left/><right/><top/><bottom style="thin"><color rgb="FF808080"/></bottom><diagonal/></border>'
+  + '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right>'
+  + '<top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>'
   + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-  + '<cellXfs count="6">'
+  + '<cellXfs count="8">'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
   + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
   + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
   + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
   + '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
   + '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+  + '<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+  + '<xf numFmtId="0" fontId="6" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">'
+  + '<alignment horizontal="center" vertical="top"/></xf>'
   + "</cellXfs>"
   + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
   + "</styleSheet>";

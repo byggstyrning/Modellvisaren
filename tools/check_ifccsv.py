@@ -1,10 +1,10 @@
 """The Ritning tab's export and its mall, put to the real IfcCSV.
 
-The app writes its table in IfcCSV's terms and makes a mall from which tools/table_from_mall.py makes
-the same table from an IFC file - and the app has no IfcCSV and no Python (docs/BESLUT.md 2, 25). This
-script is what makes "the same table" true rather than hoped. Run it when IfcCSV or IfcOpenShell has a
-new version, and when viewer/src/sheet/ifccsv.js, mall.js, rows.js `compareValues` or
-tools/table_from_mall.py changes.
+The app writes its table in IfcCSV's terms and makes a mall - a template, in the layout the quantity
+pipeline's own templates have - from which tools/table_from_mall.py makes the same table from an IFC
+file; and the app has no IfcCSV and no Python (docs/BESLUT.md 2, 25). This script is what makes "the
+same table" true rather than hoped. Run it when IfcCSV or IfcOpenShell has a new version, and when
+viewer/src/sheet/ifccsv.js, mall.js, rows.js `compareValues` or tools/table_from_mall.py changes.
 
     pip install ifcopenshell ifccsv openpyxl          (and node on the path)
 
@@ -14,29 +14,33 @@ tools/table_from_mall.py changes.
           to): every awkward set and property name, read back through ifcopenshell's selector;
         - the class queries;
         - the code against the script: the app's own code (node) writes a table, its CSV and its mall
-          from rows that say what the model says, ungrouped and grouped several ways; the script makes
-          each table again from the IFC with the mall, and the two must be the same file - the CSV
-          byte for byte, the workbook cell for cell;
-        - what a mall changed by hand can ask for (AVERAGE, MIN, MAX, CONCAT, a last row of sums, a
-          format), against values worked out here.
+          from rows that say what the model says, a row an element and grouped several ways; each
+          mall is read the way the pipeline's own script reads a template (the sheet the workbook
+          opens on, B1, rows 4 to 6 across the sheet's whole width); the script makes each table
+          again from the IFC with the mall, and the two must be the same file - the CSV byte for
+          byte, the workbook cell for cell;
+        - a folder of malls, made in one run;
+        - what a mall changed by hand can ask for (AVERAGE, MIN, VARIES, a heading for the count, a
+          column of the pipeline's own kind, a column without a type, `scale` and other formats),
+          against values worked out here.
 
     python tools/check_ifccsv.py model.ifc table.xlsx [table.csv] [--mall mall.xlsx] [--elements flat.xlsx]
         An export of the app against the script: the table is made again from the IFC, with the mall
         (or with the sheet the table itself carries), and compared with what the app wrote: the
         headings, the rows IN THEIR ORDER, and every cell, its kind (number or text) and its value.
-        --elements names an ungrouped export of the same class, for a grouped table: the app lists
-        what is drawn, IfcCSV every element, and the comparison is of the elements both have.
+        --elements names an export of the same class with a row an element, for a grouped table: the
+        app lists what is drawn, IfcCSV every element, and the comparison is of the elements both have.
 
 Exits 1 when anything differs.
 """
 
 import base64
-import collections
 import csv
 import io
 import json
 import math
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -62,7 +66,7 @@ def check(condition, message):
     if not condition:
         failures.append(message)
         print("   FAIL:", message)
-    return condition
+    return bool(condition)
 
 
 def from_code(script, given=None):
@@ -74,11 +78,32 @@ def from_code(script, given=None):
     return json.loads(run.stdout)
 
 
+def run_script(*arguments):
+    """The script as a pipeline runs it: a process of its own."""
+    return subprocess.run([sys.executable, str(SCRIPT), *[str(argument) for argument in arguments]], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
 def sheet_rows(path, sheet=0):
-    """The rows of one sheet of a workbook, nothing as "". Closed again: the file is in a folder that goes."""
+    """The rows of one sheet of a workbook, nothing as "", without what is empty at the end of a row and
+    of the sheet. Closed again: the file is in a folder that goes."""
     book = openpyxl.load_workbook(path, read_only=True)
     try:
-        return [["" if value is None else value for value in row] for row in book.worksheets[sheet].iter_rows(values_only=True)]
+        rows = [["" if value is None else value for value in row] for row in book.worksheets[sheet].iter_rows(values_only=True)]
+    finally:
+        book.close()
+    for row in rows:
+        while row and row[-1] == "":
+            row.pop()
+    while rows and not rows[-1]:
+        rows.pop()
+    return rows
+
+
+def sheet_names(path):
+    book = openpyxl.load_workbook(path, read_only=True)
+    try:
+        return list(book.sheetnames)
     finally:
         book.close()
 
@@ -104,6 +129,7 @@ def same_rows(what, ours, theirs, width=None):
     first = None
     if len(ours) != len(theirs):
         check(False, "%s: %d rows from the app, %d from the script" % (what, len(ours), len(theirs)))
+        wrong += abs(len(ours) - len(theirs))
     for r, (mine, other) in enumerate(zip(ours, theirs)):
         count = width or max(len(mine), len(other))
         for c in range(count):
@@ -112,10 +138,45 @@ def same_rows(what, ours, theirs, width=None):
             if not same(a, b):
                 wrong += 1
                 first = first or (r + 1, c + 1, a, b)
-    if wrong:
+    if first:
         check(False, "%s: %d cells differ, the first in row %d column %d: the app %r (%s), the script %r (%s)"
               % (what, wrong, first[0], first[1], first[2], kind_of(first[2]), first[3], kind_of(first[3])))
     return wrong
+
+
+def as_the_pipeline_reads(path):
+    """A template read the way the quantity pipeline's own script reads one. These are its lines, for
+    the cells they read: the sheet the workbook opens on, the query in B1, and rows 4, 5 and 6 across
+    the sheet's WHOLE width - so one cell to the right of the last column gives it a column without a
+    name, and it joins the names with spaces."""
+    workbook = openpyxl.load_workbook(path)
+    worksheet = workbook.active
+    types = [cell.value for cell in worksheet[4]]
+    names = [cell.value for cell in worksheet[5]]
+    formats = [cell.value for cell in worksheet[6]]
+    query = worksheet["B1"].value
+    workbook.close()
+    return query, types, names, formats
+
+
+def check_mall(what, path):
+    """A mall the app wrote is one the pipeline's script reads, and reads as this repository's script does."""
+    query, types, names, formats = as_the_pipeline_reads(path)
+    book, sheet, script_query, columns = maker.read_mall(path)
+    lone = len(book.worksheets) == 1
+    deep = sheet.max_row
+    book.close()
+    good = check(maker.PREFIX in path.name and path.suffix == ".xlsx", "%s: the mall is named %r; the pipeline looks for %r in an .xlsx's name" % (what, path.name, maker.PREFIX))
+    good &= check(lone and deep <= maker.FORMATS_ROW, "%s: the mall is to be one sheet of six rows; it has other sheets or more rows (%d)" % (what, deep))
+    good &= check(isinstance(query, str) and query and query == script_query, "%s: the query in B1 reads %r" % (what, query))
+    good &= check(all(isinstance(name, str) and name.strip() for name in names),
+                  "%s: read as the pipeline reads it, a column has no name (it joins the names): %r" % (what, names))
+    good &= check(all(kind in maker.TYPES for kind in types), "%s: a type that is none of the template's words: %r" % (what, types))
+    good &= check(all(form is None for form in formats), "%s: the formats' row is to be empty: %r" % (what, formats))
+    good &= check(list(zip(types, names)) == [(spec["type"], spec["name"]) for spec in columns],
+                  "%s: the pipeline's reading and the script's differ:\n      pipeline: %r\n      script  : %r"
+                  % (what, list(zip(types, names)), [(spec["type"], spec["name"]) for spec in columns]))
+    return good
 
 
 # ------------------------------------------------------------------ a model made here
@@ -223,154 +284,199 @@ const rows = given.walls.map((w) => {
 });
 const out = {};
 for (const [name, setup] of Object.entries(given.setups)) {
-  const columns = setup.columns.map((key) => C[key]);
   const x = {
-    t: (sv) => sv, lang: "sv", className: "IfcWall", subclassed: true, columns, rows,
-    sort: setup.sort ? { column: C[setup.sort[0]].key, desc: setup.sort[1] === "desc" } : null,
-    groupColumns: (setup.group ?? []).map((key) => C[key]),
-    search: "", total: rows.length, onSheet: null, models: ["check.ifc"], app: "check", now: new Date(2026, 10, 10),
+    t: (sv) => sv, lang: "sv", className: "IfcWall", subclassed: true, columns: setup.columns.map((key) => C[key]), rows,
+    groupColumns: (setup.group ?? []).map((key) => C[key]), models: ["check.ifc"], app: "check", now: new Date(2026, 10, 11),
   };
   out[name] = {};
   for (const kind of ["xlsx", "csv", "mall"]) {
-    out[name][kind] = Buffer.from((await buildExport(kind, x)).bytes).toString("base64");
+    const file = await buildExport(kind, x);
+    out[name][kind] = Buffer.from(file.bytes).toString("base64");
+    out[name][kind + "Name"] = file.name;
   }
 }
 console.log(JSON.stringify(out));
 """
 
 SETUPS = {
-    "as it comes": {"columns": ["name", "type", "area", "width", "fire", "littera", "external", "spaced", "counted", "dotted", "typed"]},
-    "sorted on a number, falling": {"columns": ["name", "type", "area", "littera"], "sort": ["area", "desc"]},
-    "sorted on a text": {"columns": ["littera", "name", "width"], "sort": ["name", "asc"]},
+    "a row an element": {"columns": ["name", "type", "area", "width", "fire", "littera", "external", "spaced", "counted", "dotted", "typed"]},
+    "a row an element, a number first": {"columns": ["area", "littera", "name"]},
     "grouped on the type": {"columns": ["name", "type", "area", "width", "fire", "external"], "group": ["type"]},
-    "grouped on the type, by their area": {"columns": ["type", "area", "fire"], "group": ["type"], "sort": ["area", "desc"]},
-    "grouped on a number with noise in it": {"columns": ["name", "area"], "group": ["width"], "sort": ["width", "desc"]},
-    "grouped on two": {"columns": ["name", "area", "width"], "group": ["fire", "type"], "sort": ["area", "asc"]},
+    "grouped on the type, which is not shown": {"columns": ["area", "fire"], "group": ["type"]},
+    "grouped on a number with noise in it": {"columns": ["name", "area"], "group": ["width"]},
+    "grouped on two": {"columns": ["name", "area", "width"], "group": ["fire", "type"]},
+    "grouped on yes and no": {"columns": ["littera", "area", "width"], "group": ["external"]},
 }
+
+
+def walls_given(walls, names=None):
+    by_name = {entry["name"]: n for n, entry in enumerate(names or [])}
+    return [
+        {"guid": wall.GlobalId, "name": name, "type": kind, "area": area, "width": width, "fire": fire, "littera": littera, "external": external,
+         "odd": {"spaced": "set:%d" % by_name["With space"], "counted": "set:%d" % by_name["count"],
+                 "dotted": "prop:%d" % by_name["Anm."], "typed": "prop:%d" % by_name["type"]} if names and n == 0 else {}}
+        for n, (wall, (name, kind, area, width, fire, littera, external)) in enumerate(zip(walls, WALLS))
+    ]
 
 
 def check_code_against_script(model, walls, names):
     print("== the code against the script:", len(SETUPS), "set-ups of one table")
-    by_name = {entry["name"]: n for n, entry in enumerate(names)}
-    given = {
-        "setups": SETUPS,
-        "walls": [
-            {"guid": wall.GlobalId, "name": name, "type": kind, "area": area, "width": width, "fire": fire, "littera": littera, "external": external,
-             "odd": {"spaced": "set:%d" % by_name["With space"], "counted": "set:%d" % by_name["count"],
-                     "dotted": "prop:%d" % by_name["Anm."], "typed": "prop:%d" % by_name["type"]} if n == 0 else {}}
-            for n, (wall, (name, kind, area, width, fire, littera, external)) in enumerate(zip(walls, WALLS))
-        ],
-    }
-    made = from_code(CODE, given)
+    made = from_code(CODE, {"setups": SETUPS, "walls": walls_given(walls, names)})
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
         ifc_path = folder / "check.ifc"
         model.write(str(ifc_path))
+        malls = []
         for n, (name, files) in enumerate(made.items()):
-            mall = folder / ("mall%d.xlsx" % n)
+            sub = folder / ("setup%d" % n)
+            sub.mkdir()
+            mall = sub / files["mallName"]
             mall.write_bytes(base64.b64decode(files["mall"]))
-            app_table = folder / ("app%d.xlsx" % n)
+            malls.append(mall)
+            app_table = sub / files["xlsxName"]
             app_table.write_bytes(base64.b64decode(files["xlsx"]))
             app_csv = base64.b64decode(files["csv"])
-            check(len(sheet_rows(mall, 1)) == 1, "%s: the mall's table holds rows; it is to hold the headings alone" % name)
-            ok = True
-            for ending in (".csv", ".xlsx"):
-                target = folder / ("made%d%s" % (n, ending))
-                # The script as it is run in a pipeline: a process of its own, the mall, the IFC, where to write.
-                run = subprocess.run([sys.executable, str(SCRIPT), str(mall), str(ifc_path), str(target)], capture_output=True, text=True)
-                if not check(run.returncode == 0, "%s: the script failed: %s" % (name, (run.stderr or run.stdout).strip()[-500:])):
-                    ok = False
-                    break
-            if not ok:
+            read_right = check_mall(name, mall)
+            check(sheet_rows(app_table, 1) == sheet_rows(mall), "%s: the sheet the table carries is not its mall" % name)
+
+            # No table named: it goes beside the mall under the mall's name without "Template ", as the pipeline's does.
+            beside = sub / mall.name.replace(maker.PREFIX, "")
+            run = run_script(mall, ifc_path)
+            if not check(run.returncode == 0 and beside.is_file(), "%s: the script failed, or wrote no %s: %s" % (name, beside.name, (run.stderr or run.stdout).strip()[-500:])):
                 continue
-            their_csv = (folder / ("made%d.csv" % n)).read_bytes()
+            check(not run.stderr.strip(), "%s: the script had something to say of a mall the app wrote: %s" % (name, run.stderr.strip()[-300:]))
+            run = run_script(mall, ifc_path, sub / "made.csv")
+            if not check(run.returncode == 0, "%s: the script failed on the CSV: %s" % (name, (run.stderr or run.stdout).strip()[-500:])):
+                continue
+            their_csv = (sub / "made.csv").read_bytes()
             bytes_same = check(their_csv == app_csv, "%s: the script's CSV is not the app's, byte for byte:\n      app   : %r\n      script: %r"
                                % (name, app_csv[:300], their_csv[:300]))
             ours = sheet_rows(app_table)
-            theirs = sheet_rows(folder / ("made%d.xlsx" % n))
-            wrong = same_rows(name, ours, theirs)
-            # The table made from the mall carries the sheet that says what it is, as the app's own does.
-            book = openpyxl.load_workbook(folder / ("made%d.xlsx" % n), read_only=True)
-            kept = len(book.sheetnames) == 2 and book.sheetnames[0] == "IfcWall"
-            book.close()
-            check(kept, "%s: the table the script wrote is not the table first and its mall after it" % name)
-            print("   %-38s %d rows x %d columns | CSV %s | workbook %s"
-                  % (name, len(ours) - 1, len(ours[0]), "the same bytes" if bytes_same else "DIFFERS", "the same cells" if not wrong else "DIFFERS"))
+            wrong = same_rows(name, ours, sheet_rows(beside))
+            # The table made from the mall is the table first and the mall after it, as the app's own is.
+            check(sheet_names(beside) == sheet_names(app_table), "%s: the script's workbook has the sheets %r, the app's %r" % (name, sheet_names(beside), sheet_names(app_table)))
+            check(sheet_rows(beside, 1) == sheet_rows(mall), "%s: the mall the script kept in its workbook is not the mall it read" % name)
+            print("   %-40s %d rows x %d columns | mall %s | CSV %s | workbook %s"
+                  % (name, len(ours) - 1, len(ours[0]), "read as the pipeline reads" if read_right else "DIFFERS",
+                     "the same bytes" if bytes_same else "DIFFERS", "the same cells" if not wrong else "DIFFERS"))
+
+        print("== a folder of malls, in one run")
+        many = folder / "many"
+        out = folder / "out"
+        many.mkdir()
+        out.mkdir()
+        shutil.copy(malls[0], many / (maker.PREFIX + "Alla.xlsx"))
+        shutil.copy(malls[2], many / (maker.PREFIX + "Per typ.xlsx"))
+        # What a folder also holds: Excel's lock on an open template, a workbook that is no template, a table made earlier.
+        (many / ("~$" + maker.PREFIX + "Alla.xlsx")).write_bytes(b"locked")
+        shutil.copy(malls[1], many / "Annat.xlsx")
+        run = run_script(many, ifc_path, out)
+        if check(run.returncode == 0, "the script failed on a folder: %s" % (run.stderr or run.stdout).strip()[-500:]):
+            wrote = sorted(path.name for path in out.iterdir())
+            check(wrote == ["Alla.xlsx", "Per typ.xlsx"], "a folder of two malls gave %r" % wrote)
+            for name, mall in (("Alla.xlsx", malls[0]), ("Per typ.xlsx", malls[2])):
+                if (out / name).is_file():
+                    check(sheet_rows(out / name) == sheet_rows(mall.parent / mall.name.replace(maker.PREFIX, "")),
+                          "%s made from the folder is not the table made from its mall alone" % name)
+            print("   2 malls (and a lock, another workbook) ->", ", ".join(wrote))
 
 
 def check_changed_mall(model, walls):
     """A mall changed by hand can ask for more than the app writes; the script follows, and what it makes is worked out here."""
     print("== a mall changed by hand")
-    areas = {"IV 70": [13.35, 0.3, 1.25], "YV 200": [2.5], "": [7.0]}
-    made = from_code(CODE, {
-        "setups": {"changed": {"columns": ["type", "area", "width", "fire", "name"], "group": ["type"]}},
-        "walls": [{"guid": wall.GlobalId, "name": name, "type": kind, "area": area, "width": width, "fire": fire, "littera": littera, "external": external}
-                  for wall, (name, kind, area, width, fire, littera, external) in zip(walls, WALLS)],
-    })["changed"]
+    made = from_code(CODE, {"setups": {"changed": {"columns": ["type", "area", "width", "fire", "name"], "group": ["type"]}},
+                            "walls": walls_given(walls)})["changed"]
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
         ifc_path = folder / "check.ifc"
         model.write(str(ifc_path))
-        mall = folder / "mall.xlsx"
+        mall = folder / made["mallName"]
         mall.write_bytes(base64.b64decode(made["mall"]))
-        book, design, _table, _settings, _columns = maker.read_mall(mall)
-        words = next(row for row in range(1, design.max_row + 1) if design.cell(row, 1).value == "attribute")
-        place = {design.cell(words, c).value: c for c in range(1, design.max_column + 1) if design.cell(words, c).value}
-        # The table's columns: the rows under the words, down to the first empty one (the script reads no further either).
-        rows = {}
-        for r in range(words + 1, design.max_row + 1):
-            if not design.cell(r, 1).value:
-                break
-            rows[design.cell(r, 1).value] = r
-
-        def say(attribute, word, value):
-            design.cell(rows[attribute], place[word], value)
-
-        say("Kinds.Area", "group", "AVERAGE")
-        say("Kinds.Area", "summary", "MAX")
-        say("Kinds.Width", "group", "MIN")
-        say('Kinds."Fire Rating"', "group", "CONCAT")
-        say("Name", "group", "CONCAT")
-        say("Name", "formatting", "upper({{value}})")
-        say("count", "summary", "SUM")
-        say("type.Name", "header", "Typ")
+        book = openpyxl.load_workbook(mall)
+        sheet = book.active
+        at = {sheet.cell(maker.NAMES_ROW, c).value: c for c in range(1, sheet.max_column + 1)}
+        if not check(list(at) == ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "Name", "st"], "the mall's columns are %r" % list(at)):
+            return
+        check([sheet.cell(maker.TYPES_ROW, c).value for c in at.values()] == ["GROUP", "SUM", "MAX", "CONCAT", "CONCAT", "COUNT"],
+              "the mall's types are %r" % [sheet.cell(maker.TYPES_ROW, c).value for c in at.values()])
+        sheet.cell(maker.TYPES_ROW, at["Kinds.Area"], "AVERAGE")
+        # In small letters: a word typed by hand.
+        sheet.cell(maker.TYPES_ROW, at["Kinds.Width"], "min")
+        sheet.cell(maker.FORMATS_ROW, at["Kinds.Width"], "scale({{value}},0.001, 2)")
+        sheet.cell(maker.TYPES_ROW, at['Kinds."Fire Rating"'], "VARIES")
+        sheet.cell(maker.FORMATS_ROW, at["Name"], "upper({{value}})")
+        # The count's name is only its heading.
+        sheet.cell(maker.NAMES_ROW, at["st"], "Antal")
+        # A column of the pipeline's own kind, as its template has one, and a column without a type.
+        last = sheet.max_column
+        sheet.cell(maker.TYPES_ROW, last + 1, "Link")
+        sheet.cell(maker.NAMES_ROW, last + 1, "GlobalId")
+        sheet.cell(maker.FORMATS_ROW, last + 1, "https://example.test/objekt/{{value}}?goto=true")
+        sheet.cell(maker.NAMES_ROW, last + 2, "Kinds.Littera")
         book.save(mall)
         book.close()
+
         target = folder / "made.xlsx"
-        run = subprocess.run([sys.executable, str(SCRIPT), str(mall), str(ifc_path), str(target)], capture_output=True, text=True)
+        run = run_script(mall, ifc_path, target)
         if not check(run.returncode == 0, "the script failed on the changed mall: %s" % (run.stderr or run.stdout).strip()[-500:]):
             return
-        got = sheet_rows(target)
-        mean = lambda values: maker.tidy(sum(values) / len(values))  # noqa: E731
+        check("'Link'" in run.stderr, "the script does not say that Link is no type it knows: %r" % run.stderr[-300:])
+
+        # The first element of a group is the one with the least GlobalId.
+        first = {}
+        for wall, (name, kind, area, width, fire, littera, external) in zip(walls, WALLS):
+            if kind not in first or wall.GlobalId < first[kind][0]:
+                first[kind] = (wall.GlobalId, littera or "")
+        link = "https://example.test/objekt/%s?goto=true"
         wanted = [
-            ["Typ", "count", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "Name"],
-            # The names in the one order of values, then in capitals: a format makes a text of what it is given.
-            ["IV 70", 3, mean(areas["IV 70"]), 1010, "EI30, EI60", "VÄGG 2, VÄGG 9, VÄGG 10"],
-            ["YV 200", 2, 2.5, 2500, "EI60", "ÅNGVÄGG, ÄRLIG VÄGG"],
-            ["", 1, 7, 900, "", "ZETA"],
-            ["", "Sum: 6", "Max: 7"],
+            ["type.Name", "Kinds.Area", "Kinds.Width", 'Kinds."Fire Rating"', "Name", "Antal", "GlobalId", "Kinds.Littera"],
+            # The mean of three areas; the least width in metres, to two decimals; ratings that differ; the names in the
+            # one order of values and then in capitals; how many; the first element's link and its littera.
+            ["IV 70", (13.35 + 0.3 + 1.25) / 3, 1.01, "Varies", "VÄGG 2, VÄGG 9, VÄGG 10", 3, link % first["IV 70"][0], first["IV 70"][1]],
+            ["YV 200", 2.5, 2.5, "EI60", "ÅNGVÄGG, ÄRLIG VÄGG", 2, link % first["YV 200"][0], first["YV 200"][1]],
+            ["", 7, 0.9, "", "ZETA", 1, link % first[None][0], first[None][1]],
         ]
-        same_rows("the changed mall", wanted, got)
-        print("   AVERAGE, MIN, CONCAT, a format, a heading of one's own and a last row:", "as worked out" if not failures else "see above")
-        # And as a CSV: the last row is there too.
+        before = len(failures)
+        same_rows("the changed mall", wanted, sheet_rows(target))
         target_csv = folder / "made.csv"
-        subprocess.run([sys.executable, str(SCRIPT), str(mall), str(ifc_path), str(target_csv)], capture_output=True, text=True)
-        text = target_csv.read_bytes().decode("utf-8")
-        check(text.endswith(",Sum: 6,Max: 7,,,\r\n"), "the CSV's last row is %r" % text.splitlines()[-1])
+        run_script(mall, ifc_path, target_csv)
+        lines = list(csv.reader(io.StringIO(target_csv.read_bytes().decode("utf-8"), newline="")))
+        check(lines[1][:3] == ["IV 70", "4.96666666667", "1.01"] and lines[3][:3] == ["", "7", "0.9"], "the CSV of the changed mall begins %r" % lines[1:])
+
+        # No column with any of the words: a row an element.
+        book = openpyxl.load_workbook(mall)
+        sheet = book.active
+        for c in range(1, sheet.max_column + 1):
+            sheet.cell(maker.TYPES_ROW, c).value = None
+        book.save(mall)
+        book.close()
+        run = run_script(mall, ifc_path, target)
+        if check(run.returncode == 0, "the script failed on a mall without types: %s" % (run.stderr or run.stdout).strip()[-500:]):
+            rows = sheet_rows(target)
+            # Six walls, six rows; and "Antal" is then a name like any other, which no wall has.
+            check(len(rows) == 1 + len(WALLS) and all(row[5] == "" for row in rows[1:]), "a mall without types gave %d rows: %r" % (len(rows) - 1, rows[1:3]))
+        print("   AVERAGE, MIN, VARIES, scale and upper, a heading for the count, Link, a column without a type, no types at all:",
+              "as worked out" if len(failures) == before else "see above")
 
 
 # ------------------------------------------------------------------ an export against the script
 
+STOCK = ("GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES")
 
-def ifccsv_grouping(model, settings, columns):
-    """The same table grouped by IfcCSV itself, for telling how far plain IfcCSV gets. None when it stops."""
+
+def ifccsv_grouping(model, query, columns):
+    """The same table grouped by IfcCSV itself, for telling how far plain IfcCSV gets. A text when it stops."""
+    # IfcCSV's own way to count: its attribute `count`, summed.
+    asked = [("count", "SUM") if spec["type"] == "COUNT" else (spec["name"], spec["type"]) for spec in columns]
+    if any(kind not in STOCK for _, kind in asked) or len({name for name, _ in asked}) != len(asked):
+        return "it has no word for one of the types"
     engine = ifccsv.IfcCsv()
     try:
         engine.export(
-            model, selector.filter_elements(model, maker.as_text(settings["query"])), [spec["attribute"] for spec in columns],
+            model, selector.filter_elements(model, query), [name for name, _ in asked],
             output=None, format=None, include_global_id=False, null="", empty="", bool_true="TRUE", bool_false="FALSE",
-            sort=[{"name": spec["attribute"], "order": "ASC"} for spec in columns if spec["group"] == "GROUP"],
-            groups=[{"name": spec["attribute"], "type": spec["group"], "varies_value": spec["varies_value"]} for spec in columns if spec["group"] != "NONE"],
+            sort=[{"name": name, "order": "ASC"} for name, kind in asked if kind == "GROUP"],
+            groups=[{"name": name, "type": kind, "varies_value": maker.VARIES} for name, kind in asked],
         )
     except Exception as error:  # noqa: BLE001
         return "%s: %s" % (type(error).__name__, str(error)[:120])
@@ -379,42 +485,50 @@ def ifccsv_grouping(model, settings, columns):
 
 def check_export(ifc_path, table_path, csv_path=None, mall_path=None, elements_path=None):
     print("==", table_path.name, "against", ifc_path.name)
-    book, design, table, settings, columns = maker.read_mall(mall_path or table_path)
+    book, _sheet, query, columns = maker.read_mall(mall_path or table_path)
     book.close()
     if mall_path:
-        _, _, _, table_settings, table_columns = maker.read_mall(table_path)
-        check(table_columns == columns and {k: v for k, v in table_settings.items()} == {k: v for k, v in settings.items()},
-              "the mall and the sheet the table carries do not say the same")
-        check(len(sheet_rows(mall_path, 1)) == 1, "the mall's table holds rows; it is to hold the headings alone")
+        other, _, table_query, table_columns = maker.read_mall(table_path)
+        other.close()
+        check(table_columns == columns and table_query == query, "the mall and the sheet the table carries do not say the same")
+        check_mall(mall_path.name, mall_path)
     ours = sheet_rows(table_path)
-    lead = maker.as_flag(settings.get("include_global_id", True))
-    grouped = any(spec["group"] != "NONE" for spec in columns)
-    print("   query:", maker.as_text(settings["query"]), "| columns:", len(columns), "| grouped" if grouped else "| a row an element",
-          "| order:", ", ".join("%s %s" % (spec["attribute"], spec["sort"]) for spec in sorted(columns, key=lambda s: s["sort_rank"]) if spec["sort"] != "NONE"))
+    names = [spec["name"] for spec in columns]
+    # A row an element is a table grouped on the GlobalId too.
+    each = any(spec["type"] == "GROUP" and spec["name"] == "GlobalId" for spec in columns)
+    print("   query:", query, "| columns:", len(columns), "| a row an element" if each else "| grouped on " + ", ".join(
+        spec["name"] for spec in columns if spec["type"] == "GROUP"))
+
+    def ids_of(rows):
+        at = rows[0].index("GlobalId")
+        return {row[at] for row in rows[1:] if len(row) > at}
 
     model = ifcopenshell.open(str(ifc_path))
-    lines = maker.fetch(model, settings, columns)
+    lines = maker.fetch(model, query, columns)
     drawn = None
     if elements_path:
         if elements_path.suffix.lower() == ".csv":
-            drawn = {row[0] for row in csv.reader(io.StringIO(elements_path.read_bytes().decode("utf-8"), newline=""))}
+            drawn = ids_of(list(csv.reader(io.StringIO(elements_path.read_bytes().decode("utf-8"), newline=""))))
         else:
-            drawn = {row[0] for row in sheet_rows(elements_path)}
-    elif lead and not grouped:
-        drawn = {row[0] for row in ours[1:]}
+            drawn = ids_of(sheet_rows(elements_path))
+    elif each:
+        drawn = ids_of(ours)
     undrawn = 0
     if drawn is not None:
         undrawn = sum(1 for line in lines if line[0] not in drawn)
-        missing = drawn - {line[0] for line in lines} - {"GlobalId"}
+        missing = drawn - {line[0] for line in lines}
         check(not missing, "%d elements of the app's table IfcCSV does not give: %r" % (len(missing), sorted(missing)[:5]))
         lines = [line for line in lines if line[0] in drawn]
-    headers, rows, last = maker.build(lines, columns, lead)
+    notes = []
+    headers, rows = maker.build(lines, columns, notes)
+    check(not notes, "the script had something to say of the mall: %s" % "; ".join(notes))
 
     width = len(headers)
     check(ours[0][:width] == headers, "the headings differ:\n      app   : %r\n      script: %r" % (ours[0][:width], headers))
     if len(ours[0]) > width:
         print("   columns only the app has (not in the IFC):", ours[0][width:])
-    wrong = same_rows(table_path.name, ours[1:], rows, width)
+    # The workbook's cells are what Excel can hold: a text longer than that is cut, by the app and by the script alike.
+    wrong = same_rows(table_path.name, ours[1:], [[maker.as_excel_holds(value) for value in row] for row in rows], width)
     print("   %d elements%s -> %d rows; %d cells compared in their order, %d differ"
           % (len(lines), " (and %d only IfcCSV has: without a drawn shape)" % undrawn if undrawn else "", len(rows), len(rows) * width, wrong))
 
@@ -424,7 +538,7 @@ def check_export(ifc_path, table_path, csv_path=None, mall_path=None, elements_p
         if len(ours[0]) == width:
             with tempfile.TemporaryDirectory() as folder:
                 made = pathlib.Path(folder) / "made.csv"
-                maker.write_csv(made, headers, rows, last)
+                maker.write_csv(made, headers, rows)
                 identical = made.read_bytes() == app_csv
             check(identical, "%s is not what the script writes, byte for byte" % csv_path.name)
             print("   %s: %s" % (csv_path.name, "the same bytes as the script's" if identical else "DIFFERS"))
@@ -432,12 +546,12 @@ def check_export(ifc_path, table_path, csv_path=None, mall_path=None, elements_p
             mine = list(csv.reader(io.StringIO(app_csv.decode("utf-8"), newline="")))
             check([row[:width] for row in mine[1:]] == [[maker.as_cell_text(v) for v in row] for row in rows], "%s differs from the script's" % csv_path.name)
 
-    if grouped:
-        own = ifccsv_grouping(model, settings, columns)
+    if not each:
+        own = ifccsv_grouping(model, query, columns)
         if isinstance(own, str):
             print("   IfcCSV's own grouping stops on this table (%s)" % own)
         else:
-            keyed = [c for c, spec in enumerate(columns) if spec["group"] == "GROUP"]
+            keyed = [c for c, spec in enumerate(columns) if spec["type"] == "GROUP"]
             theirs = {tuple(maker.as_cell_text(maker.clean(row[c])) for c in keyed): row for row in own}
             cells = differing = 0
             for row in rows:
@@ -451,10 +565,10 @@ def check_export(ifc_path, table_path, csv_path=None, mall_path=None, elements_p
     # And the script as a pipeline runs it: a process of its own, writing the workbook.
     with tempfile.TemporaryDirectory() as folder:
         target = pathlib.Path(folder) / "made.xlsx"
-        run = subprocess.run([sys.executable, str(SCRIPT), str(mall_path or table_path), str(ifc_path), str(target)], capture_output=True, text=True)
+        run = run_script(mall_path or table_path, ifc_path, target)
         if check(run.returncode == 0, "the script failed: %s" % (run.stderr or run.stdout).strip()[-500:]):
             written = sheet_rows(target)
-            check(written[0] == headers, "the workbook the script wrote has other headings")
+            check(written[0] == names, "the workbook the script wrote has other headings")
             if not undrawn:
                 same_rows("the workbook the script wrote", ours[1:], written[1:], width)
             print("   the script, run by itself:", run.stdout.strip().split(" -> ")[0], "->", len(written) - 1, "rows")
