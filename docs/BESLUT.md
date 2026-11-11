@@ -563,6 +563,39 @@ sheet opened by a click on a row another sheet draws (the other sheets are not r
 
 ## 25 · The table written out as it is set up, in IfcCSV's terms, and a mall a pipeline makes it from
 
+**Added 2026-11-11: what the eye has put out is not written out, and a grouped workbook folds out** (user: "om
+jag släcker en rad eller en hel grupp ... att de ej kommer med i excel-exporten? Och hur hade vi skapat en mall
+för detta? ... kan den exporterade filen ha utfällningsfunktionen som vi har i vår tabell").
+
+- *Hidden rows are in no export.* Until now the eye only took an element from the sheet and the model. The
+  table written out is of the rows that are not hidden (`mall.js` `gather`), sums and counts too.
+- *The mall's query leaves them out* (`ifccsv.js` `exclusionOf`), in three ways, the first that fits: a class
+  of the whole building with every row hidden is not asked for; a value of a column the table is grouped on,
+  with every row of it hidden, is left out by a facet (`query:"type.Name" != "..."`, a property's
+  `Set.Property != "..."`, an attribute's `Name != "..."`); every other row by its GlobalId (`! <id>`). The
+  first two hold for any model, the third for the one model: a mall "is for every model", and the way to keep
+  it so is to hide whole groups. All three were put to IfcOpenShell's selector on the SBUF export before they
+  were written: `! id` took one door of 171, also in a union of classes and beside `query:class=`;
+  `query:"storey.Name" != "Plan 11"` left 140. THE PATH AFTER `query:` MUST BE IN QUOTES: bare
+  (`query:storey.Name != ...`) its dot ends the key, and the facet leaves out nothing and says nothing.
+  `!= "TRUE"` does not leave out a property that is true (its value is no text), so text that reads as yes
+  and no or as a number is not trusted to a facet and goes by GlobalId, as does a value with a quote or a
+  backslash and the group without a value. A query longer than a cell of Excel holds is refused as a mall
+  with the reason, and the workbook is then the table without its Mall sheet.
+- *A grouped workbook folds out* (`ifccsv.js` `foldedOf`, `xlsx.js` `levels`): Excel's own outline, each
+  group's row in bold with its elements at level 1 under it, closed, `summaryBelow="0"` so the + stands by the
+  group. The rows at level 0 are the table of groups cell for cell, which is what the CSV and
+  `tools/table_from_mall.py` give and what `tools/check_ifccsv.py` compares (`group_rows`, which also holds
+  each group's count and sums to the rows under it). The elements' rows add the columns a grouped table
+  leaves out for having a value each, and the GlobalId: without a name the rows under a group say little.
+  No filter on such a sheet: sorting through it tears a group from its elements. NOT done: the pipeline's
+  table does not fold; its template has no word for it.
+- Checked: on the SBUF IFC2x3 export five tables with rows put out (three doors by GlobalId; a type, a
+  storey, a property's value as whole groups; part of a group) were the same as the tables
+  `table_from_mall.py` made from their malls, cell for cell; `check_ifccsv.py` holds seven set-ups of it on
+  its own model; the folded workbook has no error against the Open XML schema (Open XML SDK validator,
+  Microsoft 365) and reads back in openpyxl with its levels. Not opened in Excel itself.
+
 Decided 2026-11-10 (user): "export the table to an excel or a csv", with IfcCSV
 (https://docs.ifcopenshell.org/ifccsv.html: "use this"), and "export like a mall that explains for somebody that
 receives the mall that this is the IFC values, so they can then automatically generate this Excel just from the

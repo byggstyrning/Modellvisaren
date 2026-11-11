@@ -102,6 +102,53 @@ def sheet_rows(path, sheet=0):
     return rows
 
 
+def group_rows(path, problems=None):
+    """The app's table as a table: of a workbook whose groups fold out (rows at an outline level, closed, under
+    their group's), the rows that are not folded in, without the columns only the folded rows fill. Any other
+    sheet as sheet_rows gives it. `problems` takes what is wrong with the folding itself: the rows under a group
+    are as many as the group says it holds, and a column the group adds up is their sum."""
+    book = openpyxl.load_workbook(path)
+    try:
+        sheet = book.worksheets[0]
+        levels = [sheet.row_dimensions[r].outlineLevel or 0 for r in range(1, sheet.max_row + 1)]
+        if not any(levels):
+            return sheet_rows(path)
+        rows = [["" if cell.value is None else cell.value for cell in row] for row in sheet.iter_rows()]
+        closed = all(sheet.row_dimensions[r + 1].hidden for r, level in enumerate(levels) if level)
+    finally:
+        book.close()
+    groups = [row for row, level in zip(rows, levels) if level == 0]
+    width = max((len([v for v in row]) - next((i for i, v in enumerate(reversed(row)) if v != ""), len(row))) for row in groups[1:]) if len(groups) > 1 else len(groups[0])
+    if problems is not None:
+        if not closed:
+            problems.append("a folded row is not closed")
+        header = rows[0]
+        count = next((c for c in range(width) if header[c] in ("st", "count")), None)
+        under = []
+        head = None
+        for row, level in list(zip(rows, levels))[1:] + [(None, 0)]:
+            if level == 0:
+                if head is not None:
+                    if count is not None and head[count] != len(under):
+                        problems.append("a group says %r and has %d rows under it" % (head[count], len(under)))
+                    for c in range(width):
+                        numbers = [r[c] for r in under if maker.is_number(r[c])]
+                        if c != count and maker.is_number(head[c]) and numbers and len(numbers) == len(under):
+                            total = math.fsum(sorted(numbers))
+                            if not (math.isclose(head[c], total, rel_tol=1e-9, abs_tol=1e-9) or head[c] in numbers):
+                                problems.append("%s of a group is %r, its rows give %r" % (header[c], head[c], total))
+                head, under = row, []
+            else:
+                under.append(row)
+    out = [row[:width] for row in groups]
+    for row in out:
+        while row and row[-1] == "":
+            row.pop()
+    while out and not out[-1]:
+        out.pop()
+    return out
+
+
 def sheet_names(path):
     book = openpyxl.load_workbook(path, read_only=True)
     try:
@@ -327,7 +374,24 @@ const rowOf = (w) => {
   put(C.name, w.name); put(C.type, w.type); put(C.klass, w.klass); put(C.storey, w.storey); put(C.building, w.building);
   put(C.area, w.area); put(C.width, w.width); put(C.fire, w.fire); put(C.littera, w.littera); put(C.external, w.external);
   for (const [key, value] of Object.entries(w.odd ?? {})) { put(C[key], value); }
-  return { guid: w.guid, files: ["check.ifc"], values };
+  return { guid: w.guid, category: String(w.klass ?? "IfcWall").toUpperCase(), files: ["check.ifc"], values };
+};
+/** The GlobalIds a set-up puts out with the eye (`out`), of the rows it lists. */
+const putOut = (out, rows) => {
+  const guids = new Set();
+  if (!out) { return guids; }
+  rows.slice(0, out.first ?? 0).forEach((row) => guids.add(row.guid));
+  rows.slice(rows.length - (out.last ?? 0)).forEach((row) => guids.add(row.guid));
+  if (out.where) {
+    const key = C[out.where[0]].key;
+    const value = out.where[1] === "first" ? rows.find((row) => typeof row.values[key] === "string" && row.values[key] !== "")?.values[key] : out.where[1];
+    rows.filter((row) => row.values[key] === value).forEach((row) => guids.add(row.guid));
+  }
+  if (out.class) {
+    const category = rows.find((row) => !row.category.startsWith("IFCWALL"))?.category;
+    rows.filter((row) => row.category === category).forEach((row) => guids.add(row.guid));
+  }
+  return guids;
 };
 const walls = given.walls.map(rowOf);
 // The whole building: the walls and what else the model holds, of other classes.
@@ -339,6 +403,8 @@ for (const [name, setup] of Object.entries(given.setups)) {
     subclassed: !setup.whole, columns: setup.columns.map((key) => C[key]), rows: setup.whole ? everything : walls,
     groupColumns: (setup.group ?? []).map((key) => C[key]), models: ["check.ifc"], app: "check", now: new Date(2026, 10, 11),
   };
+  x.hidden = putOut(setup.out, x.rows);
+  if (setup.out && x.hidden.size === 0) { throw new Error(`${name}: nothing was put out`); }
   out[name] = {};
   for (const kind of ["xlsx", "csv", "mall"]) {
     const file = await buildExport(kind, x);
@@ -362,6 +428,15 @@ SETUPS = {
     "the whole building, a row an element": {"whole": True, "columns": ["klass", "name", "type", "building", "storey", "area", "width"]},
     "the whole building, grouped on the class": {"whole": True, "columns": ["name", "area", "width"], "group": ["klass"]},
     "the whole building, by building and storey": {"whole": True, "columns": ["klass", "area"], "group": ["building", "storey"]},
+    # Rows put out with the eye are in no export, and the mall's query leaves them out: the table made from it is the same.
+    # "first": the value the first row with one has in that column; "class": the class of the first that is no wall.
+    "a row an element, two put out": {"columns": ["name", "type", "area"], "out": {"first": 2}},
+    "grouped on the type, a type put out": {"columns": ["name", "area", "width"], "group": ["type"], "out": {"where": ["type", "first"]}},
+    "grouped on the type, part of a group put out": {"columns": ["area", "fire"], "group": ["type"], "out": {"first": 1}},
+    "grouped on the storey, a storey and a wall put out": {"columns": ["name", "area"], "group": ["storey"], "out": {"where": ["storey", "first"], "last": 1}},
+    "grouped on a property with a space in its name, a value put out": {"columns": ["area", "width"], "group": ["fire"], "out": {"where": ["fire", "first"]}},
+    "the whole building, a class put out": {"whole": True, "columns": ["name", "area", "width"], "group": ["klass"], "out": {"class": True}},
+    "the whole building, a class and a storey put out": {"whole": True, "columns": ["klass", "area"], "group": ["storey"], "out": {"class": True, "where": ["storey", "first"]}},
 }
 
 
@@ -408,7 +483,9 @@ def check_code_against_script(model, walls, others, names):
             their_csv = (sub / "made.csv").read_bytes()
             bytes_same = check(their_csv == app_csv, "%s: the script's CSV is not the app's, byte for byte:\n      app   : %r\n      script: %r"
                                % (name, app_csv[:300], their_csv[:300]))
-            ours = sheet_rows(app_table)
+            folding = []
+            ours = group_rows(app_table, folding)
+            check(not folding, "%s: the rows folded in under the groups: %s" % (name, "; ".join(folding[:3])))
             wrong = same_rows(name, ours, sheet_rows(beside))
             # The table made from the mall is the table first and the mall after it, as the app's own is.
             check(sheet_names(beside) == sheet_names(app_table), "%s: the script's workbook has the sheets %r, the app's %r" % (name, sheet_names(beside), sheet_names(app_table)))
@@ -553,7 +630,9 @@ def check_export(ifc_path, table_path, csv_path=None, mall_path=None, elements_p
         other.close()
         check(table_columns == columns and table_query == query, "the mall and the sheet the table carries do not say the same")
         check_mall(mall_path.name, mall_path)
-    ours = sheet_rows(table_path)
+    folding = []
+    ours = group_rows(table_path, folding)
+    check(not folding, "the rows folded in under the groups: %s" % "; ".join(folding[:3]))
     names = [spec["name"] for spec in columns]
     # A row an element is a table grouped on the GlobalId too.
     each = any(spec["type"] == "GROUP" and spec["name"] == "GlobalId" for spec in columns)

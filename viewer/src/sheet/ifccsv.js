@@ -170,15 +170,109 @@ export function attributeOf(column, attributes = new Set()) {
  * with a shape definition that holds no shape, so `Representation != NULL`
  * does not tell them apart).
  */
-export function queryOf(name, { subclassed = false, classes = null } = {}) {
+export function queryOf(name, { subclassed = false, classes = null, without = null } = {}) {
   // The grammar wants `Ifc` in that case; the class after it is found whatever its case.
   const spelled = (cls) => (/^Ifc\w+$/.test(cls) ? cls : `Ifc${String(cls).replace(/^ifc/i, "")}`);
-  if (classes?.length > 0) {
-    // In the order of their names: the same classes are the same query, whichever has the most elements.
-    return [...new Set(classes.map(spelled))].sort().join(", ");
-  }
   const cls = spelled(name);
-  return subclassed ? `${cls}, query:class=${cls}` : cls;
+  const which = classes?.length > 0
+    // In the order of their names: the same classes are the same query, whichever has the most elements.
+    ? [...new Set(classes.map(spelled))].sort().join(", ")
+    : subclassed ? `${cls}, query:class=${cls}` : cls;
+  // What the table leaves out (exclusionOf), each a facet more: every facet after the classes narrows them all.
+  return [which, ...(without?.conditions ?? []).map((c) => c.facet), ...(without?.guids ?? []).map((guid) => `! ${guid}`)].join(", ");
+}
+
+/** A GlobalId as the query's grammar knows one. */
+const GLOBAL_ID = /^[0-3][a-zA-Z0-9_$]{21}$/;
+
+/**
+ * A value a facet can be told to leave out and be trusted to: text, and not
+ * text that reads as something else. Put to the real one, `!= "TRUE"` left a
+ * property that is true where it was (the element's value is no text), and
+ * inside the quotes a quote or a backslash is the grammar's own.
+ */
+const sayable = (value) => typeof value === "string" && value !== "" && value.length <= 400
+  && !/["\\\r\n]/.test(value) && !/^\s*([+-]?[\d.,]+|true|false|null)\s*$/i.test(value);
+
+/**
+ * The facet that leaves out every element whose `column` is `value`, or null
+ * where the query has no trustworthy way to say it. Put to the real one on an
+ * SBUF export: `Name != "x"` (an attribute), `query:"storey.Name" != "Plan 11"`
+ * (171 doors, 140 left) and `Pset_WallCommon.IsExternal != TRUE` (a property).
+ * The path after `query:` IN QUOTES: bare, its dot ends the key, and the facet
+ * then leaves out nothing and says nothing.
+ */
+function facetWithout(column, value, attributes) {
+  if (!sayable(value)) {
+    return null;
+  }
+  const { attribute, from } = attributeOf(column, attributes);
+  if (from === "attribute" && /^[A-Z]\w+$/.test(attribute)) {
+    return `${attribute} != "${value}"`;
+  }
+  if (from === "type" || from === "storey" || from === "building") {
+    return `query:"${attribute}" != "${value}"`;
+  }
+  if (from === "set") {
+    return `${attribute} != "${value}"`;
+  }
+  return null;
+}
+
+/**
+ * What a table that leaves rows out (the eye: `hidden`, a set of GlobalIds) is
+ * to the query, so that the mall gives the same table again:
+ * `{ classes, conditions: [{ column, value, facet }], guids }`.
+ *
+ *   classes      of a table of several classes, those that are still in it: a class with every row
+ *                hidden is not asked for at all
+ *   conditions   a value of a column the table is grouped on, with every row of it hidden: the query
+ *                leaves that value out (`query:"type.Name" != "D9/21"`), in this model and in any other
+ *   guids        every other hidden row, by its GlobalId (`! 0UzbBx4f59PhCb2U_Q_csg`): exact, and of
+ *                this model alone
+ *
+ * `rows` are the table's rows, the hidden ones among them; `classes` the names
+ * of a table of several classes, as the schema writes them.
+ */
+export function exclusionOf({ rows, hidden, groupColumns = [], columns = [], classes = null }) {
+  const isHidden = (row) => row.guid !== null && row.guid !== undefined && hidden.has(row.guid);
+  let rest = rows.filter(isHidden);
+  let listed = rows;
+  let kept = classes;
+  if (classes?.length > 0 && rest.length > 0) {
+    const out = new Set();
+    for (const cls of classes) {
+      const of = rows.filter((row) => String(row.category ?? "").toUpperCase() === cls.toUpperCase());
+      if (of.length > 0 && of.every(isHidden)) {
+        out.add(cls);
+      }
+    }
+    // A query of no class is no query: with every class hidden they all stay, and the rows go one by one.
+    if (out.size > 0 && out.size < classes.length) {
+      kept = classes.filter((cls) => !out.has(cls));
+      const gone = (row) => out.has(classes.find((cls) => cls.toUpperCase() === String(row.category ?? "").toUpperCase()));
+      rest = rest.filter((row) => !gone(row));
+      listed = listed.filter((row) => !gone(row));
+    }
+  }
+  const attributes = new Set([...columns, ...groupColumns].filter((c) => c.group === ATTRIBUTES).map((c) => c.name));
+  const conditions = [];
+  for (const column of groupColumns) {
+    if (rest.length === 0) {
+      break;
+    }
+    const values = [...new Set(rest.map((row) => row.values[column.key]))].filter(sayable).sort(compareValues);
+    for (const value of values) {
+      const facet = facetWithout(column, value, attributes);
+      if (facet && listed.filter((row) => row.values[column.key] === value).every(isHidden)) {
+        conditions.push({ column, value, facet });
+        rest = rest.filter((row) => row.values[column.key] !== value);
+        listed = listed.filter((row) => row.values[column.key] !== value);
+      }
+    }
+  }
+  const guids = [...new Set(rest.map((row) => String(row.guid)))].filter((guid) => GLOBAL_ID.test(guid)).sort();
+  return { classes: kept, conditions, guids };
 }
 
 /**
@@ -230,6 +324,11 @@ export const TYPES = ["GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES
  *
  * A column IfcCSV cannot give (attributeOf) is in the design last, for the
  * table the app writes; the mall leaves it out.
+ *
+ * `elementColumns` is what an ELEMENT of a grouped table has to say besides:
+ * the columns left out for having a value each, and the GlobalId. They are no
+ * part of the table of groups; the workbook's rows that fold out under a group
+ * have them (`foldedOf`).
  */
 /** A cell of the table written out: a number where the model has one, text, or "" for nothing. */
 function valueOf(row, column) {
@@ -253,6 +352,8 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
     };
   };
   let specs;
+  let elementColumns = [];
+  const ID = { type: "", name: "GlobalId", attribute: "GlobalId", from: "id", column: null };
   if (groupColumns.length > 0) {
     const keys = new Set(groupColumns.map((c) => c.key));
     const summed = summedColumns(columns, rows);
@@ -280,17 +381,18 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
       return values.size === filled && most > 1;
     };
     const typeOf = (c) => (summed.has(c.key) ? "SUM" : numeric.has(c.key) && inEveryGroup(c) ? "MAX" : "CONCAT");
+    const others = columns.filter((c) => !keys.has(c.key)).map((c) => spec(c, typeOf(c)));
+    const own = (s) => s.type === "CONCAT" && aValueEach(s.column);
     specs = [
       ...groupColumns.map((c) => spec(c, "GROUP")),
-      ...columns.filter((c) => !keys.has(c.key))
-        .map((c) => spec(c, typeOf(c)))
-        .filter((s) => !(s.type === "CONCAT" && aValueEach(s.column))),
+      ...others.filter((s) => !own(s)),
       { type: "COUNT", name: count, attribute: count, from: "count", column: null },
     ];
+    elementColumns = [...others.filter(own).map((s) => ({ ...s, type: "" })), ID];
   } else {
-    specs = [...columns.map((c) => spec(c, "GROUP")), { type: "GROUP", name: "GlobalId", attribute: "GlobalId", from: "id", column: null }];
+    specs = [...columns.map((c) => spec(c, "GROUP")), { ...ID, type: "GROUP" }];
   }
-  return { columns: [...specs.filter((s) => s.attribute !== null), ...specs.filter((s) => s.attribute === null)] };
+  return { columns: [...specs.filter((s) => s.attribute !== null), ...specs.filter((s) => s.attribute === null)], elementColumns };
 }
 
 /** A sum or a mean without the noise of adding: twelve digits, as every number of the table has. */
@@ -335,18 +437,71 @@ function gather(values, type) {
  * GROUP column are one row. Ordered by their cells from the left, in the one
  * order of values (rows.js `compareValues`), a row without a value last.
  */
+/** One cell of an element's row: its value in the column, 1 where the column counts, its GlobalId. */
+function cellOf(row, spec) {
+  if (spec.from === "count") {
+    return 1;
+  }
+  if (spec.from === "id") {
+    return row.guid === null || row.guid === undefined ? "" : String(row.guid);
+  }
+  return valueOf(row, spec.column);
+}
+
+/** Lines in the one order of a table written out: by their cells from the left. */
+const byCells = (x, y) => {
+  for (let at = 0; at < x.length; at++) {
+    const order = compareValues(x[at], y[at]);
+    if (order !== 0) {
+      return order;
+    }
+  }
+  return 0;
+};
+
+/**
+ * A grouped table with its elements under each group, for a workbook whose
+ * groups fold out (xlsx.js `levels`): `{ headers, rows, levels }`. The rows at
+ * level 0 are `tableOf`'s, cell for cell and in its order; under each, at level
+ * 1, the elements it holds: their own value in every column of the group's (1
+ * where it counts), and after those the design's `elementColumns`, which a
+ * group's row leaves empty. Elements in the order of their cells too.
+ */
+export function foldedOf(design, rows) {
+  const specs = design.columns;
+  const all = [...specs, ...(design.elementColumns ?? [])];
+  const groups = new Map();
+  for (const row of rows) {
+    const line = all.map((spec) => cellOf(row, spec));
+    const key = groupKey(line.filter((_, c) => c < specs.length && specs[c].type === "GROUP"));
+    const members = groups.get(key);
+    if (members) {
+      members.push(line);
+    } else {
+      groups.set(key, [line]);
+    }
+  }
+  const blank = all.slice(specs.length).map(() => "");
+  const heads = [...groups.values()].map((members) => ({
+    line: [...specs.map((spec, c) => gather(members.map((line) => line[c]), spec.type)), ...blank],
+    members: members.sort(byCells),
+  })).sort((x, y) => byCells(x.line, y.line));
+  const out = [];
+  const levels = [];
+  for (const { line, members } of heads) {
+    out.push(line);
+    levels.push(0);
+    for (const member of members) {
+      out.push(member);
+      levels.push(1);
+    }
+  }
+  return { headers: all.map((spec) => spec.name), rows: out, levels };
+}
+
 export function tableOf(design, rows) {
   const specs = design.columns;
-  const cell = (row, spec) => {
-    if (spec.from === "count") {
-      return 1;
-    }
-    if (spec.from === "id") {
-      return row.guid === null || row.guid === undefined ? "" : String(row.guid);
-    }
-    return valueOf(row, spec.column);
-  };
-  let lines = rows.map((row) => specs.map((spec) => cell(row, spec)));
+  let lines = rows.map((row) => specs.map((spec) => cellOf(row, spec)));
 
   if (specs.some((spec) => TYPES.includes(spec.type))) {
     const groups = new Map();
@@ -362,15 +517,7 @@ export function tableOf(design, rows) {
     lines = [...groups.values()].map((members) => specs.map((spec, c) => gather(members.map((line) => line[c]), spec.type)));
   }
 
-  lines.sort((x, y) => {
-    for (let at = 0; at < x.length; at++) {
-      const order = compareValues(x[at], y[at]);
-      if (order !== 0) {
-        return order;
-      }
-    }
-    return 0;
-  });
+  lines.sort(byCells);
   return { headers: specs.map((spec) => spec.name), rows: lines };
 }
 

@@ -992,6 +992,27 @@ try {
     expect(cell("A4", "GROUP").test(groupedMall.Mall) && cell("A5", "type.Name").test(groupedMall.Mall) && groupedMall.Mall.includes(">SUM</t>")
       && groupedMall.Mall.includes(">CONCAT</t>") && groupedMall.Mall.includes(">COUNT</t>") && groupedMall.Mall.includes(">st</t>")
       && !groupedMall.Mall.includes(">GlobalId</t>"), "the grouped table's mall says the grouping in the template's words, and has no GlobalId");
+    // The workbook's groups fold out, as the table's own do: under the group's row its two walls, a level in and closed.
+    const folded = sheets(unzip(bytes(grouped, "xlsx"))).IfcWall;
+    const rowTags = [...folded.matchAll(/<row r="(\d+)"([^>]*)>/g)].map(([, , attributes]) => attributes.trim());
+    expect(folded.includes('<outlinePr summaryBelow="0"/>') && rowTags.join("|") === '|collapsed="1"|outlineLevel="1" hidden="1"|outlineLevel="1" hidden="1"'
+      && folded.includes(">GlobalId</t>") && folded.includes(">1Canary0000000000000WA</t>") && !folded.includes("<autoFilter"),
+    `the grouped workbook's rows: ${rowTags.join("|")}`);
+    // What the eye has put out is in no export, and the mall's query leaves it out: one wall of the two.
+    const wallA = "1Canary0000000000000WA";
+    const outlines = () => sheetPage.evaluate(() => [...document.querySelectorAll(".sv-item")].map((item) => { const b = item.getBoundingClientRect(); return `${item.dataset.key ?? item.getAttribute("data-key")}:${Math.round(b.width)}x${Math.round(b.height)}`; }).join(" "));
+    const outlinesBefore = await outlines();
+    await sheetPage.evaluate((guid) => window.bench.hide([guid], true), wallA);
+    const without = await exported();
+    const withoutCsv = new TextDecoder().decode(bytes(without, "csv")).split("\r\n");
+    const withoutMall = sheets(unzip(bytes(without, "mall"))).Mall;
+    expect(withoutCsv.length === 3 && withoutCsv[1].endsWith(",1") && cell("B1", `IfcWall, query:class=IfcWall, ! ${wallA}`).test(withoutMall)
+      && !sheets(unzip(bytes(without, "xlsx"))).IfcWall.includes(`>${wallA}</t>`),
+    `with wall A hidden: ${withoutCsv.slice(0, 2).join(" / ")}; the mall's query ${/<c r="B1"[^>]*>.*?<\/c>/.exec(withoutMall)?.[0]}`);
+    await sheetPage.evaluate((guid) => window.bench.hide([guid], false), wallA);
+    // Shown again, it is on the sheet as it was.
+    const outlinesAfter = await outlines();
+    expect(outlinesAfter === outlinesBefore, `the sheet's outlines before the eye: ${outlinesBefore}; after: ${outlinesAfter}`);
     await sheetPage.click(".tb-chip [data-ungroup]");
     // Through the menu: out of the app, the file is a download.
     const [download] = await Promise.all([sheetPage.waitForEvent("download", { timeout: 30000 }), sheetPage.selectOption(".sp-export", "csv")]);
@@ -1236,6 +1257,8 @@ try {
     await sheetPage.keyboard.press("Escape");
     await sheetPage.check(".sp-only-box");
     await choose(was);
+    // The table's rows are in before its outlines are laid on the sheet: the next check clicks one.
+    await settle();
     return `${boxedNow.whole} parts drawn whole, ${boxedNow.other} of the building around; the same for a room of the whole building's table`;
   });
 
@@ -1252,12 +1275,13 @@ try {
       await new Promise((done) => setTimeout(done, 500));
       return {
         guid,
+        debug: JSON.stringify({ pick: page.pick, cls: page.class, listed: page.listed.map((r) => r.guid), hidden: page.hidden, items: document.querySelectorAll(".sv-item").length, rows: document.querySelectorAll(".tb-row[data-guid]").length, boxed: page.boxed }),
         sheet: document.querySelectorAll(".sv-item.sv-lit").length,
         table: document.querySelectorAll(".tb-row.tb-lit").length,
         colour: (await model.coloursOf([localId]))[0],
       };
     });
-    expect(lit.sheet === 1 && lit.table === 1, `lit on the sheet ${lit.sheet}, in the table ${lit.table}`);
+    expect(lit.sheet === 1 && lit.table === 1, `lit on the sheet ${lit.sheet}, in the table ${lit.table} ${lit.debug}`);
     expect(lit.colour === "f59e0b", `the wall's colour in the model: ${lit.colour}`);
     await sheetPage.keyboard.press("Escape");
     const after = await sheetPage.evaluate(() => ({ pick: window.bench.page().pick, lit: document.querySelectorAll(".sv-lit, .tb-lit").length }));

@@ -154,7 +154,7 @@ only when IfcSpace itself is chosen: they would hide the building.
 | Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes, each in its column; a click on it lights its elements. When the first column shown is itself a summed one, its sum stands beside the group's label, in a cell made wider for the two. |
 | Sort, search, choose columns | a click on a column header; the search box; the gear |
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
-| Hide an element | the eye on its row or its group: it goes from the sheet and the model |
+| Hide an element | the eye on its row or its group: it goes from the sheet and the model, and it is in no export (below) |
 | See only what is lit, or cut a box around it | *Isolera* and *Box* in the model's *Snitt* bar. Light something first - a row, a group of the table, an element on the sheet or in the model - and *Isolera* draws that alone in the model until it is pressed again; *Box* cuts the model to a box around it. With nothing lit both are off. |
 | See a room in the building around it | Light a room (a row of *IfcSpace*, or a room's row in *Hela byggnaden*) and press *Box*. A room is not cut like other elements: it is drawn whole, see-through with dashed edges, and the building around it is drawn cut to the box - also where the table is of rooms alone. The box keeps its room when nothing is lit, and the table's own view is back when *Box* is pressed again. |
 | Check elements off | the checkbox on a row or a group (Shift+click ranges). Checked elements are green on the sheet and in the model, and the checkmarks are kept between sessions. |
@@ -200,7 +200,7 @@ shows it.
 
 | Choice | What it is |
 |---|---|
-| *Excel (.xlsx)* | the table with its values, and a second sheet, *Mall*, that is its mall |
+| *Excel (.xlsx)* | the table with its values, and a second sheet, *Mall*, that is its mall. A grouped table's groups fold out in Excel as they do in the app (below). |
 | *CSV (.csv)* | the table alone, as IfcCSV writes a CSV: comma between the cells, UTF-8. For other programs. A Swedish Excel does not open it right by double-click (the comma is its decimal sign): there, take the Excel file. |
 | *Mall (.xlsx)* | `Template <class>.xlsx`: one sheet that says what the table is and holds **none of its values**. From it the table is made again from an IFC file. |
 
@@ -248,6 +248,32 @@ What the app writes into it:
   mall: gathered, it would be every element's value in one cell. It stays where every group is a single
   element, and in a table that is not grouped. A `CONCAT` cell that still outgrows Excel's 32 767 characters
   is cut there in the workbook (the CSV has it whole).
+
+**What the eye has put out is not written out.** A row or a whole group hidden with its eye is in no export:
+not as a row, and not in its group's sum or count. The mall says so in its query, so the table made from it
+leaves the same elements out:
+
+| What is hidden | What the query says | Holds for |
+|---|---|---|
+| every row of a class, in *Hela byggnaden* | the class is not in the list of classes | any model |
+| every row with one value of a column the table is grouped on (a type, a våning, a property) | that value is left out: `query:"type.Name" != "D9/21"`, `query:"storey.Name" != "Plan 11"`, `BIP.StoreyName != "Plan 10"`, `Name != "..."` | any model |
+| any other row | its GlobalId is left out: `! 0UzbBx4f59PhCb2U_Q_csg` | that model alone |
+
+A value is left out by name only where the query can be trusted with it: text, and not text that reads as a
+number or as yes and no (`!= "TRUE"` does not leave out a property that is true), nor one with a quote in it,
+nor the group of elements without a value. Those rows go by GlobalId. So to make a mall that fits every model,
+group on what tells the elements apart and hide whole groups. A query that would not fit a cell of Excel
+(32 767 characters, some 1 300 rows hidden one by one) is no mall: *Mall* says so, and the Excel file is then
+written without its *Mall* sheet.
+
+**In the Excel file a grouped table folds out.** Each group is a row in bold, as before, and under it are its
+elements, closed to begin with: the **+** in Excel's margin opens one group, the **1** and **2** at the top
+left all of them. An element's row has its own value in every column of the group's (and 1 where the group
+counts), and after those the columns a group cannot show - *Name*, *Tag*, whatever each element has its own
+of - and its GlobalId. A sheet that folds has no filter arrows in its heading: sorted through them, a group
+and its elements come apart. A program that reads the sheet meets both kinds of row; the rows that are not
+folded in (outline level 0) are the table of groups. The CSV is that table alone, and so is the table
+`tools\table_from_mall.py` makes.
 
 **The mall goes into a pipeline.** The quantity pipeline's own script finds a mall by `Template ` in its name
 and reads B1 and rows 4 to 6. `tools\table_from_mall.py` reads the same cells, fetches the values from an IFC

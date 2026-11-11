@@ -188,15 +188,7 @@ const table = createTable(document.getElementById("table"), {
     applyStates();
   },
   onHide(guids, off) {
-    hidden = new Set(hidden);
-    for (const guid of guids) {
-      if (off) {
-        hidden.add(guid);
-      } else {
-        hidden.delete(guid);
-      }
-    }
-    applyRows();
+    hideRows(guids, off);
   },
   onLayout(layout) {
     if (current.key) {
@@ -627,6 +619,8 @@ function exportInput() {
     subclassed: !current.classes && hasSubclasses(current.name),
     columns: arranged.columns,
     rows: arranged.rows,
+    // What the eye has put out is in no export, and the mall's query leaves it out.
+    hidden: new Set(hidden),
     groupColumns: arranged.groupColumns,
     models: viewer.getModels().map((model) => model.name),
     app: MADE_WITH,
@@ -739,6 +733,19 @@ function setPick(next, from) {
 
 function pickOne(guid, from) {
   setPick(guid && current.byGuid.has(guid) ? { column: "", value: "", guids: [guid], guid } : null, from);
+}
+
+/** The eye: these rows out (`off`) or back. Out, they are not drawn, not on the sheet and in no export. */
+function hideRows(guids, off) {
+  hidden = new Set(hidden);
+  for (const guid of guids) {
+    if (off) {
+      hidden.add(guid);
+    } else {
+      hidden.delete(guid);
+    }
+  }
+  return applyRows();
 }
 
 function report(error) {
@@ -970,6 +977,8 @@ const bench = Object.assign(viewer.debug, {
     fits, placed: [...placed.keys()], tags: [...tags.values()].reduce((sum, own) => sum + own.size, 0),
     foreign: [...foreign], shown, visible: layout(), boxed, boxRooms: [...boxRooms],
   }),
+  /** Puts rows out or back, as the eye of a row or of a group does. */
+  hide: (guids, off = true) => hideRows(guids, off),
   /** Lights one element of the table, as a click on its row does. */
   light: (guid) => pickOne(guid, "table"),
   /** An export as the file it would be: `{ name, bytes, type }`, without saving it. */

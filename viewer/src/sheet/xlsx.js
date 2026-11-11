@@ -95,11 +95,15 @@ function sheetXml(sheet) {
   const last = `${columnName(Math.max(0, columns - 1))}${Math.max(1, rows.length)}`;
   const letters = Array.from({ length: columns }, (_, i) => columnName(i));
 
-  let head = `${HEAD}<worksheet xmlns="${MAIN}"><dimension ref="A1:${last}"/>`;
+  // `levels`: how deep each row is folded in (0: not at all), row by row. A row at a level is closed to
+  // begin with, under the row above it that is at a lesser one: Excel's own outline, its + in the margin.
+  const levels = sheet.levels ?? [];
+  const deepest = levels.reduce((most, level) => Math.max(most, level || 0), 0);
+  let head = `${HEAD}<worksheet xmlns="${MAIN}">${deepest > 0 ? '<sheetPr><outlinePr summaryBelow="0"/></sheetPr>' : ""}<dimension ref="A1:${last}"/>`;
   head += sheet.freeze
     ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${sheet.freeze}" topLeftCell="A${sheet.freeze + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
     : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
-  head += '<sheetFormatPr defaultRowHeight="15"/>';
+  head += `<sheetFormatPr defaultRowHeight="15"${deepest > 0 ? ` outlineLevelRow="${deepest}"` : ""}/>`;
   if (sheet.widths?.length > 0) {
     head += `<cols>${sheet.widths.map((width, i) => `<col min="${i + 1}" max="${i + 1}" width="${width}" customWidth="1"/>`).join("")}</cols>`;
   }
@@ -119,7 +123,9 @@ function sheetXml(sheet) {
         cells += `<c r="${letters[c]}${r + 1}"${style} t="inlineStr"><is><t xml:space="preserve">${xml(String(value).slice(0, MAX_TEXT))}</t></is></c>`;
       }
     });
-    piece += `<row r="${r + 1}">${cells}</row>`;
+    const level = levels[r] || 0;
+    const fold = `${level > 0 ? ` outlineLevel="${level}" hidden="1"` : ""}${(levels[r + 1] || 0) > level ? ' collapsed="1"' : ""}`;
+    piece += `<row r="${r + 1}"${fold}>${cells}</row>`;
     if ((r + 1) % 500 === 0) {
       pieces.push(piece);
       piece = "";
