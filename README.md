@@ -153,6 +153,7 @@ only when IfcSpace itself is chosen: they would hide the building.
 | Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
 | Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes, each in its column; a click on it lights its elements. When the first column shown is itself a summed one, its sum stands beside the group's label, in a cell made wider for the two. |
 | Sort, search, choose columns | a click on a column header; the search box; the gear |
+| Have the GlobalId, or how many, as a column | the gear: *Attribut GlobalId* and *Attribut Antal*. Every table has the two, and shows them when they are ticked. *Antal* is 1 on a row, and a group's row and *Totalt* say how many they hold. Written out, the table has them when it shows them (*Antal* under the heading `st`). |
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
 | Hide an element | the eye on its row or its group: it goes from the sheet and the model, and it is in no export (below) |
 | See only what is lit, or cut a box around it | *Isolera* and *Box* in the model's *Snitt* bar. Light something first - a row, a group of the table, an element on the sheet or in the model - and *Isolera* draws that alone in the model until it is pressed again; *Box* cuts the model to a box around it. With nothing lit both are off. |
@@ -233,12 +234,16 @@ What the app writes into it:
 
 - **Grouped, a row is a group**, which is what the table shows with its groups closed: the columns it is grouped
   on (`GROUP`), then the other columns shown - `SUM` where the table sums (a length, an area, a volume), `MAX`
-  for any other column of numbers, `CONCAT` (the group's values, each once) for the rest - and last `COUNT`, how
-  many the group holds, under the heading `st`. A column of numbers that a whole group lacks is `CONCAT` and not
-  `MAX`: IfcCSV's `MAX` stops on a group without a number.
-- **Not grouped, a row is an element**: every column shown is `GROUP`, and the GlobalId is added last, `GROUP`
-  too, so each element is a group of its own. Take the GlobalId column away in Excel and the rows that are alike
-  become one.
+  for any other column of numbers, `CONCAT` (the group's values, each once) for the rest - and `COUNT`, how
+  many the group holds, under the heading `st`, where the table shows its column *Antal*. A column of numbers
+  that a whole group lacks is `CONCAT` and not `MAX`: IfcCSV's `MAX` stops on a group without a number.
+- **Not grouped, a row is an element**: every column shown is `GROUP`. With the column *GlobalId* shown each
+  element is a group of its own, and what reads the mall makes the table the app writes. **Without it the mall
+  says something else than the table**: the app's own files stay a row an element, but what reads the mall
+  makes one row of the elements that are alike in every column. For a mall of a table of elements, show the
+  GlobalId.
+- **Only the columns shown are written out** (user, 2026-11-11). Until 1.0.48 the GlobalId was added to every
+  table of elements and the count to every grouped one, shown or not. Both are columns now, under the gear.
 - **The rows are ordered by their cells from the left**: numbers by size, texts as people read them, a row
   without a value last. The template has no place for an order, so the table's own sort is not written out.
 - **A number is a number and a text is a text, as the model holds them.** A littera `0101` is text and keeps its
@@ -269,8 +274,8 @@ written without its *Mall* sheet.
 **In the Excel file a grouped table folds out.** Each group is a row in bold, as before, and under it are its
 elements, closed to begin with: the **+** in Excel's margin opens one group, the **1** and **2** at the top
 left all of them. An element's row has its own value in every column of the group's (and 1 where the group
-counts), and after those the columns a group cannot show - *Name*, *Tag*, whatever each element has its own
-of - and its GlobalId. A sheet that folds has no filter arrows in its heading: sorted through them, a group
+counts), and after those the columns shown that a group cannot show - *Name*, *Tag*, the *GlobalId*, whatever
+each element has its own of. A sheet that folds has no filter arrows in its heading: sorted through them, a group
 and its elements come apart. A program that reads the sheet meets both kinds of row; the rows that are not
 folded in (outline level 0) are the table of groups. The CSV is that table alone, and so is the table
 `tools\table_from_mall.py` makes.

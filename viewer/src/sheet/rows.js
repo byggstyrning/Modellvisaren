@@ -24,6 +24,16 @@ export const FILE_COLUMN = "Modell";
 export const CLASS_COLUMN = "Klass";
 export const STOREY_COLUMN = "Våning";
 export const BUILDING_COLUMN = "Byggnad";
+/**
+ * Two columns every table has and shows only when they are chosen (`opt`: the
+ * gear): the element's GlobalId, and Antal, which is 1 on every row and so,
+ * added up as a length is, how many a group holds and the table in all.
+ * Written out, the table has them when it shows them and not otherwise (user,
+ * 2026-11-11: "you give me st and GlobalId as a column and I don't have that
+ * inside Modellvisaren ... being able to add that").
+ */
+export const ID_COLUMN = "GlobalId";
+export const COUNT_COLUMN = "Antal";
 
 /**
  * Between a column's group and its name in a key: never in either. Not NUL or
@@ -192,9 +202,23 @@ export function tableBuilder({ classes = null } = {}) {
           row.values[key] = [...new Set(row.files)].join(", ");
         }
       }
+      // The two a table shows only when they are chosen, after the element's own attributes.
+      const id = column(ATTRIBUTES, ID_COLUMN, "id");
+      const count = column(ATTRIBUTES, COUNT_COLUMN, "count");
+      columns.get(id).opt = true;
+      columns.get(count).opt = true;
+      for (const row of rows) {
+        if (row.guid !== null && row.guid !== undefined && row.guid !== "") {
+          row.values[id] = String(row.guid);
+        }
+        row.values[count] = 1;
+      }
       const lead = [CLASS_COLUMN, "Name", TYPE_COLUMN, "ObjectType", "Tag", BUILDING_COLUMN, STOREY_COLUMN, FILE_COLUMN];
       const rank = (c) => {
         if (c.group !== ATTRIBUTES) {
+          return lead.length + 2;
+        }
+        if (c.opt) {
           return lead.length + 1;
         }
         const at = lead.indexOf(c.name);
@@ -233,7 +257,8 @@ export function wholeLayout(columns, rows) {
   const classKey = columnKey(ATTRIBUTES, CLASS_COLUMN);
   return {
     hiddenColumns: columns
-      .filter((c) => !(c.group === ATTRIBUTES && always.has(c.name)) && (filled.get(c.key) ?? 0) * 2 < rows.length)
+      // (What is shown only when chosen is no part of how a table starts out: table.js keeps those apart.)
+      .filter((c) => !c.opt && !(c.group === ATTRIBUTES && always.has(c.name)) && (filled.get(c.key) ?? 0) * 2 < rows.length)
       .map((c) => c.key),
     groupBy: columns.some((c) => c.key === classKey) ? [classKey] : [],
     sort: null,
@@ -251,10 +276,11 @@ export function formatCell(value) {
   return String(value);
 }
 
-/** The columns that get sums: a summable name, and a number in at least one row. */
+/** The columns that get sums: a summable name, and a number in at least one row; and the count, which is a sum of ones. */
 export function summedColumns(columns, rows) {
   return new Set(columns
-    .filter((c) => c.group !== ATTRIBUTES && SUMMABLE.test(c.name) && rows.some((r) => typeof r.values[c.key] === "number"))
+    .filter((c) => c.kind === "count"
+      || (c.group !== ATTRIBUTES && SUMMABLE.test(c.name) && rows.some((r) => typeof r.values[c.key] === "number")))
     .map((c) => c.key));
 }
 

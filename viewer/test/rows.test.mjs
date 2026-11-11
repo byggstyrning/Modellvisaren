@@ -56,7 +56,10 @@ test("a value is a number where the model holds one, and text where it holds tex
 test("the table has a column per attribute and property", () => {
   const { columns, rows } = buildTable(items);
   assert.deepEqual(columns.slice(0, 3).map((c) => c.name), ["Name", "Typ", "Tag"]);
-  assert.ok(!columns.some((c) => c.name === "GlobalId"));
+  // The GlobalId and Antal are columns that are shown only when chosen (`opt`), after the attributes; Antal is 1 a row.
+  assert.deepEqual(columns.filter((c) => c.opt).map((c) => [c.group, c.name, c.kind]), [[ATTRIBUTES, "Antal", "count"], [ATTRIBUTES, "GlobalId", "id"]]);
+  assert.deepEqual([rows[0].values[columnKey(ATTRIBUTES, "GlobalId")], rows[0].values[columnKey(ATTRIBUTES, "Antal")]], [rows[0].guid, 1]);
+  assert.ok(!columns.some((c) => c.name === "OwnerHistory"));
   assert.equal(rows[0].values[AREA], 13.35);
   assert.equal(rows[0].values[columnKey(ATTRIBUTES, "Tag")], "101");
   assert.equal(rows[0].elementId, "101");
@@ -79,7 +82,9 @@ test("an element's own value counts over its type's in a set of the same name", 
 test("areas are summed, heights are numbers that are not", () => {
   const { columns, rows } = buildTable(items);
   const summed = summedColumns(columns, rows);
-  assert.deepEqual([...summed], [AREA]);
+  // And the count, which is a sum of ones: a group's is how many it holds.
+  assert.deepEqual([...summed], [columnKey(ATTRIBUTES, "Antal"), AREA]);
+  assert.equal(sumsOf(rows, summed)[columnKey(ATTRIBUTES, "Antal")], rows.length);
   assert.ok(numericColumns(columns, rows).has(HEIGHT));
   assert.ok(Math.abs(sumsOf(rows, summed)[AREA] - 66.89) < 1e-9);
   assert.equal(formatCell(4435.814), "4 435,81");
@@ -181,10 +186,10 @@ const element = (guid, category, name, storey, building, properties = []) => ({
 test("where an element stands is a column: its storey always, its building only where there are several", () => {
   const one = buildTable([element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1"), element("w2", "IFCWALL", "Vägg 2", "Plan 2", "Hus 1"), element("w3", "IFCWALL", "Vägg 3", "", "")]);
   // One building: the same on every row, so no column; and no class, in a table of one.
-  assert.deepEqual(one.columns.map((c) => c.name), ["Name", STOREY_COLUMN]);
+  assert.deepEqual(one.columns.filter((c) => !c.opt).map((c) => c.name), ["Name", STOREY_COLUMN]);
   assert.deepEqual(one.rows.map((r) => r.values[columnKey(ATTRIBUTES, STOREY_COLUMN)]), ["Plan 1", "Plan 2", undefined]);
   const two = buildTable([element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1"), element("w2", "IFCWALL", "Vägg 2", "Plan 1", "Hus 2"), element("w3", "IFCWALL", "Vägg 3", "", "")]);
-  assert.deepEqual(two.columns.map((c) => c.name), ["Name", BUILDING_COLUMN, STOREY_COLUMN]);
+  assert.deepEqual(two.columns.filter((c) => !c.opt).map((c) => c.name), ["Name", BUILDING_COLUMN, STOREY_COLUMN]);
   assert.deepEqual(two.rows.map((r) => r.values[columnKey(ATTRIBUTES, BUILDING_COLUMN)]), ["Hus 1", "Hus 2", undefined]);
 });
 
@@ -194,7 +199,7 @@ test("the whole building is put together a class at a time, and every row says w
   const doors = [element("d1", "IFCDOOR", "Dörr 1", "Plan 1", "Hus 1", [{ name: "FireRating", value: "EI30" }])];
   const built = tableBuilder({ classes }).add(walls).add(doors).table();
   // The class first; then as any table.
-  assert.deepEqual(built.columns.map((c) => `${c.group} ${c.name}`), ["Attribut Klass", "Attribut Name", "Attribut Våning", "BIP FireRating", "BIP TypeID"]);
+  assert.deepEqual(built.columns.map((c) => `${c.group} ${c.name}`), ["Attribut Klass", "Attribut Name", "Attribut Våning", "Attribut Antal", "Attribut GlobalId", "BIP FireRating", "BIP TypeID"]);
   assert.deepEqual(built.rows.map((r) => [r.guid, r.values[columnKey(ATTRIBUTES, CLASS_COLUMN)]]), [["w1", "IfcWall"], ["w2", "IfcWall"], ["d1", "IfcDoor"]]);
   // In parts or all at once, it is the same table.
   assert.deepEqual(buildTable([...walls, ...doors], { classes }), built);

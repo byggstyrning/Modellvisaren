@@ -949,8 +949,24 @@ try {
       }
       return out;
     });
-    const made = await exported();
     const bytes = (files, kind) => new Uint8Array(Buffer.from(files[kind].base64, "base64"));
+    // Only the columns shown are written out. The GlobalId and Antal (the count) are columns of every table that are
+    // shown when they are chosen with the gear: not to begin with, and then they are in the files.
+    const choose2 = (on) => sheetPage.evaluate((want) => {
+      document.querySelector(".tb-gear").click();
+      for (const box of document.querySelectorAll(".tb-columns-list input[data-column-key]")) {
+        if (/(GlobalId|Antal)$/.test(box.dataset.columnKey) && box.checked !== want) {
+          box.click();
+        }
+      }
+      document.querySelector(".tb-gear").click();
+      return [...document.querySelectorAll(".tb-th .tb-column-name")].map((n) => n.textContent.trim());
+    }, on);
+    const plainHead = new TextDecoder().decode(bytes(await exported(), "csv")).split("\r\n")[0].split(",");
+    expect(!plainHead.includes("GlobalId") && !plainHead.includes("st") && plainHead[0] === "Name", `the columns written out to begin with: ${plainHead.join()}`);
+    const heads = await choose2(true);
+    expect(heads.some((h) => h.startsWith("GlobalId")) && heads.some((h) => h.startsWith("Antal")), `the table's headings with the two chosen: ${heads.join(" | ")}`);
+    const made = await exported();
     const sheets = (packed) => {
       const names = [...packed.find((f) => f.name === "xl/workbook.xml").text.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1]);
       return Object.fromEntries(names.map((name, i) => [name, packed.find((f) => f.name === `xl/worksheets/sheet${i + 1}.xml`).text]));
@@ -962,8 +978,9 @@ try {
     // Wall A: its Tag is text, its length a number, and yes is the IFC word.
     expect(table.IfcWall.includes(">1001</t>") && table.IfcWall.includes("<v>10000</v>") && table.IfcWall.includes(">TRUE</t>"), `the table's sheet: ${table.IfcWall.slice(0, 600)}`);
     const csv = new TextDecoder().decode(bytes(made, "csv"));
-    // A row an element, and the GlobalId last.
-    expect(csv.startsWith("Name,type.Name,") && csv.split("\r\n")[0].endsWith(",GlobalId") && csv.includes("Pset_WallCommon.FireRating")
+    // A row an element, with its GlobalId and a count of 1 now that they are shown.
+    const flatHead = csv.split("\r\n")[0].split(",");
+    expect(csv.startsWith("Name,type.Name,") && flatHead.includes("GlobalId") && csv.split("\r\n")[1].split(",")[flatHead.indexOf("st")] === "1" && csv.includes("Pset_WallCommon.FireRating")
       && csv.includes("Qto_WallBaseQuantities.Length") && csv.split("\r\n").length === 4, `the CSV: ${csv.slice(0, 300)}`);
     // The mall: one sheet in the layout of the pipeline's template, named as the pipeline finds one, and no values.
     const mallParts = unzip(bytes(made, "mall"));
@@ -985,9 +1002,9 @@ try {
     const groupedLines = groupedCsv.split("\r\n");
     // No Name and no Tag: each wall has its own, and gathered they would be every wall's in one cell. Their storey is one.
     const groupedHead = groupedLines[0].split(",");
-    expect(groupedHead[0] === "type.Name" && groupedHead.at(-1) === "st" && !groupedHead.includes("Name") && !groupedHead.includes("Tag")
+    expect(groupedHead[0] === "type.Name" && groupedHead.includes("st") && !groupedHead.includes("Name") && !groupedHead.includes("Tag") && !groupedHead.includes("GlobalId")
       && groupedLines.length === 3 && groupedLines[1].split(",")[groupedHead.indexOf("storey.Name")] === "Plan 1"
-      && groupedLines[1].startsWith("Wall type 200,") && groupedLines[1].endsWith(",2"), `grouped: ${groupedCsv.slice(0, 400)}`);
+      && groupedLines[1].startsWith("Wall type 200,") && groupedLines[1].split(",")[groupedHead.indexOf("st")] === "2", `grouped: ${groupedCsv.slice(0, 400)}`);
     const groupedMall = sheets(unzip(bytes(grouped, "mall")));
     expect(cell("A4", "GROUP").test(groupedMall.Mall) && cell("A5", "type.Name").test(groupedMall.Mall) && groupedMall.Mall.includes(">SUM</t>")
       && groupedMall.Mall.includes(">CONCAT</t>") && groupedMall.Mall.includes(">COUNT</t>") && groupedMall.Mall.includes(">st</t>")
@@ -1006,7 +1023,7 @@ try {
     const without = await exported();
     const withoutCsv = new TextDecoder().decode(bytes(without, "csv")).split("\r\n");
     const withoutMall = sheets(unzip(bytes(without, "mall"))).Mall;
-    expect(withoutCsv.length === 3 && withoutCsv[1].endsWith(",1") && cell("B1", `IfcWall, query:class=IfcWall, ! ${wallA}`).test(withoutMall)
+    expect(withoutCsv.length === 3 && withoutCsv[1].split(",")[withoutCsv[0].split(",").indexOf("st")] === "1" && cell("B1", `IfcWall, query:class=IfcWall, ! ${wallA}`).test(withoutMall)
       && !sheets(unzip(bytes(without, "xlsx"))).IfcWall.includes(`>${wallA}</t>`),
     `with wall A hidden: ${withoutCsv.slice(0, 2).join(" / ")}; the mall's query ${/<c r="B1"[^>]*>.*?<\/c>/.exec(withoutMall)?.[0]}`);
     await sheetPage.evaluate((guid) => window.bench.hide([guid], false), wallA);
@@ -1014,10 +1031,15 @@ try {
     const outlinesAfter = await outlines();
     expect(outlinesAfter === outlinesBefore, `the sheet's outlines before the eye: ${outlinesBefore}; after: ${outlinesAfter}`);
     await sheetPage.click(".tb-chip [data-ungroup]");
+    // The two columns put away again: the table as the checks after this one expect it, and written out as at first.
+    await choose2(false);
+    Object.assign(made, await exported());
+    const csvNow = new TextDecoder().decode(bytes(made, "csv"));
+    expect(csvNow.split("\r\n")[0] === plainHead.join(), `with the two columns put away: ${csvNow.split("\r\n")[0]}`);
     // Through the menu: out of the app, the file is a download.
     const [download] = await Promise.all([sheetPage.waitForEvent("download", { timeout: 30000 }), sheetPage.selectOption(".sp-export", "csv")]);
     const saved = await readFile(await download.path(), "utf8");
-    expect(download.suggestedFilename() === made.csv.name && saved === csv, `downloaded ${download.suggestedFilename()}, ${saved.length} characters`);
+    expect(download.suggestedFilename() === made.csv.name && saved === csvNow, `downloaded ${download.suggestedFilename()}, ${saved.length} characters`);
     await sheetPage.waitForFunction(() => /Sparad/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 10000 });
     expect(await sheetPage.evaluate(() => document.querySelector(".sp-export").value) === "", "the menu shows its heading again");
     return `${made.xlsx.name}, ${made.csv.name}, ${made.mall.name}; grouped: ${groupedCsv.split("\r\n")[1].slice(0, 40)}`;
@@ -1141,10 +1163,11 @@ try {
     const cell = (ref, text) => new RegExp(`<c r="${ref}"(?: s="\\d+")? t="inlineStr"><is><t xml:space="preserve">${text}</t>`);
     const query = Object.keys(seen.tally).sort().join(", ");
     expect(seen.mall.name === "Template Alla klasser.xlsx" && cell("B1", query).test(mall), `the mall ${seen.mall.name} asks for: ${/<c r="B1"[^>]*>.*?<t[^>]*>(.*?)<\/t>/.exec(mall)?.[1]}, wanted ${query}`);
-    expect(cell("A4", "GROUP").test(mall) && cell("A5", "class").test(mall) && mall.includes(">storey.Name</t>") && mall.includes(">COUNT</t>"), "the mall groups on the class, and has the storey as a column");
+    expect(cell("A4", "GROUP").test(mall) && cell("A5", "class").test(mall) && mall.includes(">storey.Name</t>") && !mall.includes(">COUNT</t>") && !mall.includes(">GlobalId</t>"),
+    "the mall groups on the class, has the storey as a column, and neither a count nor a GlobalId: the table does not show them");
     // What is written out is what the table lists: with the sheet open and its box ticked, the classes the sheet draws.
     const csv = Buffer.from(seen.csv.base64, "base64").toString("utf8").split("\r\n");
-    expect(seen.csv.name === "canary - Alla klasser.csv" && csv[0].startsWith("class,") && csv.at(-2).endsWith(",2")
+    expect(seen.csv.name === "canary - Alla klasser.csv" && csv[0].startsWith("class,") && !csv[0].split(",").includes("st")
       && csv.slice(1, -1).map((line) => line.split(",")[0]).join() === seen.groups.join(), `the CSV ${seen.csv.name}: ${csv.join(" / ")}; the table's groups: ${seen.groups.join()}`);
     return `${seen.count}; ${Object.entries(seen.tally).map(([name, n]) => `${name} ${n}`).join(", ")}; walls on Plan 1`;
   });

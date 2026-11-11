@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ATTRIBUTES, CLASS_COLUMN, FILE_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey } from "../src/sheet/rows.js";
+import { ATTRIBUTES, CLASS_COLUMN, COUNT_COLUMN, FILE_COLUMN, ID_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey } from "../src/sheet/rows.js";
 import { PREFIX, ROWS as MALL_ROWS, buildExport, fileName } from "../src/sheet/mall.js";
 import { STYLES } from "../src/sheet/xlsx.js";
 import { unzip } from "./unzip.mjs";
@@ -11,7 +11,11 @@ const COLUMNS = [
 ];
 const [NAME, TYPE, AREA, FIRE] = COLUMNS;
 const HEIGHT = column("BaseQuantities", "Height");
-const row = (guid, values) => ({ guid, files: ["A-40-V-02.ifc"], values: Object.fromEntries(values.map(([c, v]) => [c.key, v])) });
+// The two columns a table shows only when they are chosen (rows.js): here they are, as these tests were written
+// when the GlobalId and the count were added to every table written out.
+const ID = { ...column(ATTRIBUTES, ID_COLUMN), kind: "id", opt: true };
+const COUNT = { ...column(ATTRIBUTES, COUNT_COLUMN), kind: "count", opt: true };
+const row = (guid, values) => ({ guid, files: ["A-40-V-02.ifc"], values: Object.fromEntries([...values, [ID, guid], [COUNT, 1]].map(([c, v]) => [c.key, v])) });
 const ROWS = [
   row("g1", [[NAME, "Dörr 1"], [TYPE, "D10"], [AREA, 2.1], [FIRE, "EI30"], [HEIGHT, 2100]]),
   row("g2", [[NAME, "0101"], [AREA, 1.9], [HEIGHT, 2000]]),
@@ -23,13 +27,14 @@ const input = (over = {}) => ({
   lang: "sv",
   className: "IfcDoor",
   subclassed: true,
-  columns: COLUMNS,
   rows: ROWS,
   groupColumns: [],
   models: ["A-40-V-02.ifc"],
   app: "Modellvisaren 1.0.42",
   now: new Date(2026, 10, 11, 14, 30),
   ...over,
+  // Shown with the GlobalId last (unless `id` is false), and grouped with the count before it; `bare`: the columns as they are given.
+  columns: over.bare ? over.columns ?? COLUMNS : [...(over.columns ?? COLUMNS), ...((over.groupColumns ?? []).length > 0 ? [COUNT] : []), ...(over.id === false ? [] : [ID])],
 });
 
 /**
@@ -191,11 +196,11 @@ test("a grouped table is written as it is grouped, and its mall says the groupin
 });
 
 test("grouped on a column that is not shown, and a number the table does not sum gets its greatest", async () => {
-  const grouped = input({ columns: [AREA, HEIGHT], groupColumns: [FIRE, TYPE] });
+  const grouped = input({ columns: [AREA, HEIGHT], groupColumns: [FIRE, TYPE], id: false });
   const sheets = sheetsOf((await buildExport("xlsx", grouped)).bytes);
   assert.deepEqual(asThePipelineReads(sheets.Mall).types, ["GROUP", "GROUP", "SUM", "MAX", "COUNT"]);
   assert.deepEqual(unfolded(sheets.IfcDoor), [
-    ['"Brand (BBR)".Klass', "type.Name", "BaseQuantities.GrossArea", "BaseQuantities.Height", "st", "GlobalId"],
+    ['"Brand (BBR)".Klass', "type.Name", "BaseQuantities.GrossArea", "BaseQuantities.Height", "st"],
     ["EI30", "D10", 2.1, 2100, 1],
     ["EI60", "D10", 2.1, 2040, 1],
     ["", "", 1.9, 2000, 1],
@@ -215,13 +220,13 @@ test("what the eye has put out is in no export, and the mall's query leaves it o
   assert.deepEqual(cellsOf(sheets.IfcDoor).slice(1).map((r) => r[0]), ["Dörr 1", "Dörr 3", "Dörr 4"]);
   assert.equal(asThePipelineReads(sheets.Mall).query, `IfcDoor, query:class=IfcDoor, ! ${guid(1)}`);
   // A whole group hidden, of a table grouped on the type: the query leaves the type out, in any model.
-  const group = input({ rows: real, groupColumns: [TYPE], hidden: new Set([guid(0), guid(2)]) });
+  const group = input({ rows: real, groupColumns: [TYPE], id: false, hidden: new Set([guid(0), guid(2)]) });
   const grouped = sheetsOf((await buildExport("xlsx", group)).bytes);
   assert.equal(asThePipelineReads(grouped.Mall).query, 'IfcDoor, query:class=IfcDoor, query:"type.Name" != "D10"');
   // (With one door a group the doors' names are back: a cell is then one element's.)
   assert.deepEqual(unfolded(grouped.IfcDoor).slice(1), [["D12", "Dörr 4", 1.5, "EI30", 1], ["", "0101", 1.9, "", 1]]);
   // Part of a group: its sum and count are of what is left, and the row is named.
-  const part = input({ rows: real, groupColumns: [TYPE], hidden: new Set([guid(0)]) });
+  const part = input({ rows: real, groupColumns: [TYPE], id: false, hidden: new Set([guid(0)]) });
   const parted = sheetsOf((await buildExport("xlsx", part)).bytes);
   assert.equal(asThePipelineReads(parted.Mall).query, `IfcDoor, query:class=IfcDoor, ! ${guid(0)}`);
   assert.deepEqual(unfolded(parted.IfcDoor).slice(1), [["D10", "Dörr 3", 2.1, "EI60", 1], ["D12", "Dörr 4", 1.5, "EI30", 1], ["", "0101", 1.9, "", 1]]);
@@ -234,7 +239,7 @@ test("a class of the whole building with every row hidden is not asked for; and 
   const KLASS = column(ATTRIBUTES, CLASS_COLUMN);
   const of = (r, category, klass) => ({ ...r, category, values: { ...r.values, [KLASS.key]: klass } });
   const rows = [of(ROWS[0], "IFCDOOR", "IfcDoor"), of(ROWS[1], "IFCWINDOW", "IfcWindow"), of(ROWS[2], "IFCDOOR", "IfcDoor")];
-  const whole = { className: "Alla klasser", classes: ["IfcWindow", "IfcDoor", "IfcSlab"], subclassed: false, columns: [KLASS, NAME, AREA], rows, groupColumns: [KLASS] };
+  const whole = { className: "Alla klasser", classes: ["IfcWindow", "IfcDoor", "IfcSlab"], subclassed: false, columns: [KLASS, NAME, AREA], rows, groupColumns: [KLASS], id: false };
   const sheets = sheetsOf((await buildExport("xlsx", input({ ...whole, hidden: new Set(["g1", "g3"]) }))).bytes);
   // IfcSlab has no row here and stays: nothing of it was hidden.
   assert.equal(asThePipelineReads(sheets.Mall).query, "IfcSlab, IfcWindow");
@@ -290,7 +295,7 @@ test("the whole building is written as any table: its classes in the query, and 
   const STOREY = column(ATTRIBUTES, STOREY_COLUMN);
   const at = (r, klass, storey) => ({ ...r, values: { ...r.values, [KLASS.key]: klass, [STOREY.key]: storey } });
   const rows = [at(ROWS[0], "IfcDoor", "Plan 2"), at(ROWS[1], "IfcWindow", "Plan 10"), at(ROWS[2], "IfcDoor", "Plan 10")];
-  const whole = input({ className: "Alla klasser", classes: ["IfcWindow", "IfcDoor"], subclassed: false, columns: [KLASS, NAME, AREA], rows, groupColumns: [STOREY, KLASS] });
+  const whole = input({ className: "Alla klasser", classes: ["IfcWindow", "IfcDoor"], subclassed: false, columns: [KLASS, NAME, AREA], rows, groupColumns: [STOREY, KLASS], id: false });
   // Named for what it is, not for a class.
   const mall = await buildExport("mall", whole);
   assert.equal(mall.name, "Template Alla klasser.xlsx");
@@ -303,7 +308,7 @@ test("the whole building is written as any table: its classes in the query, and 
   assert.deepEqual(read.types, ["GROUP", "GROUP", "CONCAT", "SUM", "COUNT"]);
   assert.deepEqual(read.names, ["storey.Name", "class", "Name", "BaseQuantities.GrossArea", "st"]);
   assert.deepEqual(unfolded(sheets["Alla klasser"]), [
-    ["storey.Name", "class", "Name", "BaseQuantities.GrossArea", "st", "GlobalId"],
+    ["storey.Name", "class", "Name", "BaseQuantities.GrossArea", "st"],
     // Plan 2 before Plan 10: the digits of a storey's name as a number.
     ["Plan 2", "IfcDoor", "Dörr 1", 2.1, 1],
     ["Plan 10", "IfcDoor", "Dörr 3", 2.1, 1],

@@ -356,7 +356,7 @@ def check_spellings(model, wall, names):
 
 #: The app's own code, given rows that say what the model says: one export of each kind for every set-up.
 CODE = """
-import { ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey } from "./src/sheet/rows.js";
+import { ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, COUNT_COLUMN, ID_COLUMN, STOREY_COLUMN, TYPE_COLUMN, columnKey } from "./src/sheet/rows.js";
 import { buildExport } from "./src/sheet/mall.js";
 const given = JSON.parse(await new Promise((done) => { let text = ""; process.stdin.on("data", (d) => { text += d; }).on("end", () => done(text)); }));
 const column = (group, name) => ({ key: columnKey(group, name), group, name });
@@ -365,6 +365,9 @@ const C = {
   storey: column(ATTRIBUTES, STOREY_COLUMN), building: column(ATTRIBUTES, BUILDING_COLUMN), area: column("Kinds", "Area"), width: column("Kinds", "Width"),
   fire: column("Kinds", "Fire Rating"), littera: column("Kinds", "Littera"), external: column("Kinds", "IsExternal"),
   spaced: column("With space", "Value"), counted: column("count", "Value"), dotted: column("Pset_Plain", "Anm."), typed: column("Pset_Plain", "type"),
+  // The two a table shows only when they are chosen: here they are, the GlobalId in a table of elements and the
+  // count in a grouped one, so that what reads the mall makes the table the app writes.
+  guid: { ...column(ATTRIBUTES, ID_COLUMN), kind: "id", opt: true }, count: { ...column(ATTRIBUTES, COUNT_COLUMN), kind: "count", opt: true },
 };
 // As the viewer hands a number over: twelve digits (engine/props.js `show`).
 const tidy = (n) => (Number.isInteger(n) ? n : Number(n.toPrecision(12)));
@@ -374,6 +377,7 @@ const rowOf = (w) => {
   put(C.name, w.name); put(C.type, w.type); put(C.klass, w.klass); put(C.storey, w.storey); put(C.building, w.building);
   put(C.area, w.area); put(C.width, w.width); put(C.fire, w.fire); put(C.littera, w.littera); put(C.external, w.external);
   for (const [key, value] of Object.entries(w.odd ?? {})) { put(C[key], value); }
+  put(C.guid, w.guid); values[C.count.key] = 1;
   return { guid: w.guid, category: String(w.klass ?? "IfcWall").toUpperCase(), files: ["check.ifc"], values };
 };
 /** The GlobalIds a set-up puts out with the eye (`out`), of the rows it lists. */
@@ -400,7 +404,7 @@ const out = {};
 for (const [name, setup] of Object.entries(given.setups)) {
   const x = {
     t: (sv) => sv, lang: "sv", className: setup.whole ? "Alla klasser" : "IfcWall", classes: setup.whole ? given.classes : null,
-    subclassed: !setup.whole, columns: setup.columns.map((key) => C[key]), rows: setup.whole ? everything : walls,
+    subclassed: !setup.whole, columns: [...setup.columns.map((key) => C[key]), setup.group ? C.count : C.guid], rows: setup.whole ? everything : walls,
     groupColumns: (setup.group ?? []).map((key) => C[key]), models: ["check.ifc"], app: "check", now: new Date(2026, 10, 11),
   };
   x.hidden = putOut(setup.out, x.rows);

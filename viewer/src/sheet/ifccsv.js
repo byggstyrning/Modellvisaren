@@ -129,6 +129,10 @@ export function attributeOf(column, attributes = new Set()) {
     if (column.name === FILE_COLUMN) {
       return { attribute: null, from: "file" };
     }
+    if (column.kind === "count") {
+      // Antal: no attribute of an element, but the template's COUNT; its name there is only its heading.
+      return { attribute: null, from: "count" };
+    }
     return { attribute: column.name, from: "attribute" };
   }
   if (column.kind === "material") {
@@ -298,7 +302,8 @@ export const TYPES = ["GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES
  * the table shows with its groups closed: the columns it is grouped on
  * (GROUP), then the other columns shown - SUM where the table sums (a length,
  * an area, a volume), MAX for any other column of numbers, CONCAT (the group's
- * values, each once) for the rest - and last how many the group holds (COUNT).
+ * values, each once) for the rest, and COUNT, how many the group holds, for
+ * the table's column Antal where it is shown.
  * MAX only where every group of the table has a number to take the greatest
  * of: IfcCSV's own MAX stops on a group without one (`max()` of nothing, seen
  * on a real table), and a mall is not to stop the pipeline on the very model
@@ -311,12 +316,19 @@ export const TYPES = ["GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES
  * stays where no group holds more than one of its values: then a cell is one
  * element's, as in a table of elements.
  *
- * NOT GROUPED, a row is an element: the columns shown and the GlobalId last,
- * every one of them GROUP. Each element is then a group of its own, which is
- * how a table of elements is said in a template that is about groups, and in
- * that template's own words alone: what the pipeline that reads it makes of a
- * column without a type is not known. (Take the GlobalId away by hand and the
- * rows that are alike become one.)
+ * NOT GROUPED, a row is an element: the columns shown, every one of them
+ * GROUP (Antal: COUNT). With the GlobalId among them each element is a group
+ * of its own, which is how a table of elements is said in a template that is
+ * about groups, and in that template's own words alone: what the pipeline
+ * that reads it makes of a column without a type is not known. WITHOUT the
+ * GlobalId the template says something else than the table: what reads it
+ * makes one row of the elements that are alike in every column, while the
+ * table written out here stays a row an element (`grouped` false, `tableOf`).
+ *
+ * ONLY THE COLUMNS SHOWN (user, 2026-11-11): until 1.0.48 the GlobalId was
+ * added to a table of elements and the count to a grouped one, shown or not.
+ * Both are columns of the table now (rows.js ID_COLUMN, COUNT_COLUMN), chosen
+ * with the gear like any other, and written out when they are.
  *
  * The rows are always ordered by their cells from the left (`tableOf`): the
  * template has no place for an order, and what it cannot say the table
@@ -326,9 +338,9 @@ export const TYPES = ["GROUP", "SUM", "AVERAGE", "MIN", "MAX", "CONCAT", "VARIES
  * table the app writes; the mall leaves it out.
  *
  * `elementColumns` is what an ELEMENT of a grouped table has to say besides:
- * the columns left out for having a value each, and the GlobalId. They are no
- * part of the table of groups; the workbook's rows that fold out under a group
- * have them (`foldedOf`).
+ * the columns shown that are left out for having a value each (a name, a Tag,
+ * the GlobalId). They are no part of the table of groups; the workbook's rows
+ * that fold out under a group have them (`foldedOf`).
  */
 /** A cell of the table written out: a number where the model has one, text, or "" for nothing. */
 function valueOf(row, column) {
@@ -343,6 +355,9 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
   const attributes = new Set([...columns, ...groupColumns].filter((c) => c.group === ATTRIBUTES).map((c) => c.name));
   const spec = (column, type) => {
     const what = attributeOf(column, attributes);
+    if (what.from === "count") {
+      return { type: "COUNT", name: count, attribute: count, from: "count", column };
+    }
     return {
       type,
       name: what.attribute ?? (what.from === "file" ? column.name : `${column.group} · ${column.name}`),
@@ -353,7 +368,6 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
   };
   let specs;
   let elementColumns = [];
-  const ID = { type: "", name: "GlobalId", attribute: "GlobalId", from: "id", column: null };
   if (groupColumns.length > 0) {
     const keys = new Set(groupColumns.map((c) => c.key));
     const summed = summedColumns(columns, rows);
@@ -383,16 +397,16 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st" }
     const typeOf = (c) => (summed.has(c.key) ? "SUM" : numeric.has(c.key) && inEveryGroup(c) ? "MAX" : "CONCAT");
     const others = columns.filter((c) => !keys.has(c.key)).map((c) => spec(c, typeOf(c)));
     const own = (s) => s.type === "CONCAT" && aValueEach(s.column);
-    specs = [
-      ...groupColumns.map((c) => spec(c, "GROUP")),
-      ...others.filter((s) => !own(s)),
-      { type: "COUNT", name: count, attribute: count, from: "count", column: null },
-    ];
-    elementColumns = [...others.filter(own).map((s) => ({ ...s, type: "" })), ID];
+    specs = [...groupColumns.map((c) => spec(c, "GROUP")), ...others.filter((s) => !own(s))];
+    elementColumns = others.filter(own).map((s) => ({ ...s, type: "" }));
   } else {
-    specs = [...columns.map((c) => spec(c, "GROUP")), { ...ID, type: "GROUP" }];
+    specs = columns.map((c) => spec(c, "GROUP"));
   }
-  return { columns: [...specs.filter((s) => s.attribute !== null), ...specs.filter((s) => s.attribute === null)], elementColumns };
+  return {
+    columns: [...specs.filter((s) => s.attribute !== null), ...specs.filter((s) => s.attribute === null)],
+    elementColumns,
+    grouped: groupColumns.length > 0,
+  };
 }
 
 /** A sum or a mean without the noise of adding: twelve digits, as every number of the table has. */
@@ -441,9 +455,6 @@ function gather(values, type) {
 function cellOf(row, spec) {
   if (spec.from === "count") {
     return 1;
-  }
-  if (spec.from === "id") {
-    return row.guid === null || row.guid === undefined ? "" : String(row.guid);
   }
   return valueOf(row, spec.column);
 }
@@ -503,7 +514,9 @@ export function tableOf(design, rows) {
   const specs = design.columns;
   let lines = rows.map((row) => specs.map((spec) => cellOf(row, spec)));
 
-  if (specs.some((spec) => TYPES.includes(spec.type))) {
+  // A table that is not grouped is a row an element, alike or not. (A design without the word - a mall read
+  // back, a test's own - is grouped when its columns have types, which is how the template says it.)
+  if (design.grouped ?? specs.some((spec) => TYPES.includes(spec.type))) {
     const groups = new Map();
     for (const line of lines) {
       const key = groupKey(line.filter((_, c) => specs[c].type === "GROUP"));

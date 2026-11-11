@@ -282,7 +282,14 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     renderWindow();
   }
 
-  const layoutChanged = () => onLayout({ hiddenColumns: [...hiddenColumns], groupBy: [...groupBy], sort });
+  // `chosen`: the columns shown only when chosen (`opt`: GlobalId, Antal) that are. Apart from the hidden ones,
+  // so that a layout kept before there were such columns, or one that never met them, leaves them out.
+  const layoutChanged = () => onLayout({
+    hiddenColumns: [...hiddenColumns].filter((key) => !allColumns.find((c) => c.key === key)?.opt),
+    chosen: allColumns.filter((c) => c.opt && !hiddenColumns.has(c.key)).map((c) => c.key),
+    groupBy: [...groupBy],
+    sort,
+  });
 
   /** The elements a pinned control stands for: one row's, or a group's. */
   function guidsOf(key) {
@@ -463,7 +470,8 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     render();
   });
   $(".tb-columns-all").addEventListener("click", () => {
-    hiddenColumns = new Set();
+    // Every column of the model's. The two that are shown only when chosen (GlobalId, Antal) stay as they are.
+    hiddenColumns = new Set(allColumns.filter((c) => c.opt && hiddenColumns.has(c.key)).map((c) => c.key));
     layoutChanged();
     renderColumns();
     render();
@@ -494,7 +502,11 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
       unit = nextUnit;
       emptyText = nextEmpty;
       const known = new Set(nextColumns.map((c) => c.key));
-      hiddenColumns = new Set((layout?.hiddenColumns ?? []).filter((key) => known.has(key)));
+      const chosen = new Set(layout?.chosen ?? []);
+      hiddenColumns = new Set([
+        ...(layout?.hiddenColumns ?? []).filter((key) => known.has(key)),
+        ...nextColumns.filter((c) => c.opt && !chosen.has(c.key)).map((c) => c.key),
+      ]);
       groupBy = (layout?.groupBy ?? []).filter((key) => known.has(key));
       sort = layout?.sort && known.has(layout.sort.column) ? layout.sort : null;
       expanded = new Set();
@@ -546,9 +558,9 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     get columnCount() {
       return columns.length;
     },
-    /** Every column there is, shown or not. */
+    /** Every column there is, shown or not - but for those shown only when chosen (`opt`), which count when they are. */
     get columnTotal() {
-      return allColumns.length;
+      return allColumns.filter((c) => !c.opt || !hiddenColumns.has(c.key)).length;
     },
     /**
      * The table as it is arranged now, for whoever writes it out: the columns

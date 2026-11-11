@@ -563,6 +563,22 @@ sheet opened by a click on a row another sheet draws (the other sheets are not r
 
 ## 25 · The table written out as it is set up, in IfcCSV's terms, and a mall a pipeline makes it from
 
+**Added 2026-11-11, later the same day: only the columns shown are written out** (user, on 1.0.48: "you give me
+st and GlobalId as a column and I don't have that inside Modellvisaren, so either you need to be able to add
+them [in the column list] or we don't export them at all. I think being able to add that"). The GlobalId was
+added to every table of elements and the count to every grouped one because the template needs them to say "a
+row an element" and "how many": the table written out held columns the table on screen did not have. Both are
+columns of every table now (`rows.js` `ID_COLUMN`, `COUNT_COLUMN`: *Attribut GlobalId*, *Attribut Antal*),
+marked `opt`: shown when chosen with the gear and not before, also in a layout kept from an earlier version
+(`table.js` keeps them as `chosen`, apart from the hidden ones) and in how the whole building starts out.
+*Antal* is 1 a row and summed like a length, so a group's row and *Totalt* say how many they hold; to the
+template it is `COUNT` under the heading `st`, wherever the table has it. `designOf` adds nothing. What it
+costs: a table of elements WITHOUT the GlobalId has a mall that says less than the table - every column
+`GROUP`, so what reads it makes one row of the elements that are alike. The app's own files stay a row an
+element (`designOf`'s `grouped`, `tableOf`), and the README says to show the GlobalId for such a mall. The
+rows folded in under a group have the GlobalId when the table shows it, like a name. *Visa alla* shows every
+column of the model's and leaves the two as they are.
+
 **Added 2026-11-11: what the eye has put out is not written out, and a grouped workbook folds out** (user: "om
 jag släcker en rad eller en hel grupp ... att de ej kommer med i excel-exporten? Och hur hade vi skapat en mall
 för detta? ... kan den exporterade filen ha utfällningsfunktionen som vi har i vår tabell").
