@@ -167,7 +167,7 @@ export function tableBuilder({ classes = null } = {}) {
           continue;
         }
         const next = {
-          guid: item.guid, model: item.model, models: [item.model], file: item.file, files: [item.file],
+          guid: item.guid, category: String(item.category ?? "").toUpperCase(), model: item.model, models: [item.model], file: item.file, files: [item.file],
           elementId: elementIdOf(item), building: item.building ?? "", values,
         };
         known.set(item.guid, next);

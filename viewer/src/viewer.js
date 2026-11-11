@@ -1707,7 +1707,8 @@ export function createViewer(container, options = {}) {
       }
       showSpaces = Boolean(on);
       filter.redraw();
-      applyVisibility().catch(report);
+      // In its turn: beside a showOnlyGuids on its way, the one that ends last would decide what is drawn.
+      inTurn(() => applyVisibility()).catch(report);
     },
 
     on,

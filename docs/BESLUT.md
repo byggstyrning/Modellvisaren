@@ -513,6 +513,17 @@ plain JavaScript like the rest of the viewer:
   the Modell tab and every host of the library have it too (`isolate(guids)`, the `isolate` event): it draws
   only that, on top of `showOnlyGuids` and the filter, and holds what was lit when it was pressed until it is
   pressed again - a click inside what is isolated does not change it.
+- **A Box around a room is the room's own** (user, 2026-11-11: "Jag vill att box-verktyget för IfcSpaces ska
+  funka lite annorlunda än för de andra objekten ... det med streckade linjer och de ej påverkas av section.
+  Endast för spaces", pointing at how the Operan portal's Rumsdata does it). A room is a solid that fills the
+  box it is cut to: cut like a wall it shows nothing of what stands in it, and in a table of rooms alone
+  there was nothing around it to see either. So while the Box is on, the rooms among what it is around are
+  drawn whole - see-through, with dashed edges, whatever the Box cuts (`setUncutGuids`, the same drawing the
+  portal uses) - and not as elements; and where the table is of IfcSpace, the model draws the building,
+  cut to the Box, in place of the other rooms (`sheet-page.js` `showModel`). The Box holds its rooms while
+  nothing is lit, as the portal does, and the table's own view is back when the Box is off. Every other class
+  is boxed as before. `setShowSpaces` now takes its turn among the host's calls: beside a `showOnlyGuids` on
+  its way, the one that ended last decided what was drawn, and the building around the room was not.
 - **The whole building is a table too** (user, 2026-11-11: "I want to be able to see the entire building,
   IfcBuilding etc., and then group for IFC objects etc., so I got the entire building in my view"). First in
   the class list, *Hela byggnaden* is every class at once: the page reads the classes in turn into one table

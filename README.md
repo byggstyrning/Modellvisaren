@@ -156,6 +156,7 @@ only when IfcSpace itself is chosen: they would hide the building.
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
 | Hide an element | the eye on its row or its group: it goes from the sheet and the model |
 | See only what is lit, or cut a box around it | *Isolera* and *Box* in the model's *Snitt* bar. Light something first - a row, a group of the table, an element on the sheet or in the model - and *Isolera* draws that alone in the model until it is pressed again; *Box* cuts the model to a box around it. With nothing lit both are off. |
+| See a room in the building around it | Light a room (a row of *IfcSpace*, or a room's row in *Hela byggnaden*) and press *Box*. A room is not cut like other elements: it is drawn whole, see-through with dashed edges, and the building around it is drawn cut to the box - also where the table is of rooms alone. The box keeps its room when nothing is lit, and the table's own view is back when *Box* is pressed again. |
 | Check elements off | the checkbox on a row or a group (Shift+click ranges). Checked elements are green on the sheet and in the model, and the checkmarks are kept between sessions. |
 | Move on the sheet | drag to pan, wheel to zoom, double-click or *Hela bladet* for the whole sheet |
 

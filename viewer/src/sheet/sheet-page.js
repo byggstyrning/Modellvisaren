@@ -500,8 +500,8 @@ async function readClass(found) {
   const built = builder.table();
   current.rows = built.rows;
   current.byGuid = new Map(built.rows.map((row) => [row.guid, row]));
-  // A room is only drawn when it is what the table is about: it hides the building otherwise.
-  viewer.setShowSpaces(found.key === SPACES);
+  // A room is only drawn when it is what the table is about: it hides the building otherwise (showModel).
+  viewer.setShowSpaces(found.key === SPACES && roomsOfBox().length === 0);
   await placeRows();
   if (mine !== reading) {
     return;
@@ -529,10 +529,8 @@ async function applyRows() {
     outline: placed.get(row.guid),
   })));
   describe();
-  applyStates();
-  // The model shows what the table lists and nothing else; with no class chosen, all of it.
-  const guids = current.key ? visible.map((row) => row.guid) : null;
-  await viewer.showOnlyGuids(guids);
+  applyStates({ model: false });
+  const guids = await showModel();
   // Another set of elements (another class, another sheet, the box): the camera goes to it.
   const key = `${current.key}|${onlySheet() ? sheetId : ""}`;
   // Not while the model's view is closed: it has no size to turn a camera in. It is turned when it opens (setPanes).
@@ -543,13 +541,59 @@ async function applyRows() {
 }
 let framed = "";
 
-/** What is lit or checked changed: colours only. */
-function applyStates() {
+/** The section tool's Box is on (the viewer's section-box event). */
+let boxed = false;
+/** The rooms the Box is around: what was lit last, held while nothing is, until the Box is off. */
+let boxRooms = [];
+const isRoom = (row) => Boolean(row) && (current.key === SPACES || classKey(row.category) === SPACES);
+
+/** The rooms of what the Box is around now; none without a Box. */
+function roomsOfBox() {
+  if (!boxed) {
+    boxRooms = [];
+  } else if (pick) {
+    boxRooms = pick.guids.filter((guid) => isRoom(current.byGuid.get(guid)));
+  } else {
+    boxRooms = boxRooms.filter((guid) => current.byGuid.has(guid));
+  }
+  return boxRooms;
+}
+
+/**
+ * What the model draws: what the table lists and nothing else; with no class chosen, all of it.
+ *
+ * A Box around ROOMS is another view, and only theirs: a room is a solid that fills the box it is cut
+ * to, so cut like a wall it shows nothing of what is in it. The rooms are drawn whole instead -
+ * see-through, with dashed edges, whatever the Box cuts (setUncutGuids) - and not as elements; and where
+ * the table is of rooms alone, the building around them is drawn, cut to the Box. Until the Box is off.
+ * Returns the GlobalIds the table lists (null: everything).
+ */
+async function showModel() {
+  const guids = current.key ? listed().filter((row) => !hidden.has(row.guid)).map((row) => row.guid) : null;
+  const rooms = roomsOfBox();
+  const around = rooms.length > 0;
+  // A room is only drawn as an element when it is what the table is about: it hides the building otherwise.
+  viewer.setShowSpaces(current.key === SPACES && !around);
+  await viewer.showOnlyGuids(around && current.key === SPACES ? null : guids);
+  await viewer.setUncutGuids(around
+    ? [
+      { guids: rooms.filter((guid) => !checked.has(guid)), colour: LIT, opacity: 0.1 },
+      { guids: rooms.filter((guid) => checked.has(guid)), colour: CHECKED, opacity: 0.1 },
+    ].filter((group) => group.guids.length > 0)
+    : null);
+  return guids;
+}
+
+/** What is lit or checked changed: colours only - and, in a Box, the rooms it is around (`model`: false when the caller shows the model itself). */
+function applyStates({ model = true } = {}) {
   const lit = new Set(pick?.guids ?? []);
   sheet.setStates({ lit, checked });
   table.setStates({ lit, checked, hidden, selected: pick?.guid ?? null });
   // The section tool's Box and Isolera are of what is lit: a row, a group of the table, what was clicked on the sheet.
   viewer.setBoxTarget(pick ? pick.guids : null).catch(report);
+  if (model && boxed) {
+    showModel().catch(report);
+  }
   const mine = [...current.byGuid.keys()];
   const litOnly = mine.filter((guid) => lit.has(guid));
   const done = mine.filter((guid) => checked.has(guid) && !lit.has(guid));
@@ -814,6 +858,13 @@ viewer.on("failed", () => {
   opening = Math.max(0, opening - 1);
   refreshClasses();
 });
+// The Box on or off (the event also says every move of a side): the rooms it is around are drawn whole, or as before.
+viewer.on("section-box", ({ on }) => {
+  if (Boolean(on) !== boxed) {
+    boxed = Boolean(on);
+    showModel().catch(report);
+  }
+});
 viewer.on("select", ({ item }) => {
   if (item) {
     pickOne(item.guid, "model");
@@ -917,8 +968,10 @@ const bench = Object.assign(viewer.debug, {
   page: () => ({
     sheetId, sheetInfo, class: current.key, rows: current.rows, listed: listed(), pick, checked: [...checked], hidden: [...hidden],
     fits, placed: [...placed.keys()], tags: [...tags.values()].reduce((sum, own) => sum + own.size, 0),
-    foreign: [...foreign], shown, visible: layout(),
+    foreign: [...foreign], shown, visible: layout(), boxed, boxRooms: [...boxRooms],
   }),
+  /** Lights one element of the table, as a click on its row does. */
+  light: (guid) => pickOne(guid, "table"),
   /** An export as the file it would be: `{ name, bytes, type }`, without saving it. */
   export: (kind) => buildExport(kind, exportInput()),
   exportTable,

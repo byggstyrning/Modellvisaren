@@ -1167,6 +1167,78 @@ try {
     return `1 of ${lit.drawn} drawn while isolated, all back after`;
   });
 
+  await check("sheet-room-box", "nothing of a dependency's: a Box around rooms is the rooms' own - they are drawn whole, see-through and dashed (setUncutGuids) and not as elements, with the building around them cut to the Box, held with nothing lit until the Box is off; a Box around a wall draws nothing whole", async () => {
+    const was = await sheetPage.evaluate(() => window.bench.page().class);
+    const state = () => sheetPage.evaluate(async () => {
+      let rooms = 0;
+      let other = 0;
+      for (const entry of window.bench.models()) {
+        const spaces = new Set(entry.classes?.get("IFCSPACE")?.ids ?? []);
+        const ids = [...(await entry.model.drawnIds())];
+        const shown = await entry.model.visibleOf(ids);
+        ids.forEach((id, i) => {
+          if (shown[i]) {
+            spaces.has(id) ? rooms++ : other++;
+          }
+        });
+      }
+      const page = window.bench.page();
+      return { rooms, other, whole: window.bench.uncut.parts.length, boxed: page.boxed, held: page.boxRooms.length, on: window.bench.viewer.sectionBoxOn, lit: page.pick?.guids.length ?? 0 };
+    });
+    const settle = () => sheetPage.waitForTimeout(900);
+    const box = async () => {
+      await sheetPage.click('#viewer [data-mv="section-box"]');
+      await settle();
+    };
+    const light = async () => {
+      await sheetPage.locator(".tb-row[data-guid] .tb-cell").first().click({ modifiers: ["Alt"] });
+      await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
+      await settle();
+    };
+    // A wall: the Box as it was.
+    await choose("IFCWALL");
+    await light();
+    const wallBefore = await state();
+    await box();
+    const wall = await state();
+    expect(wall.on && wall.boxed && wall.held === 0 && wall.whole === 0 && wall.other === wallBefore.other, `a Box around a wall: ${JSON.stringify(wall)}, before ${JSON.stringify(wallBefore)}`);
+    await box();
+    await sheetPage.keyboard.press("Escape");
+    // A room. The sheet shows none: the table is of the whole model while this is tried.
+    await sheetPage.uncheck(".sp-only-box");
+    await choose("IFCSPACE");
+    await settle();
+    const before = await state();
+    expect(before.rooms > 0 && before.other === 0 && before.whole === 0 && !before.boxed, `the rooms' table before: ${JSON.stringify(before)}`);
+    await light();
+    await box();
+    const boxedNow = await state();
+    expect(boxedNow.on && boxedNow.boxed && boxedNow.held === 1 && boxedNow.whole > 0 && boxedNow.rooms === 0 && boxedNow.other > 0, `a Box around a room: ${JSON.stringify(boxedNow)}`);
+    // Nothing lit: the Box keeps its room.
+    await sheetPage.keyboard.press("Escape");
+    await settle();
+    const kept = await state();
+    expect(kept.lit === 0 && kept.held === 1 && kept.whole === boxedNow.whole && kept.rooms === 0 && kept.other === boxedNow.other, `after Esc: ${JSON.stringify(kept)}`);
+    await box();
+    const after = await state();
+    expect(!after.on && !after.boxed && after.held === 0 && after.whole === 0 && after.rooms === before.rooms && after.other === 0, `the Box off: ${JSON.stringify(after)}`);
+    // In the whole building's table a room is a row and not drawn: in a Box it is, whole, the building as it was.
+    await choose("*");
+    await settle();
+    const guid = await sheetPage.evaluate(() => window.bench.page().rows.find((row) => row.category === "IFCSPACE")?.guid);
+    const wholeBefore = await state();
+    await sheetPage.evaluate((g) => window.bench.light(g), guid);
+    await settle();
+    await box();
+    const both = await state();
+    expect(both.boxed && both.held === 1 && both.whole > 0 && both.rooms === 0 && both.other === wholeBefore.other, `a room of the whole building in a Box: ${JSON.stringify(both)}, before ${JSON.stringify(wholeBefore)}`);
+    await box();
+    await sheetPage.keyboard.press("Escape");
+    await sheetPage.check(".sp-only-box");
+    await choose(was);
+    return `${boxedNow.whole} parts drawn whole, ${boxedNow.other} of the building around; the same for a room of the whole building's table`;
+  });
+
   await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {
     const outline = sheetPage.locator(".sv-item").first();
     const box = await outline.boundingBox();
