@@ -58,7 +58,7 @@ import { MARKUP } from "./markup.js";
  * than shown without their annotations.
  */
 // eslint-disable-next-line no-undef
-export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-1+every-kind-1`;
+export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-2+every-kind-1`;
 
 /** The size of the slices a model is read and converted in. */
 const DEFAULT_SLICE = 32 * 1024 * 1024;
@@ -495,7 +495,7 @@ export function createViewer(container, options = {}) {
     const entry = models.get(model.modelId);
     entry.classes = await classesOf(model);
     if (annotations?.annotations?.length > 0) {
-      entry.annotations = drawAnnotations(annotations, model);
+      entry.annotations = drawAnnotations(annotations, model, { theme: root.dataset.theme });
       engine.scene.add(entry.annotations.group);
       // A row in the filter even when fragments drew none of them.
       const known = entry.classes.get(ANNOTATIONS);
@@ -1698,6 +1698,9 @@ export function createViewer(container, options = {}) {
     /** "light" or "dark": the tools' default colours. */
     setTheme(theme) {
       root.dataset.theme = theme === "light" ? "light" : "dark";
+      for (const entry of models.values()) {
+        entry.annotations?.setTheme(root.dataset.theme);
+      }
       section.retint();
     },
     /** Draws IfcSpace, or not. */

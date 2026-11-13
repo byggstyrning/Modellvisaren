@@ -31,7 +31,7 @@ against GitHub (below).
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
-| See annotations (IfcAnnotation) | they are drawn as their text and lines; on and off as the class IfcAnnotation in the filter (below) |
+| See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
 | See a sheet beside the model | the *Ritning* tab (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
@@ -88,10 +88,15 @@ away is let go.
 ### Annotations
 
 An IfcAnnotation is drawn as the standard means it: the text of its `IfcTextLiteral`s, lying in the plane its
-placement gives (plan text flat, elevation text upright), and its curves as lines, in orange. The text height is
-the literal's extent, else its `IfcTextStyle` font size, else 0.25 m. Read: text literals with or without extent,
-polylines, indexed poly curves (straight through their points), composite curves, circles and trimmed lines and
-arcs, curve and geometric sets, and the outlines of fill areas; anything else is left out. A click on a text or a
+placement gives (plan text flat, elevation text upright), its curves as lines and its fill areas filled, each as
+its presentation styles say. `IfcCurveStyle` gives a line its colour, its width (a length in the model, so it is
+as wide as on the drawing at the zoom shown, never thinner than a pixel) and its dashes (`IfcCurveStyleFont`);
+`IfcFillAreaStyle` fills an `IfcAnnotationFillArea` (holes kept) in its colour and draws its
+`IfcFillAreaStyleHatching` lines clipped to it; `IfcTextStyle` gives a text its colour, font, weight, slant and
+size (one line's height: the font size, else the extent's, else 0.25 m). What no style is given for is orange.
+On the dark theme black and white of the file change places, as in a CAD program. Read: text literals with or
+without extent, polylines, indexed poly curves (line and arc segments), composite curves, circles and trimmed
+lines and arcs, curve and geometric sets, and fill areas; anything else is left out. A click on a text or a
 line selects the annotation: its attributes and property sets, and its text, show in the pane. In the filter it
 is the class IfcAnnotation, on or off as a whole (a property filter does not narrow the drawn texts).
 
