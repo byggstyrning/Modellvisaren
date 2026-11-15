@@ -26,6 +26,57 @@ const OVERSCAN = 8;
 
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+/**
+ * The colours the groups are drawn in, in the model, when *Färga* is on: one
+ * each, in the table's order, again from the first when there are more groups.
+ * None is near the amber of what is lit or the green of what is checked
+ * (sheet-page.js LIT and CHECKED), which are drawn over them.
+ */
+export const GROUP_COLOURS = [
+  "#4e79a7", "#e15759", "#76b7b2", "#b07aa1", "#9c755f", "#ff9da7", "#17becf", "#d62728",
+  "#9467bd", "#e377c2", "#1f3b73", "#bcbd22", "#8c564b", "#aec7e8", "#ff9896", "#c5b0d5",
+  "#7f7f7f", "#9edae5", "#843c39", "#7b4173", "#5254a3", "#bd9e39", "#ad494a", "#6b6ecf",
+];
+
+/**
+ * The innermost groups of `groups` (rows.js groupRows), in the order the table
+ * lists them, each with its colour: `[{ key, guids, colour }]`. The innermost
+ * are what a row of a take-off is - one of every combination of the columns
+ * grouped on - so each gets its own colour, as Solibri gives each row one.
+ */
+export function groupColours(groups) {
+  const out = [];
+  const walk = (list) => {
+    for (const g of list) {
+      if (g.groups.length > 0) {
+        walk(g.groups);
+      } else {
+        out.push({ key: g.key, guids: g.guids, colour: GROUP_COLOURS[out.length % GROUP_COLOURS.length] });
+      }
+    }
+  };
+  walk(groups);
+  return out;
+}
+
+/** What a dragged column carries: `{ key, from }`, from "head" (a header) or "list" (the properties). */
+const DRAG_TYPE = "application/x-mv-column";
+
+/**
+ * `columns` in the person's `order` (keys): those it names first, as it names
+ * them, then the others as they came. Pure, for test/table.test.mjs.
+ */
+export function inOrder(columns, order) {
+  if (order.length === 0) {
+    return columns;
+  }
+  const rank = new Map(order.map((key, i) => [key, i]));
+  return columns
+    .map((c, i) => ({ c, i, r: rank.has(c.key) ? rank.get(c.key) : order.length + i }))
+    .sort((a, b) => a.r - b.r)
+    .map(({ c }) => c);
+}
+
 /** The formats that can be read, by key; one that cannot (a scale by no number) shows the values as they are. */
 function safeFormatters(formats) {
   const out = new Map();
@@ -93,7 +144,9 @@ const GEAR = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"
  *
  * options: `t(sv, en)` for its texts, and the four callbacks above.
  */
-export function createTable(container, { t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {} }) {
+export function createTable(container, {
+  t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {}, onColours = () => {},
+}) {
   const root = document.createElement("div");
   root.className = "tb-root";
   root.innerHTML = `
@@ -103,24 +156,31 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
       <select class="tb-add" title="${t("Gruppera på en kolumn till", "Group by one more column")}"></select>
       <button type="button" class="tb-open">${t("Fäll ut alla", "Expand all")}</button>
       <button type="button" class="tb-shut">${t("Fäll ihop alla", "Collapse all")}</button>
+      <button type="button" class="tb-colour" title="${t("Färga varje grupp i modellen", "Colour every group in the model")}">${t("Färga", "Colour")}</button>
       <span class="tb-grow"></span>
       <input type="search" class="tb-search" placeholder="${t("Sök…", "Search…")}" />
       <button type="button" class="tb-gear" title="${t("Kolumner", "Columns")}">${GEAR}</button>
     </div>
-    <div class="tb-columns" hidden>
-      <div class="tb-columns-bar">
-        <input type="search" class="tb-columns-search" placeholder="${t("Filtrera kolumner…", "Filter columns…")}" />
-        <button type="button" class="tb-columns-all">${t("Visa alla", "Show all")}</button>
-        <button type="button" class="tb-columns-none">${t("Dölj alla", "Hide all")}</button>
+    <div class="tb-main">
+      <div class="tb-columns" hidden>
+        <div class="tb-columns-bar">
+          <input type="search" class="tb-columns-search" placeholder="${t("Filtrera kolumner…", "Filter columns…")}" />
+          <button type="button" class="tb-columns-all">${t("Visa alla", "Show all")}</button>
+          <button type="button" class="tb-columns-none">${t("Dölj alla", "Hide all")}</button>
+        </div>
+        <div class="tb-columns-tip">${t(
+          "Dra en egenskap till tabellens rubrik för att lägga den där, eller till Gruppera för att gruppera på den. Dra en rubrik hit för att dölja den.",
+          "Drag a property onto the table's header to put it there, or onto Group to group by it. Drag a header here to hide it.",
+        )}</div>
+        <div class="tb-columns-list"></div>
+        <datalist class="tb-format-presets">${FORMAT_PRESETS.map((p) => `<option value="${escape(p.text)}">${escape(t(p.sv, p.en))}</option>`).join("")}</datalist>
       </div>
-      <div class="tb-columns-list"></div>
-      <datalist class="tb-format-presets">${FORMAT_PRESETS.map((p) => `<option value="${escape(p.text)}">${escape(t(p.sv, p.en))}</option>`).join("")}</datalist>
-    </div>
-    <div class="tb-scroll" tabindex="0">
-      <div class="tb-head"></div>
-      <div class="tb-total"></div>
-      <div class="tb-body"><div class="tb-window"></div></div>
-      <div class="tb-empty" hidden></div>
+      <div class="tb-scroll" tabindex="0">
+        <div class="tb-head"></div>
+        <div class="tb-total"></div>
+        <div class="tb-body"><div class="tb-window"></div></div>
+        <div class="tb-empty" hidden></div>
+      </div>
     </div>`;
   container.append(root);
   const $ = (selector) => root.querySelector(selector);
@@ -151,7 +211,18 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
 
   // How the person has arranged it.
   let hiddenColumns = new Set();
+  /**
+   * The order the person has put the columns in, by key (dragged, `place`).
+   * Empty: the columns stand as the host gave them. A column it does not name
+   * (one shown after the order was made) comes after those it does.
+   */
+  let order = [];
   let groupBy = [];
+  /** *Färga*: every innermost group in a colour of its own, in the model and beside its label. */
+  let colouring = false;
+  /** The groups' colours by group key, while colouring; and what the host was last told, so it is told only of a change. */
+  let colourOf = new Map();
+  let toldColours = "";
   let sort = null;
   let query = "";
   let expanded = new Set();
@@ -193,7 +264,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
   }
 
   function derive() {
-    columns = allColumns.filter((c) => !hiddenColumns.has(c.key));
+    columns = inOrder(allColumns.filter((c) => !hiddenColumns.has(c.key)), order);
     groupBy = groupBy.filter((key) => allColumns.some((c) => c.key === key));
     if (sort && !allColumns.some((c) => c.key === sort.column)) {
       sort = null;
@@ -206,6 +277,22 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     totals = sumsOf(shown, summed);
     laidFor = scroll.clientWidth;
     ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor));
+    tellColours();
+  }
+
+  /**
+   * The groups' colours to the host (`onColours`), when they changed: the
+   * innermost groups of what is shown, or null when *Färga* is off or the
+   * table is not grouped.
+   */
+  function tellColours() {
+    const coloured = colouring && groupBy.length > 0 ? groupColours(groups) : [];
+    colourOf = new Map(coloured.map((g) => [g.key, g.colour]));
+    const said = coloured.map((g) => `${g.key}\u0001${g.guids.length}\u0001${g.guids[0] ?? ""}`).join("\u0002") + query;
+    if (said !== toldColours) {
+      toldColours = said;
+      onColours(coloured.length > 0 ? coloured.map(({ guids, colour }) => ({ guids, colour })) : null);
+    }
   }
   /** The width the columns were last laid out for (`lineLayout`'s `room`). */
   let laidFor = 0;
@@ -255,7 +342,7 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
       return cell(
         `<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
         widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}`, formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c),
-      ).replace('class="tb-cell', `data-sort="${escape(c.key)}" class="tb-cell`);
+      ).replace('class="tb-cell', `data-sort="${escape(c.key)}" draggable="true" class="tb-cell`);
     }).join("") + `<div class="tb-pin tb-th" style="width:${PIN_WIDTH}px">
       <button type="button" class="tb-eye${hidden.size > 0 ? " tb-off" : ""}" data-eye-all title="${t("Visa alla igen", "Show all again")}">${hidden.size > 0 ? EYE_OFF : EYE}</button>
       <span class="tb-tick">✓</span></div>`;
@@ -279,7 +366,8 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
         const column = allColumns.find((c) => c.key === g.column);
         const open = expanded.has(g.key);
         const allLit = g.guids.length > 0 && g.guids.every((guid) => lit.has(guid));
-        const label = `<span class="tb-chevron">${open ? "⌄" : "›"}</span><span class="tb-muted">${escape(column?.name ?? "")}:</span> `
+        const swatch = colourOf.has(g.key) ? `<span class="tb-swatch" style="background:${colourOf.get(g.key)}"></span>` : "";
+        const label = `<span class="tb-chevron">${open ? "⌄" : "›"}</span>${swatch}<span class="tb-muted">${escape(column?.name ?? "")}:</span> `
           + `<span class="tb-value">${g.value === "" ? t("(saknas)", "(none)") : escape(shownValue(g.column, g.raw))}</span>`
           + `<span class="tb-muted"> · ${g.guids.length} ${escape(unit)}</span>`;
         html += `<div class="tb-row tb-group${allLit ? " tb-lit" : ""}" data-group="${escape(g.key)}">`
@@ -322,6 +410,9 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     add.innerHTML = `<option value="">+ ${t("kolumn…", "column…")}</option>`
       + [...byGroup].map(([group, members]) => `<optgroup label="${escape(group)}">${members.map((c) => `<option value="${escape(c.key)}">${escape(c.name)}</option>`).join("")}</optgroup>`).join("");
     $(".tb-open").disabled = $(".tb-shut").disabled = groupBy.length === 0;
+    const colourButton = $(".tb-colour");
+    colourButton.disabled = groupBy.length === 0;
+    colourButton.classList.toggle("tb-on", colouring && groupBy.length > 0);
   }
 
   /** How a format is read, for its field's hover: the pipeline's scale, IfcCSV's language, or a text the value goes into. */
@@ -344,17 +435,79 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     };
   }
 
+  /**
+   * The properties as a tree, a set at a time, in the order the host gave the
+   * columns (rows.js: the attributes, then Pset BIP, bipkoder.se,
+   * BaseQuantities and Material, then the other sets). Each property is dragged
+   * by its grip onto the header or onto Gruppera; its checkbox shows or hides
+   * it where it stands.
+   */
   function renderColumns() {
     const words = columnsSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
-    columnsList.innerHTML = allColumns
-      .filter((c) => words.every((w) => columnLabel(c).toLowerCase().includes(w)))
+    const found = allColumns.filter((c) => words.every((w) => columnLabel(c).toLowerCase().includes(w)));
+    const sizes = new Map();
+    for (const c of found) {
+      sizes.set(c.group, (sizes.get(c.group) ?? 0) + 1);
+    }
+    let set = null;
+    columnsList.innerHTML = found
       .map((c) => {
         const format = formats[c.key] ?? "";
         const hint = formatHint(format);
-        return `<div class="tb-columns-item"><label><input type="checkbox" data-column-key="${escape(c.key)}"${hiddenColumns.has(c.key) ? "" : " checked"} /><span class="tb-muted">${escape(c.group)}</span> ${escape(c.name)}</label>`
+        const heading = c.group === set ? "" : `<div class="tb-columns-set">${escape(c.group)}<span class="tb-muted"> · ${sizes.get(c.group)}</span></div>`;
+        set = c.group;
+        return `${heading}<div class="tb-columns-item${hiddenColumns.has(c.key) ? "" : " tb-shown"}">`
+          + `<span class="tb-grip" draggable="true" data-drag-key="${escape(c.key)}" title="${t("Dra till rubriken eller till Gruppera", "Drag onto the header or onto Group")}">⠿</span>`
+          + `<label><input type="checkbox" data-column-key="${escape(c.key)}"${hiddenColumns.has(c.key) ? "" : " checked"} /> ${escape(c.name)}</label>`
           + `<input type="text" class="tb-format${hint.bad ? " tb-bad" : ""}" data-format-key="${escape(c.key)}" list="${presetsId}" spellcheck="false" placeholder="ƒ" value="${escape(format)}" title="${escape(hint.title)}" /></div>`;
       })
       .join("");
+  }
+
+  /**
+   * Shows the column `key` and puts it before the column `before` (a key, or
+   * null for last): a property dropped on the header, or a header dragged to
+   * another place. The order is then the one on screen, so it stays put when
+   * other columns are shown or hidden.
+   */
+  function place(key, before) {
+    if (key === before) {
+      return;
+    }
+    hiddenColumns = new Set(hiddenColumns);
+    hiddenColumns.delete(key);
+    const keys = inOrder(allColumns.filter((c) => !hiddenColumns.has(c.key)), order).map((c) => c.key).filter((k) => k !== key);
+    const at = before === null ? -1 : keys.indexOf(before);
+    keys.splice(at < 0 ? keys.length : at, 0, key);
+    order = keys;
+    layoutChanged();
+    render();
+    if (!columnsPanel.hidden) {
+      renderColumns();
+    }
+  }
+
+  /** Groups on `key` too, innermost: a column dropped on Gruppera. */
+  function groupOn(key) {
+    if (groupBy.includes(key) || !allColumns.some((c) => c.key === key)) {
+      return;
+    }
+    groupBy = [...groupBy, key];
+    // A new grouping starts collapsed, so the groups are the overview.
+    expanded = new Set();
+    layoutChanged();
+    render();
+  }
+
+  /** Hides `key`: a header dragged back to the properties. The first column shown stays: a table with none says nothing. */
+  function hideColumn(key) {
+    if (columns.length <= 1 || hiddenColumns.has(key)) {
+      return;
+    }
+    hiddenColumns = new Set([...hiddenColumns, key]);
+    layoutChanged();
+    render();
+    renderColumns();
   }
 
   /** Everything drawn again from the state. */
@@ -374,7 +527,9 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
   const layoutChanged = () => onLayout({
     hiddenColumns: [...hiddenColumns].filter((key) => !allColumns.find((c) => c.key === key)?.opt),
     chosen: allColumns.filter((c) => c.opt && !hiddenColumns.has(c.key)).map((c) => c.key),
+    order: [...order],
     groupBy: [...groupBy],
+    colour: colouring,
     sort,
     formats: { ...formats },
     types: { ...types },
@@ -545,6 +700,11 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     expanded = new Set();
     render();
   });
+  $(".tb-colour").addEventListener("click", () => {
+    colouring = !colouring;
+    layoutChanged();
+    render();
+  });
   $(".tb-search").addEventListener("input", (event) => {
     query = event.target.value;
     scroll.scrollTop = 0;
@@ -601,6 +761,132 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
     renderColumns();
     render();
   });
+  // ------------------------------------------------------------ drag and drop
+  //
+  // As in Solibri's take-off: a property is dragged from the list onto the header, where it is put, or onto
+  // Gruppera, which groups on it; a header is dragged along the header to move it, onto Gruppera, or back to
+  // the list to hide it. HTML drag and drop, so it works the same in the app's WebView2 and in a browser.
+  // While dragging, the data cannot be read (only its type), so what may drop where is said by the type.
+
+  /** What is being dragged, as `{ key, from }`, read at the drop. */
+  const dragged = (event) => {
+    try {
+      const data = JSON.parse(event.dataTransfer.getData(DRAG_TYPE) || "null");
+      return data && typeof data.key === "string" ? data : null;
+    } catch {
+      return null;
+    }
+  };
+  const isColumnDrag = (event) => [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
+  const startDrag = (event, key, from) => {
+    event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ key, from }));
+    event.dataTransfer.effectAllowed = "copyMove";
+    root.classList.add("tb-dragging");
+  };
+  root.addEventListener("dragend", () => {
+    root.classList.remove("tb-dragging");
+    clearMarks();
+  });
+
+  columnsList.addEventListener("dragstart", (event) => {
+    const grip = event.target instanceof Element ? event.target.closest("[data-drag-key]") : null;
+    if (grip) {
+      startDrag(event, grip.dataset.dragKey, "list");
+    }
+  });
+  head.addEventListener("dragstart", (event) => {
+    const th = event.target instanceof Element ? event.target.closest("[data-sort]") : null;
+    if (th) {
+      startDrag(event, th.dataset.sort, "head");
+    }
+  });
+
+  /** Where on the header a drop lands: before the header under the pointer, or after it past its middle. */
+  function dropSpot(event) {
+    const th = event.target instanceof Element ? event.target.closest("[data-sort]") : null;
+    if (!th) {
+      return { th: null, before: null };
+    }
+    const box = th.getBoundingClientRect();
+    if (event.clientX < box.left + box.width / 2) {
+      return { th, before: th.dataset.sort, side: "before" };
+    }
+    const next = columns[columns.findIndex((c) => c.key === th.dataset.sort) + 1];
+    return { th, before: next ? next.key : null, side: "after" };
+  }
+  function clearMarks() {
+    for (const marked of root.querySelectorAll(".tb-drop-before, .tb-drop-after, .tb-drop-here")) {
+      marked.classList.remove("tb-drop-before", "tb-drop-after", "tb-drop-here");
+    }
+  }
+
+  head.addEventListener("dragover", (event) => {
+    if (!isColumnDrag(event)) {
+      return;
+    }
+    event.preventDefault();
+    clearMarks();
+    const { th, side } = dropSpot(event);
+    th?.classList.add(side === "before" ? "tb-drop-before" : "tb-drop-after");
+  });
+  head.addEventListener("drop", (event) => {
+    const data = dragged(event);
+    if (!data) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    clearMarks();
+    const { th, before } = dropSpot(event);
+    // Past the last header: last.
+    place(data.key, th ? before : null);
+  });
+
+  const bar = $(".tb-bar");
+  bar.addEventListener("dragover", (event) => {
+    if (isColumnDrag(event)) {
+      event.preventDefault();
+      bar.classList.add("tb-drop-here");
+    }
+  });
+  bar.addEventListener("dragleave", (event) => {
+    if (!bar.contains(event.relatedTarget)) {
+      bar.classList.remove("tb-drop-here");
+    }
+  });
+  bar.addEventListener("drop", (event) => {
+    const data = dragged(event);
+    bar.classList.remove("tb-drop-here");
+    if (data) {
+      event.preventDefault();
+      event.stopPropagation();
+      groupOn(data.key);
+    }
+  });
+
+  columnsPanel.addEventListener("dragover", (event) => {
+    if (isColumnDrag(event)) {
+      event.preventDefault();
+      columnsPanel.classList.add("tb-drop-here");
+    }
+  });
+  columnsPanel.addEventListener("dragleave", (event) => {
+    if (!columnsPanel.contains(event.relatedTarget)) {
+      columnsPanel.classList.remove("tb-drop-here");
+    }
+  });
+  columnsPanel.addEventListener("drop", (event) => {
+    const data = dragged(event);
+    columnsPanel.classList.remove("tb-drop-here");
+    if (data) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (data.from === "head") {
+        hideColumn(data.key);
+      }
+    }
+  });
+
   root.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !columnsPanel.hidden) {
       columnsPanel.hidden = true;
@@ -625,7 +911,9 @@ export function createTable(container, { t, onPick = () => {}, onCheck = () => {
         ...(layout?.hiddenColumns ?? []).filter((key) => known.has(key)),
         ...nextColumns.filter((c) => c.opt && !chosen.has(c.key)).map((c) => c.key),
       ]);
+      order = (Array.isArray(layout?.order) ? layout.order : []).filter((key) => known.has(key));
       groupBy = (layout?.groupBy ?? []).filter((key) => known.has(key));
+      colouring = layout?.colour === true;
       sort = layout?.sort && known.has(layout.sort.column) ? layout.sort : null;
       const keep = (map) => Object.fromEntries(Object.entries(map ?? {}).filter(([key, value]) => known.has(key) && typeof value === "string"));
       formats = keep(layout?.formats);

@@ -848,3 +848,35 @@ does. The screen sorts, groups and searches the values themselves.
 **Not built:** a query box, and columns typed as paths (asked against, above); the five facets the table has
 nothing for; dropping a workbook on the table in the app - the page takes a drop, but the app's own window takes
 files dropped on it (`SheetPage.OnDrop`, .pdf and .ifc) and that was not tried; *Mall…* is the way in.
+
+## 27 · A quantity take-off in the Ritning table: BIP first, BIP's categories, dragged columns and coloured groups
+
+**Asked for** (user, 2026-11-15): a QTO tool on Modellvisaren, as Solibri's information take-off: one or more IFCs
+in, properties dragged into a list, the rows grouped; starting from Pset BIP, then BaseQuantities, and the
+materials; and the element's BSABe (an AMA code) looked up on bipkoder.se so the material is grouped by BIP's
+Kategori and Underkategori. Export to Excel/CSV, a set-up kept for reuse, groups coloured in 3D and a row lighting
+its elements were asked for too.
+
+**In the Ritning table, not a panel of its own.** First proposed as a panel docked in the Modell tab's view. The
+Ritning table (24-26) already had most of it - several IFCs, the whole building or a class, grouping and sums,
+materials, Excel/CSV, the mall, a row lighting its elements - and a second table would be a second copy of all of
+it to keep in step. Chosen with the user: build the take-off into that table. What was added:
+
+- **The sets a take-off starts from stand first** (rows.js `SET_ORDER`): BIP, bipkoder.se, BaseQuantities,
+  Material, then the others by name, in the gear and in the table.
+- **BIP's categories as columns** (sheet/bip.js, kind `bip`): Kategori, Underkategori, Disciplin, Typbeteckning,
+  from BSABe; README *A quantity take-off* says how a code is looked up. The TypeID only picks among the types of
+  the element's own code: tried against the test models, `SB05` (a steel beam, 27.E/34) is BIP's `SBxx` of
+  Rumskomplettering (46.Z), so a TypeID matched across codes would call beams furniture.
+- **BIP's list travels in the bundle** (`sheet/bip-data.json`, `tools/update-bip.mjs`), not fetched: the app is
+  offline (5). It is read from the JSON bipkoder.se itself reads (its *Visa API*), and the file says the version.
+- **Columns dragged** (table.js): the gear's list is a tree of the sets, docked at the table's left so the header
+  stays in view (it was a popup over the header's right end, where a drop would land); a property is dragged by
+  its grip onto the header or onto Gruppera, a header along the header, onto Gruppera or back to the list. HTML
+  drag and drop, with a type of its own, so the page's drop of a workbook (Files) is not disturbed. The order is
+  a new part of the kept layout (`order`); a layout without one, and a mall, keep the columns as given.
+- **Färga** colours every innermost group (`groupColours`), the page drawing them under what is lit and checked
+  (`setGuidColours` paints the later over the earlier). Innermost, because that is what a row of a take-off is.
+
+**Not built:** the BIP columns in a mall (no IFC holds them, and the quantity pipeline reads the mall as IfcCSV
+paths); a colour column in the export; colours chosen by hand.

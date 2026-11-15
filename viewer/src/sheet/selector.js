@@ -499,7 +499,7 @@ export function contextOf(columns, { classNames = new Map() } = {}) {
       }
     } else if (column.kind === "material") {
       material = column.key;
-    } else if (column.kind !== "classification" && column.kind !== "group" && column.kind !== "mall") {
+    } else if (column.kind !== "classification" && column.kind !== "group" && column.kind !== "mall" && column.kind !== "bip") {
       const list = sets.get(column.group) ?? [];
       list.push({ name: column.name, key: column.key, complex: column.kind === "complex" });
       sets.set(column.group, list);

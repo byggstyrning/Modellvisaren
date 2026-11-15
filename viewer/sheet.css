@@ -106,14 +106,31 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .tb-search { width: 150px; }
 .tb-root .tb-open, .tb-root .tb-shut { border-color: transparent; background: none; }
 .tb-root .tb-gear { display: inline-flex; align-items: center; padding: 3px 6px; }
+.tb-root .tb-colour.tb-on { border-color: var(--sp-accent); color: var(--sp-accent); }
+/* A group's colour in the model (Färga), beside its label. */
+.tb-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; box-shadow: 0 0 0 1px var(--sp-border); }
 
-.tb-columns { position: absolute; z-index: 5; top: 38px; right: 8px; width: 340px; max-width: calc(100% - 16px); max-height: 70%; display: flex; flex-direction: column; background: var(--sp-solid); border: 1px solid var(--sp-border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }
+/* The properties, docked at the table's left as Solibri's take-off has them, so the header they are dragged onto
+   stays in view. */
+.tb-main { position: relative; flex: 1 1 0; min-height: 0; display: flex; }
+.tb-columns { flex: 0 0 320px; max-width: 45%; min-width: 0; display: flex; flex-direction: column; background: var(--sp-solid); border-right: 1px solid var(--sp-border); }
+.tb-columns[hidden] { display: none; }
+.tb-columns.tb-drop-here { outline: 2px dashed var(--sp-accent); outline-offset: -3px; }
 .tb-columns-bar { display: flex; gap: 6px; padding: 8px; border-bottom: 1px solid var(--sp-border); }
 .tb-columns-search { flex: 1 1 0; min-width: 0; }
-.tb-columns-list { overflow: auto; padding: 6px 8px; }
-.tb-columns { width: 460px; }
-.tb-columns-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; white-space: nowrap; }
+.tb-columns-tip { padding: 6px 10px; font-size: 11.5px; color: var(--sp-muted); border-bottom: 1px solid var(--sp-border); white-space: normal; }
+.tb-columns-list { flex: 1 1 0; min-height: 0; overflow: auto; padding: 4px 8px 8px; }
+.tb-columns-set { position: sticky; top: -4px; z-index: 1; margin: 6px -8px 2px; padding: 4px 8px; font-weight: 600; background: var(--sp-solid); border-bottom: 1px solid var(--sp-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-columns-item { display: flex; align-items: center; gap: 6px; padding: 1px 0 1px 4px; white-space: nowrap; border-radius: 4px; }
+.tb-columns-item:hover { background: var(--sp-hover); }
 .tb-columns-item label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tb-grip { flex: 0 0 auto; cursor: grab; color: var(--sp-muted); user-select: none; padding: 0 2px; }
+.tb-grip:active { cursor: grabbing; }
+/* Where a dragged column lands: a bar on the header's edge, Gruppera outlined. */
+.tb-th.tb-drop-before { box-shadow: inset 3px 0 0 var(--sp-accent); }
+.tb-th.tb-drop-after { box-shadow: inset -3px 0 0 var(--sp-accent); }
+.tb-bar.tb-drop-here { outline: 2px dashed var(--sp-accent); outline-offset: -3px; }
+.tb-dragging .tb-bar .tb-label { color: var(--sp-accent); }
 /* A column's format: row 6 of the mall. Empty, it is a narrow ƒ; with one, it is read in full. */
 .tb-root .tb-format { flex: 0 0 34px; min-width: 0; font-family: Consolas, monospace; font-size: 11px; padding: 1px 4px; }
 .tb-root .tb-format:focus, .tb-root .tb-format:not(:placeholder-shown) { flex-basis: 200px; }

@@ -210,7 +210,14 @@ const table = createTable(document.getElementById("table"), {
       save();
     }
   },
+  // Färga: the table's groups, each in its colour, under what is lit and checked.
+  onColours(list) {
+    groupColours = list ?? [];
+    applyStates({ model: false });
+  },
 });
+/** The table's groups in their colours (`onColours`), `[{ guids, colour }]`; empty when Färga is off. */
+let groupColours = [];
 
 // ------------------------------------------------------------ what is shown
 
@@ -646,7 +653,9 @@ function applyStates({ model = true } = {}) {
   const mine = [...current.byGuid.keys()];
   const litOnly = mine.filter((guid) => lit.has(guid));
   const done = mine.filter((guid) => checked.has(guid) && !lit.has(guid));
+  // The later a colour stands, the more it counts (model.paint): the groups' first, so what is lit or checked shows over them.
   viewer.setGuidColours([
+    ...groupColours,
     ...(done.length > 0 ? [{ guids: done, colour: CHECKED }] : []),
     ...(litOnly.length > 0 ? [{ guids: litOnly, colour: LIT }] : []),
   ]).catch(report);

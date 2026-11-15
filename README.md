@@ -156,8 +156,11 @@ only when IfcSpace itself is chosen: they would hide the building.
 | See only what is on the sheet | *Bara … på ritningen* (on by default, there while a sheet is chosen). Off, the table and the model hold every element of the class. |
 | Find an element | click it on the sheet, in the model or in the table: it is lit amber in all three, and the other two bring it into view |
 | Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
-| Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes, each in its column; a click on it lights its elements. When the first column shown is itself a summed one, its sum stands beside the group's label, in a cell made wider for the two. |
+| Group and sum | *Gruppera* → *+ kolumn…*, or drag a column onto *Gruppera*: one or several levels. A group shows its count and the sums of its lengths, areas and volumes, each in its column; a click on it lights its elements. When the first column shown is itself a summed one, its sum stands beside the group's label, in a cell made wider for the two. |
 | Sort, search, choose columns | a click on a column header; the search box; the gear. A few columns are widened to fill the table's width; more than it holds, and it scrolls sideways. |
+| Set up a take-off by dragging | the gear opens the properties at the table's left, set by set: *BIP* first, then *bipkoder.se*, *BaseQuantities* and *Material*, then the others. Drag a property by its grip (⠿) onto the header to put it there, or onto *Gruppera* to group on it. Drag a header along the header to move it, onto *Gruppera*, or back to the properties to hide it. The order is kept with the rest of how the table is set up. (below) |
+| Group by what an element is, from BIP | the columns *bipkoder.se · Kategori*, *Underkategori*, *Disciplin* and *Typbeteckning*, there wherever the elements have a *BIP · BSABe*. Group on them as on any column. (below) |
+| Colour the groups in the model | *Färga*, beside *Fäll ihop alla*, while the table is grouped: every innermost group gets a colour of its own, in the model and beside its label, as the rows of a take-off in Solibri. What is lit or checked is drawn over it. |
 | Have the GlobalId, or how many, as a column | the gear: *Attribut GlobalId* and *Attribut Antal*. Every table has the two, and shows them when they are ticked. *Antal* is 1 on a row, and a group's row and *Totalt* say how many they hold. Written out, the table has them when it shows them (*Antal* under the heading `st`). |
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
 | Format a column | the gear: the narrow **ƒ** field beside a column. `scale({{value}}, 0.001, 2)`, `upper({{value}})`, `round({{value}}, 0.01)` … (the list offers some): the cells are shown through it, and it is row 6 of the mall and goes into every export. Sorting, grouping and the search stay on the values themselves. |
@@ -199,6 +202,39 @@ it fills nothing. Both files must come from the same Revit model, or the numbers
 
 The page reads the sheet with pdf.js, in the page: there is no engine beside the app (docs/BESLUT.md 2, 24).
 Its own viewer is apart from the Modell tab's: a model open in one is not open in the other.
+
+### A quantity take-off: BIP, BaseQuantities and Material
+
+The table is a take-off as it stands: open the IFCs (several at once), choose *Hela byggnaden* or a class, drag
+the properties the take-off needs onto the header, group on what it is to be summed by, and write it out. The
+sets a take-off starts from stand first in the gear and in the table: the project's own *BIP*, then what BIP says
+its codes mean (*bipkoder.se*), then *BaseQuantities* and *Material* (docs/BESLUT.md 27).
+
+**What a BSABe code is, from BIP.** An element's *BIP · BSABe* (an AMA code: `27.D/34`) is looked up in BIP's
+list of type designations (bipkoder.se, *Typbeteckningar*), and the table gets four columns from it:
+*Kategori* (BIP's Huvudkategori: *Bärverk*), *Underkategori* (*Pelare, stål*), *Disciplin* (*Bygg*) and
+*Typbeteckning* (the BIP type it matched: `PSxx`). How a code is looked up:
+
+1. As it stands: `27.D/34` is *Bärverk › Pelare, stål*.
+2. Without what follows its `/`, which is the material (`/34` steel, `/21` brick, `/11` concrete) and which BIP
+   leaves out for most parts: `27.B/21` is *Bärverk › Innervägg, bärande*, `27.F/11` *Bärverk › Bjälklag*.
+
+Where BIP lists several types for one code (`43.CB`: three kinds of inner wall), the element's *BIP · TypeID* picks
+among them by BIP's syntax (`IV06` is `IVxx`, *Innervägg*). It never picks a type of another code: a TypeID is the
+project's own name, and `SB05` for a steel beam is BIP's `SBxx` of *Rumskomplettering*. When it cannot pick, the
+column says what they agree on and lists the rest (*Innervägg / Innervägg, väggskikt för installationer / Nät och
+gallerväggar*), or *(flera)* for more than three; the table does not guess. A code BIP does not list (`45`) gets no
+category. Measured on three test IFCs together (264 elements, 2026-11-15): 174 to one Underkategori, 44 to a
+short list (36 inner walls `43.CB` and 8 ceilings `43.E` without a TypeID), 15 to *(flera)*, and 31 to none (no
+code, or one BIP does not list).
+
+**The list travels with the app.** The app is offline (docs/BESLUT.md 5): BIP's list is `viewer/src/sheet/bip-data.json`,
+the 239 types that name a BSABe code, as of BIP 3.0.2 (packaged 2026-02-22). `node tools/update-bip.mjs` in
+`viewer\` fetches it again from where bipkoder.se reads it; look at the diff and commit it.
+
+**No IFC holds the BIP columns**, so the IfcCSV export writes them as it writes *Modell*: last, with their values,
+under `BIP Kategori` and so on, and a *Mall* cannot ask for them. A table grouped on them keeps that grouping in
+the app (it is kept with the table's set-up), but a mall made from it is grouped on its other columns only.
 
 ### The table as a file, and its mall
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lineLayout } from "../src/sheet/table.js";
+import { GROUP_COLOURS, groupColours, inOrder, lineLayout } from "../src/sheet/table.js";
 
 const column = (key) => ({ key, group: "BaseQuantities", name: key });
 const COLUMNS = ["Name", "Typ", "GrossSideArea", "Height", "Length"].map(column);
@@ -32,4 +32,26 @@ test("the columns are widened to the table's right edge, each by its share; wide
   assert.deepEqual(lineLayout(COLUMNS, SUMMED, 0).widths, [250, 150, 150, 150, 150]);
   // Nothing to widen.
   assert.deepEqual(lineLayout([], new Set(), 1000).widths, []);
+});
+
+test("the columns stand in the order the person put them in; the others after, as they came", () => {
+  const cols = ["a", "b", "c", "d"].map((key) => ({ key }));
+  assert.deepEqual(inOrder(cols, []).map((c) => c.key), ["a", "b", "c", "d"]);
+  assert.deepEqual(inOrder(cols, ["c", "a"]).map((c) => c.key), ["c", "a", "b", "d"]);
+  assert.deepEqual(inOrder(cols, ["x", "d"]).map((c) => c.key), ["d", "a", "b", "c"], "a key no column has is passed over");
+});
+
+test("Färga gives every innermost group a colour of its own, in the table's order", () => {
+  const leaf = (key, guids) => ({ key, guids, groups: [] });
+  const groups = [
+    { key: "A", guids: ["1", "2", "3"], groups: [leaf("A/x", ["1"]), leaf("A/y", ["2", "3"])] },
+    leaf("B", ["4"]),
+  ];
+  assert.deepEqual(groupColours(groups), [
+    { key: "A/x", guids: ["1"], colour: GROUP_COLOURS[0] },
+    { key: "A/y", guids: ["2", "3"], colour: GROUP_COLOURS[1] },
+    { key: "B", guids: ["4"], colour: GROUP_COLOURS[2] },
+  ]);
+  const many = Array.from({ length: GROUP_COLOURS.length + 1 }, (_, i) => leaf(String(i), [String(i)]));
+  assert.equal(groupColours(many).at(-1).colour, GROUP_COLOURS[0], "more groups than colours start over");
 });

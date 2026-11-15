@@ -10,6 +10,8 @@
  * (operan-pulse-portal, src/lib/rumsdata/group-rooms.ts), for any class.
  */
 
+import { BIP_COLUMNS, BIP_GROUP, bipIndex, bipSource, classify } from "./bip.js";
+
 /** The column group the element's own attributes are listed under. */
 export const ATTRIBUTES = "Attribut";
 
@@ -242,6 +244,7 @@ export function tableBuilder({ classes = null } = {}) {
           row.values[key] = [...new Set(row.files)].join(", ");
         }
       }
+      addBipColumns(column, columns, rows);
       // The two a table shows only when they are chosen, after the element's own attributes.
       const id = column(ATTRIBUTES, ID_COLUMN, "id");
       const count = column(ATTRIBUTES, COUNT_COLUMN, "count");
@@ -256,7 +259,9 @@ export function tableBuilder({ classes = null } = {}) {
       const lead = [CLASS_COLUMN, "Name", TYPE_COLUMN, "ObjectType", "Tag", BUILDING_COLUMN, STOREY_COLUMN, FILE_COLUMN];
       const rank = (c) => {
         if (c.group !== ATTRIBUTES) {
-          return lead.length + 2;
+          // The sets a quantity take-off starts from first (SET_ORDER), the others after them by name.
+          const at = SET_ORDER.findIndex((test) => test(c));
+          return lead.length + 2 + (at < 0 ? SET_ORDER.length : at);
         }
         if (c.opt) {
           return lead.length + 1;
@@ -265,10 +270,60 @@ export function tableBuilder({ classes = null } = {}) {
         return at < 0 ? lead.length : at;
       };
       const ordered = [...columns.values()].sort((a, b) =>
-        rank(a) - rank(b) || a.group.localeCompare(b.group, "sv") || a.name.localeCompare(b.name, "sv"));
+        rank(a) - rank(b) || a.group.localeCompare(b.group, "sv")
+        // The BIP categories stand in their own order (Kategori before Underkategori), not by name.
+        || (a.kind === "bip" && b.kind === "bip" ? a.order - b.order : 0)
+        || a.name.localeCompare(b.name, "sv"));
       return { columns: ordered, rows };
     },
   };
+}
+
+/**
+ * The order of the sets in a table: a quantity take-off starts from the
+ * project's own properties (Pset BIP), what BIP says they mean, the quantities
+ * and the materials (user, 2026-11-15: "utgå från Pset BIP och sen
+ * BaseQuantities samt se Materials"). Every other set comes after, by name.
+ */
+const SET_ORDER = [
+  (c) => /^BIP$/i.test(c.group),
+  (c) => c.kind === "bip",
+  (c) => /^BaseQuantities$/i.test(c.group),
+  (c) => c.kind === "material",
+];
+
+/** The BIP list, read once and only for a table that has a BSABe column. */
+let bipIndexCache = null;
+
+/**
+ * Kategori, Underkategori, Disciplin and Typbeteckning from bipkoder.se for
+ * every row with a BSABe code (bip.js says how a code is looked up). Columns
+ * of their own kind ("bip"): no IFC holds them, so an export writes them as it
+ * writes the file a row is from, and a mall cannot ask for them. A table
+ * without BSABe gets none; a column no row has a value in is not added.
+ */
+function addBipColumns(column, columns, rows) {
+  const source = bipSource([...columns.values()]);
+  if (!source) {
+    return;
+  }
+  bipIndexCache ??= bipIndex();
+  const found = rows.map((row) => {
+    const code = row.values[source.bsabe];
+    return code === undefined ? null : classify(bipIndexCache, code, source.typeId ? row.values[source.typeId] : "");
+  });
+  BIP_COLUMNS.forEach(({ name, field }, order) => {
+    if (!found.some((one) => one?.[field])) {
+      return;
+    }
+    const key = column(BIP_GROUP, name, "bip");
+    columns.get(key).order = order;
+    rows.forEach((row, i) => {
+      if (found[i]?.[field]) {
+        row.values[key] = found[i][field];
+      }
+    });
+  });
 }
 
 /** The table of `items`, all at once (`tableBuilder`). */
