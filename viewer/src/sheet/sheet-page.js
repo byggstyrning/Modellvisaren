@@ -51,11 +51,12 @@ import { createAppCache, listen, post, reportErrors, saveFile, sent, sourceOf, w
 import { classKey } from "../filter.js";
 import { hasSubclasses } from "../engine/schema.js";
 import { buildExport, readMall, tableFromMall } from "./mall.js";
-import { tableBuilder, wholeLayout } from "./rows.js";
+import { buildTable, tableBuilder, wholeLayout } from "./rows.js";
 import { classesOf, contextOf, readQuery, selectRows, unreadOf } from "./selector.js";
 import { boxOutline, fitModels, footprint, foreignModels, heightBand, inView, plan } from "./fit.js";
 import { createSheetView } from "./sheet-view.js";
 import { createTable } from "./table.js";
+import { createPropsPanel } from "./props-panel.js";
 
 const query = new URLSearchParams(location.search);
 const lang = query.get("lang") === "en" ? "en" : "sv";
@@ -77,6 +78,11 @@ const STATE_KEY = "modellvisaren.sheet.state";
 
 const app = document.getElementById("app");
 app.dataset.theme = query.get("theme") === "light" ? "light" : "dark";
+// In a plain browser the page is a take-off as Solibri lays one out: the model with the picked element's
+// properties beside it, the table under both (sheet.css .sp-qto). In the app the views stand side by side,
+// as the app's own pane buttons expect; `?layout=app` gives a browser that layout too (the canary checks it there).
+const takeOff = !webview && query.get("layout") !== "app";
+app.classList.toggle("sp-qto", takeOff);
 app.innerHTML = `
   <section class="sp-pane sp-sheet" style="flex-grow:34">
     <div class="sp-bar">
@@ -92,6 +98,7 @@ app.innerHTML = `
       ? t("Öppna en IFC-modell.", "Open an IFC model.")
       : t("Öppna en eller flera IFC-modeller med Öppna IFC…, eller dra hit filerna.", "Open one or more IFC models with Open IFC…, or drag the files here.")}</div>
   </section>
+  ${takeOff ? `<section class="sp-props"></section>` : ""}
   <div class="sp-split" data-split="1"></div>
   <section class="sp-pane sp-table" style="flex-grow:40">
     <div class="sp-bar">
@@ -104,6 +111,7 @@ app.innerHTML = `
       <span class="sp-grow"></span>
       <span class="sp-saved" hidden><span class="sp-saved-text"></span><button type="button" class="sp-reveal" hidden>${t("Visa i mappen", "Show in folder")}</button></span>
       <span class="sp-mall-note" hidden></span>
+      <span class="sp-note" hidden></span>
       <button type="button" class="sp-mall-remove" hidden title="${t("Ta bort mallen ur listan", "Remove the template from the list")}">${t("Ta bort mall", "Remove template")}</button>
       <button type="button" class="sp-mall-open" title="${t("Öppna en mall (Template *.xlsx, eller en tabell som exporterats härifrån): tabellen ställs upp som den säger - frågan, kolumnerna, grupperingen och formaten - och följer med när den exporteras. Den finns kvar i listan för nästa modell.", "Open a template (Template *.xlsx, or a table exported from here): the table is set up as it says - the query, the columns, the grouping and the formats - and they go with it when it is exported. It stays in the list for the next model.")}">${t("Mall…", "Template…")}</button>
       <input type="file" class="sp-mall-file" accept=".xlsx" hidden />
@@ -162,6 +170,7 @@ function restore(value) {
   kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls: { ...(value.malls ?? {}) } };
   checked = new Set(Array.isArray(kept.checked) ? kept.checked : []);
   $(".sp-only-box").checked = kept.onlySheet !== false;
+  applyQtoSplit();
   if (Array.isArray(kept.split) && kept.split.length === 3) {
     panes.forEach((pane, i) => {
       pane.style.flexGrow = String(kept.split[i]);
@@ -214,13 +223,83 @@ const table = createTable(document.getElementById("table"), {
       kept.layouts[current.key] = layout;
       save();
     }
+    props?.refresh({ shown: table.shownKeys, known: table.knownKeys });
   },
   // Färga: the table's groups, each in its colour, under what is lit and checked.
   onColours(list) {
     groupColours = list ?? [];
     applyStates({ model: false });
   },
+  // A property dragged from the properties panel that the table has no column for.
+  onMissing(key) {
+    note(t(`Tabellen har ingen kolumn ${nameOfKey(key)}: välj en klass som har den, eller Hela byggnaden.`,
+      `The table has no column ${nameOfKey(key)}: choose a class that has it, or the whole building.`));
+  },
 });
+/** The picked element's properties, to drag onto the table (props-panel.js); in a plain browser only. */
+const props = !takeOff ? null : createPropsPanel($(".sp-props"), {
+  t,
+  onAdd(key) {
+    if (!table.addColumn(key)) {
+      note(t(`Tabellen har ingen kolumn ${nameOfKey(key)}: välj en klass som har den, eller Hela byggnaden.`,
+        `The table has no column ${nameOfKey(key)}: choose a class that has it, or the whole building.`));
+    }
+  },
+});
+/** The element the model last gave its properties for, read again only when another is picked. */
+let pickedItem = null;
+/** A column key's name as people say it: "Set.Name". */
+function nameOfKey(key) {
+  const column = current.columns?.find((c) => c.key === key) ?? propsColumns.find((c) => c.key === key);
+  return column ? `${column.group}.${column.name}` : key;
+}
+let propsColumns = [];
+/** Shows the element `guid` in the properties panel: from its row in the table, else from what the model gave. */
+function showProps(guid) {
+  if (!props) {
+    return;
+  }
+  if (!guid) {
+    props.clear();
+    return;
+  }
+  let columns = current.columns ?? [];
+  let row = current.byGuid.get(guid);
+  if (pickedItem?.guid === guid) {
+    // What the model gave holds every set of the element; the table's row only what its class's columns are.
+    const classNames = new Map(viewer.getClasses().map((c) => [c.key, c.name]));
+    const own = buildTable([pickedItem], { classes: classNames });
+    if (!row || own.columns.length > columns.length) {
+      columns = own.columns;
+      row = own.rows[0];
+    }
+  }
+  if (!row) {
+    props.clear();
+    return;
+  }
+  propsColumns = columns;
+  const value = (name) => row.values[columns.find((c) => c.group === "Attribut" && c.name === name)?.key];
+  props.show({
+    title: value("Name") ?? guid,
+    subtitle: [value("Klass") ?? row.category, value("Typ"), row.file].filter(Boolean).join(" · "),
+    columns,
+    values: row.values,
+    shown: table.shownKeys,
+    known: table.knownKeys,
+  });
+}
+let noteTimer = 0;
+/** A word for a moment in the table's bar: what a drop could not do. */
+function note(text) {
+  const span = $(".sp-note");
+  span.textContent = text;
+  span.hidden = false;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => {
+    span.hidden = true;
+  }, 6000);
+}
 /** The table's groups in their colours (`onColours`), `[{ guids, colour }]`; empty when Färga is off. */
 let groupColours = [];
 
@@ -562,6 +641,7 @@ async function readClass(found) {
     }
   }
   current.rows = built.rows;
+  current.columns = built.columns;
   current.byGuid = new Map(built.rows.map((row) => [row.guid, row]));
   // A room is only drawn when it is what the table is about: it hides the building otherwise (showModel).
   viewer.setShowSpaces(found.key === SPACES && roomsOfBox().length === 0);
@@ -578,6 +658,7 @@ async function readClass(found) {
     layout,
     emptyText: emptyText(),
   });
+  props?.refresh({ shown: table.shownKeys, known: table.knownKeys });
   await applyRows();
 }
 
@@ -830,6 +911,7 @@ function layout() {
   const [first, second] = app.querySelectorAll(".sp-split");
   first.hidden = !(visible.sheet && (visible.model || visible.table));
   second.hidden = !(visible.model && visible.table);
+  app.classList.toggle("sp-with-sheet", visible.sheet);
   return visible;
 }
 
@@ -873,6 +955,9 @@ function setPanes(next) {
 function setPick(next, from) {
   pick = next && next.guids.length > 0 ? next : null;
   applyStates();
+  if (pick?.guid || !pick) {
+    showProps(pick?.guid ?? null);
+  }
   if (!pick) {
     return;
   }
@@ -1099,6 +1184,11 @@ viewer.on("section-box", ({ on }) => {
   }
 });
 viewer.on("select", ({ item }) => {
+  pickedItem = item ?? null;
+  if (item && !current.byGuid.has(item.guid)) {
+    // Not a row of the table (another class): its properties are still shown, to see what a class has.
+    showProps(item.guid);
+  }
   if (item) {
     pickOne(item.guid, "model");
   } else if (pick) {
@@ -1109,8 +1199,57 @@ viewer.on("select", ({ item }) => {
 // ------------------------------------------------------------- the splitters
 
 const panes = [...app.querySelectorAll(".sp-pane")];
+/**
+ * The splitters of the take-off layout (sp-qto): the second lies between the model and the table under it and
+ * sets the table's height; the first, between the sheet and the model, the sheet's share of the row. Kept as
+ * `kept.qto` = { table: px, sheet: 0..1 }.
+ */
+function applyQtoSplit() {
+  const { table: height, sheet: share } = kept.qto ?? {};
+  if (Number.isFinite(height)) {
+    app.style.setProperty("--sp-table-h", `${height}px`);
+  }
+  if (Number.isFinite(share)) {
+    app.style.setProperty("--sp-sheet-fr", `${share}fr`);
+    app.style.setProperty("--sp-model-fr", `${1 - share}fr`);
+  }
+}
+function dragQtoSplit(split, event) {
+  const vertical = split.dataset.split === "1";
+  const box = app.getBoundingClientRect();
+  const model = $(".sp-model").getBoundingClientRect();
+  const sheetBox = $(".sp-sheet").getBoundingClientRect();
+  split.setPointerCapture(event.pointerId);
+  app.classList.add("sp-dragging", vertical ? "sp-dragging-v" : "sp-dragging-h");
+  const MIN = 120;
+  const move = (e) => {
+    kept.qto = { ...(kept.qto ?? {}) };
+    if (vertical) {
+      kept.qto.table = Math.round(Math.max(MIN, Math.min(box.height - MIN, box.bottom - e.clientY)));
+    } else {
+      const total = sheetBox.width + model.width;
+      kept.qto.sheet = Math.max(0.1, Math.min(0.9, (e.clientX - sheetBox.left) / total));
+    }
+    applyQtoSplit();
+  };
+  const up = () => {
+    split.removeEventListener("pointermove", move);
+    split.removeEventListener("pointerup", up);
+    split.removeEventListener("pointercancel", up);
+    app.classList.remove("sp-dragging", "sp-dragging-v", "sp-dragging-h");
+    save();
+  };
+  split.addEventListener("pointermove", move);
+  split.addEventListener("pointerup", up);
+  split.addEventListener("pointercancel", up);
+}
+
 for (const split of app.querySelectorAll(".sp-split")) {
   split.addEventListener("pointerdown", (event) => {
+    if (app.classList.contains("sp-qto")) {
+      dragQtoSplit(split, event);
+      return;
+    }
     const index = Number(split.dataset.split);
     // The open views on either side: with the model's closed, the first splitter stands between the sheet and the table.
     const left = panes.slice(0, index + 1).reverse().find((pane) => !pane.hidden);

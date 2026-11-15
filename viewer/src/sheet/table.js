@@ -60,7 +60,7 @@ export function groupColours(groups) {
 }
 
 /** What a dragged column carries: `{ key, from }`, from "head" (a header) or "list" (the properties). */
-const DRAG_TYPE = "application/x-mv-column";
+export const DRAG_TYPE = "application/x-mv-column";
 
 /**
  * `columns` in the person's `order` (keys): those it names first, as it names
@@ -145,7 +145,7 @@ const GEAR = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"
  * options: `t(sv, en)` for its texts, and the four callbacks above.
  */
 export function createTable(container, {
-  t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {}, onColours = () => {},
+  t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {}, onColours = () => {}, onMissing = () => {},
 }) {
   const root = document.createElement("div");
   root.className = "tb-root";
@@ -471,8 +471,9 @@ export function createTable(container, {
    * other columns are shown or hidden.
    */
   function place(key, before) {
-    if (key === before) {
-      return;
+    // A property of an element the table has no column for (dragged from the properties panel): nothing to show.
+    if (key === before || !allColumns.some((c) => c.key === key)) {
+      return false;
     }
     hiddenColumns = new Set(hiddenColumns);
     hiddenColumns.delete(key);
@@ -485,6 +486,7 @@ export function createTable(container, {
     if (!columnsPanel.hidden) {
       renderColumns();
     }
+    return true;
   }
 
   /** Groups on `key` too, innermost: a column dropped on Gruppera. */
@@ -839,7 +841,33 @@ export function createTable(container, {
     clearMarks();
     const { th, before } = dropSpot(event);
     // Past the last header: last.
-    place(data.key, th ? before : null);
+    if (!place(data.key, th ? before : null)) {
+      onMissing(data.key);
+    }
+  });
+
+  // Anywhere on the rows: the column goes last, as onto the end of the header.
+  scroll.addEventListener("dragover", (event) => {
+    if (isColumnDrag(event) && !head.contains(event.target)) {
+      event.preventDefault();
+      scroll.classList.add("tb-drop-here");
+    }
+  });
+  scroll.addEventListener("dragleave", (event) => {
+    if (!scroll.contains(event.relatedTarget)) {
+      scroll.classList.remove("tb-drop-here");
+    }
+  });
+  scroll.addEventListener("drop", (event) => {
+    const data = dragged(event);
+    scroll.classList.remove("tb-drop-here");
+    if (data && !head.contains(event.target)) {
+      event.preventDefault();
+      clearMarks();
+      if (!place(data.key, null)) {
+        onMissing(data.key);
+      }
+    }
   });
 
   const bar = $(".tb-bar");
@@ -860,6 +888,9 @@ export function createTable(container, {
     if (data) {
       event.preventDefault();
       event.stopPropagation();
+      if (!allColumns.some((c) => c.key === data.key)) {
+        onMissing(data.key);
+      }
       groupOn(data.key);
     }
   });
@@ -926,6 +957,18 @@ export function createTable(container, {
       scroll.scrollTop = 0;
       columnsPanel.hidden = true;
       render();
+    },
+    /** Shows the column `key` last (a property double-clicked in the properties panel); false when the table has none. */
+    addColumn(key) {
+      return place(key, null) !== false;
+    },
+    /** The keys of the columns on screen, and of the columns the table has at all. */
+    get shownKeys() {
+      derive();
+      return new Set(columns.map((c) => c.key));
+    },
+    get knownKeys() {
+      return new Set(allColumns.map((c) => c.key));
     },
     /** The same columns with other rows (the sheet's only, or all of them). */
     setRows(nextRows, nextEmpty = emptyText) {

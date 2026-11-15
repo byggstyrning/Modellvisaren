@@ -48,6 +48,54 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-split::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: var(--sp-border); }
 .sp-split:hover::after { left: 2px; width: 3px; background: var(--sp-accent); }
 
+/*
+ * The take-off layout, in a plain browser (sheet-page.js sp-qto), as Solibri lays one out: the model (and the
+ * sheet, when one is open) on top with the picked element's properties at its right, the table under all of
+ * them, a splitter between. --sp-table-h is the table's height, set by that splitter.
+ */
+.sp-root.sp-qto {
+  display: grid;
+  grid-template-columns: 0 0 minmax(0, 1fr) 340px;
+  grid-template-rows: minmax(120px, 1fr) 7px minmax(120px, var(--sp-table-h, 42%));
+  grid-template-areas: "sheet split0 model props" "split1 split1 split1 split1" "table table table table";
+}
+.sp-root.sp-qto.sp-with-sheet { grid-template-columns: minmax(0, var(--sp-sheet-fr, 1fr)) 7px minmax(0, var(--sp-model-fr, 1fr)) 340px; }
+.sp-qto .sp-sheet { grid-area: sheet; min-width: 0; }
+.sp-qto .sp-split[data-split="0"] { grid-area: split0; }
+.sp-qto .sp-model { grid-area: model; min-width: 0; }
+.sp-qto .sp-props { grid-area: props; min-width: 0; }
+.sp-qto .sp-split[data-split="1"] { grid-area: split1; cursor: row-resize; }
+.sp-qto .sp-split[data-split="1"]::after { left: 0; right: 0; top: 3px; bottom: auto; width: auto; height: 1px; }
+.sp-qto .sp-split[data-split="1"]:hover::after { left: 0; top: 2px; width: auto; height: 3px; }
+.sp-qto .sp-table { grid-area: table; min-width: 0; border-top: 0; }
+.sp-root.sp-dragging-v { cursor: row-resize; }
+.sp-root.sp-dragging-v .sp-pane, .sp-root.sp-dragging .sp-props { pointer-events: none; }
+
+/* The picked element's properties (props-panel.js). */
+.sp-props { position: relative; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--sp-border); background: var(--sp-solid); }
+.pp-root { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.pp-search { min-width: 0; width: 150px; }
+.pp-title { padding: 8px 10px; border-bottom: 1px solid var(--sp-border); }
+.pp-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-sub { color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-list { flex: 1 1 0; min-height: 0; overflow: auto; padding-bottom: 12px; }
+.pp-empty, .pp-none { padding: 16px 12px; color: var(--sp-muted); }
+.pp-set-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px; font-weight: 600; cursor: pointer; background: var(--sp-head); border-bottom: 1px solid var(--sp-border); position: sticky; top: 0; z-index: 1; }
+.pp-set-head:hover { background: var(--sp-hover); }
+.pp-chevron { width: 10px; color: var(--sp-muted); }
+.pp-count { color: var(--sp-muted); font-weight: 400; }
+.pp-prop { display: grid; grid-template-columns: 14px minmax(0, 42%) minmax(0, 1fr); gap: 6px; align-items: baseline; padding: 3px 8px 3px 6px; cursor: grab; border-bottom: 1px solid transparent; }
+.pp-prop:hover { background: var(--sp-hover); }
+.pp-prop:active { cursor: grabbing; }
+.pp-grip { color: var(--sp-muted); font-size: 11px; }
+.pp-key { color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.pp-prop.pp-shown .pp-key { color: var(--sp-accent); }
+.pp-prop.pp-shown .pp-grip::before { content: ""; }
+.pp-prop.pp-unknown { opacity: 0.5; }
+.tb-scroll.tb-drop-here { outline: 2px dashed var(--sp-accent); outline-offset: -3px; }
+.sp-note { color: var(--sp-accent); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
 .sp-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 36px; padding: 0 8px; border-bottom: 1px solid var(--sp-border); white-space: nowrap; overflow: hidden; }
 .sp-grow { flex: 1 1 0; }
 .sp-count, .sp-sheet-info { color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; }

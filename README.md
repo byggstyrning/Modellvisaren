@@ -514,6 +514,15 @@ in a plain browser the page has its own *Öppna IFC…* (one or more files, adde
 dropped anywhere on it, and *Stäng* closes them all. The files are read in slices straight from disk, nothing is
 uploaded. In the app none of this is on the page: the app opens the files.
 
+In a plain browser the page is laid out as Solibri lays out a take-off: the model on top (the sheet beside it when
+one is open), the picked element's properties at its right, and the table under them, with a splitter between
+whose place is kept. Click an element in the model or a row of the table and the properties panel lists every
+attribute and property of it, set by set in the table's order (BIP, bipkoder.se, BaseQuantities, Material, then
+the rest), with a search. Drag a property onto the table's header (or anywhere on its rows: last) to make it a
+column, or onto *Gruppera* to group on it; a double-click adds it last. What is a column already is marked; a
+property the table has no column for (the element is of another class than the table's) is dimmed, and a drop of
+it says so. `?layout=app` gives the browser the app's side-by-side layout instead (the canary checks that).
+
 ## Releasing
 
 Nothing runs on GitHub. A release is one command on the development machine, the same as for

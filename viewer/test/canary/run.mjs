@@ -885,7 +885,7 @@ try {
   await libPage.close();
 
   // The Ritning page (sheet.html): a sheet PDF, the model and a table of one class.
-  const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf`;
+  const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf&layout=app`;
   const ritning = await newPage({ url: sheetUrl });
   const sheetPage = ritning.page;
   const choose = async (key) => {
