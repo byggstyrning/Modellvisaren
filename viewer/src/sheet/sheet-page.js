@@ -88,11 +88,16 @@ app.innerHTML = `
   <div class="sp-split" data-split="0"></div>
   <section class="sp-pane sp-model" style="flex-grow:26">
     <div class="sp-fill" id="viewer"></div>
-    <div class="sp-hint sp-model-hint">${t("Öppna en IFC-modell.", "Open an IFC model.")}</div>
+    <div class="sp-hint sp-model-hint">${webview
+      ? t("Öppna en IFC-modell.", "Open an IFC model.")
+      : t("Öppna en eller flera IFC-modeller med Öppna IFC…, eller dra hit filerna.", "Open one or more IFC models with Open IFC…, or drag the files here.")}</div>
   </section>
   <div class="sp-split" data-split="1"></div>
   <section class="sp-pane sp-table" style="flex-grow:40">
     <div class="sp-bar">
+      ${webview ? "" : `<button type="button" class="sp-ifc-open" title="${t("Öppna en eller flera IFC-filer. De läggs till de som redan är öppna; filerna kan också dras hit.", "Open one or more IFC files. They are added to those already open; the files can be dragged here too.")}">${t("Öppna IFC…", "Open IFC…")}</button>
+      <input type="file" class="sp-ifc-file" accept=".ifc" multiple hidden />
+      <button type="button" class="sp-ifc-close" title="${t("Stäng alla modeller", "Close every model")}" disabled>${t("Stäng", "Close")}</button>`}
       <select class="sp-class" title="${t("IFC-klass", "IFC class")}"></select>
       <label class="sp-only"><input type="checkbox" class="sp-only-box" checked /> <span class="sp-only-text"></span></label>
       <span class="sp-count"></span>
@@ -453,6 +458,9 @@ function refreshClasses() {
     + (malls.length > 0 ? `<optgroup label="${t("Mallar", "Templates")}">${malls.map(option).join("")}</optgroup>` : "");
   select.disabled = classes.length === 0;
   $(".sp-model-hint").hidden = viewer.getModels().length > 0 || opening > 0;
+  if ($(".sp-ifc-close")) {
+    $(".sp-ifc-close").disabled = viewer.getModels().length === 0 && opening === 0;
+  }
   const found = classes.find((c) => c.key === wanted) ?? classes[0];
   select.value = found ? found.key : "";
   if (found && (found.key !== current.key || found.count !== current.count)) {
@@ -1015,6 +1023,47 @@ tablePane.addEventListener("drop", (event) => {
     void openMall(file);
   }
 });
+
+// In a plain browser there is no app to open models: the page opens the person's own files, read in
+// slices straight from disk (sources.js `{ file }`), each added to those already open. In the app the
+// app does this (its Öppna IFC and its drop), so none of it is there.
+let localOpened = 0;
+function openIfcs(files) {
+  const ifcs = [...files].filter((f) => /\.ifc$/i.test(f.name));
+  for (const file of ifcs) {
+    opening++;
+    $(".sp-model-hint").hidden = true;
+    viewer.open({ id: `local-${++localOpened}`, name: file.name, file }).catch(() => {
+      // Already told: the viewer's "failed" event is posted above.
+    });
+  }
+  if (ifcs.length > 0) {
+    refreshClasses();
+    describe();
+  }
+  return ifcs.length;
+}
+if (!webview) {
+  $(".sp-ifc-open").addEventListener("click", () => $(".sp-ifc-file").click());
+  $(".sp-ifc-file").addEventListener("change", (event) => {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = "";
+    openIfcs(files);
+  });
+  $(".sp-ifc-close").addEventListener("click", () => receive({ type: "close" }));
+  // IFC files dropped anywhere on the page; a workbook on the table is still a mall (above).
+  window.addEventListener("dragover", (event) => {
+    if (carriesFiles(event)) {
+      event.preventDefault();
+    }
+  });
+  window.addEventListener("drop", (event) => {
+    if (carriesFiles(event)) {
+      event.preventDefault();
+      openIfcs(event.dataTransfer?.files ?? []);
+    }
+  });
+}
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && pick) {
     setPick(null, "table");

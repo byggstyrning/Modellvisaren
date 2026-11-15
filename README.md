@@ -508,8 +508,11 @@ loads that model as if the app had told it to. What the page would send to the a
 and kept in `window.bench.sent`; `window.bench.receive` plays the app's side. Build the viewer first — the bench
 serves `app\Assets\viewer\`. It never ships.
 
-With a sheet PDF among the files (`node viewer\harness.mjs model.ifc sheet.pdf`) it also prints the URL of the
-Ritning page (`sheet.html?model=…&sheet=…`), which keeps its state in the browser's localStorage there.
+It also prints the URL of the Ritning page (`sheet.html?model=…&sheet=…`), which keeps its state in the
+browser's localStorage there. Without any file (`node viewer\harness.mjs`) open `http://127.0.0.1:5180/sheet.html`:
+in a plain browser the page has its own *Öppna IFC…* (one or more files, added to those open), takes IFC files
+dropped anywhere on it, and *Stäng* closes them all. The files are read in slices straight from disk, nothing is
+uploaded. In the app none of this is on the page: the app opens the files.
 
 ## Releasing
 
