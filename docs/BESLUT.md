@@ -880,3 +880,19 @@ it to keep in step. Chosen with the user: build the take-off into that table. Wh
 
 **Not built:** the BIP columns in a mall (no IFC holds them, and the quantity pipeline reads the mall as IfcCSV
 paths); a colour column in the export; colours chosen by hand.
+
+## 28 · Grouping merges rows, from an icon in each header
+
+**Asked (2026-11-16):** no *Gruppera* bar; an icon in every column's header to group on it, and grouping that
+merges the rows with the same value into one, the other columns showing all their values in one cell and the
+quantities summed, as Solibri's take-off does.
+
+**Decided.** The icon toggles the column in the grouping; several make a row one combination of their values,
+a flat list (rows.js `mergedList` over the innermost groups), not a tree of headings. A merged row shows, per
+column, the sum where the table sums the column (summedColumns: lengths, areas, volumes, the count) and else the
+distinct values (`distinctOf`), the first four and how many more. That is the export's rule for a grouped table
+(ifccsv.js designOf: SUM and CONCAT), so what is seen is what is written. The grouping is kept as before
+(`groupBy` in the layout), so malls, Färga and the export are unchanged. *Färga*, the search and the gear moved
+into the table pane's bar (`toolbar`); *Fäll ut alla*/*Fäll ihop alla* went with the bar.
+
+**Not done.** A value written as text with its unit (`163.91 kg`) is not a number, so it is listed, not summed.

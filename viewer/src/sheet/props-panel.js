@@ -1,8 +1,8 @@
 /**
  * The properties of the element picked, as Solibri's Info panel beside its
  * take-off: every attribute and property of the one element, set by set, to
- * scroll through, search, and drag onto the table, where it becomes a column
- * (or onto Gruppera, which groups on it). A double-click does the same as a
+ * scroll through, search, and drag onto the table, where it becomes a column.
+ * A double-click does the same as a
  * drag to the end of the header.
  *
  * It is drawn from the element's row as the table has it (rows.js): the same
@@ -32,7 +32,7 @@ export function createPropsPanel(container, { t, onAdd = () => {} }) {
     </div>
     <div class="pp-title"></div>
     <div class="pp-list"></div>
-    <div class="pp-empty">${t("Klicka på ett objekt i 3D eller i tabellen. Dra sedan en egenskap härifrån till tabellen för att göra den till en kolumn, eller till Gruppera för att gruppera på den.", "Click an element in 3D or in the table. Then drag a property from here onto the table to make it a column, or onto Group to group by it.")}</div>`;
+    <div class="pp-empty">${t("Klicka på ett objekt i 3D eller i tabellen. Dra sedan en egenskap härifrån till tabellen för att göra den till en kolumn. Ikonen i en kolumns rubrik grupperar på den.", "Click an element in 3D or in the table. Then drag a property from here onto the table to make it a column. The icon in a column's header groups by it.")}</div>`;
   container.append(root);
   const $ = (selector) => root.querySelector(selector);
   const list = $(".pp-list");
@@ -78,7 +78,7 @@ export function createPropsPanel(container, { t, onAdd = () => {} }) {
         ${open ? props.map(({ column, value }) => {
           const state = data.shown.has(column.key) ? " pp-shown" : data.known.has(column.key) ? "" : " pp-unknown";
           const tip = data.known.has(column.key)
-            ? t("Dra till tabellen för en kolumn, eller till Gruppera. Dubbelklicka för att lägga den sist.", "Drag onto the table for a column, or onto Group. Double-click to add it last.")
+            ? t("Dra till tabellen för en kolumn. Dubbelklicka för att lägga den sist.", "Drag onto the table for a column. Double-click to add it last.")
             : t("Tabellen har ingen sådan kolumn: välj en klass i listan som har den, eller Hela byggnaden.", "The table has no such column: choose a class in the list that has it, or the whole building.");
           return `<div class="pp-prop${state}" draggable="true" data-key="${escapeHtml(column.key)}" title="${escapeHtml(tip)}">
             <span class="pp-grip">⠿</span><span class="pp-key">${escapeHtml(column.name)}</span><span class="pp-value">${escapeHtml(formatCell(value))}</span>

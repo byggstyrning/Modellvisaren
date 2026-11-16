@@ -209,6 +209,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .tb-group-name { font-size: 10.5px; color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; }
 .tb-column-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .tb-chevron { display: inline-block; width: 16px; cursor: pointer; }
+/* Grouping is the icon in a header (table.js toggleGroup): rows with the same value merge into one. */
+.tb-th { position: relative; padding-left: 26px; }
+.tb-group-toggle { all: unset; position: absolute; left: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 1px; padding: 3px; border-radius: 4px; color: var(--sp-muted); opacity: 0.55; cursor: pointer; }
+.tb-th:hover .tb-group-toggle { opacity: 1; }
+.tb-group-toggle:hover { background: var(--sp-hover); color: var(--sp-text); opacity: 1; }
+.tb-group-toggle.tb-on { opacity: 1; color: var(--sp-accent); background: var(--sp-lit); }
+.tb-group-at { font-size: 9px; font-weight: 700; line-height: 1; }
+.tb-tools, .sp-table-tools { display: inline-flex; align-items: center; gap: 6px; }
+.tb-tools .tb-search { width: 140px; }
+/* A merged row: one per value (or combination) grouped on, its quantities summed, its other values listed. */
+.tb-merged .tb-cell { font-weight: 400; }
+.tb-merged .tb-first { display: flex; align-items: center; gap: 2px; }
+.tb-merged .tb-merged-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tb-merged .tb-number .tb-merged-text { text-align: right; }
+.tb-merged .tb-n { flex: 0 0 auto; margin-right: 6px; padding: 0 6px; border-radius: 8px; line-height: 16px; font-size: 11px; color: var(--sp-muted); background: var(--sp-hover); }
+.tb-merged .tb-swatch { margin-right: 4px; }
 .tb-value { font-weight: 600; }
 .tb-pin { position: sticky; right: 0; z-index: 1; flex: 0 0 auto; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 8px; background: var(--sp-solid); border-left: 1px solid var(--sp-border); }
 .tb-head .tb-pin, .tb-total .tb-pin { background: var(--sp-head); flex-direction: row; cursor: default; }

@@ -109,6 +109,7 @@ app.innerHTML = `
       <label class="sp-only"><input type="checkbox" class="sp-only-box" checked /> <span class="sp-only-text"></span></label>
       <span class="sp-count"></span>
       <span class="sp-grow"></span>
+      <span class="sp-table-tools"></span>
       <span class="sp-saved" hidden><span class="sp-saved-text"></span><button type="button" class="sp-reveal" hidden>${t("Visa i mappen", "Show in folder")}</button></span>
       <span class="sp-mall-note" hidden></span>
       <span class="sp-note" hidden></span>
@@ -202,6 +203,8 @@ const sheet = createSheetView(document.getElementById("sheet"), {
 
 const table = createTable(document.getElementById("table"), {
   t,
+  // Färga, the search and the gear stand in the table pane's own bar: the table has no bar of its own (user, 2026-11-16).
+  toolbar: $(".sp-table-tools"),
   onPick: (next) => setPick(next, "table"),
   onCheck(guids, on) {
     checked = new Set(checked);

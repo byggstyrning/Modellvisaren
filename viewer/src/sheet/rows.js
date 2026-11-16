@@ -590,6 +590,57 @@ export function rowsInOrder(rows, groups) {
 }
 
 /**
+ * The innermost groups of `groups` (groupRows), in the order the tree lists
+ * them: one each of every combination of the values grouped on. These are
+ * the rows of a take-off, as Solibri merges them.
+ */
+export function innermostGroups(groups) {
+  return groups.flatMap((g) => (g.groups.length > 0 ? innermostGroups(g.groups) : [g]));
+}
+
+/**
+ * What a table grouped as a take-off draws: one merged row per innermost
+ * group (`{ kind: "group", group, depth: 0 }`), the elements under it while its
+ * key is in `expanded`. Sorted on a summed column, the merged rows are sorted
+ * by their sums across the whole table; on any other column they keep the
+ * tree's order, which sorts on the grouped values.
+ */
+export function mergedList(groups, expanded, sort = null, summed = new Set()) {
+  let merged = innermostGroups(groups);
+  if (sort && summed.has(sort.column)) {
+    const sign = sort.desc ? -1 : 1;
+    merged = [...merged].sort((a, b) => sign * ((a.sums[sort.column] ?? 0) - (b.sums[sort.column] ?? 0)));
+  }
+  const out = [];
+  for (const group of merged) {
+    out.push({ kind: "group", group, depth: 0 });
+    if (expanded.has(group.key)) {
+      for (const row of group.rows) {
+        out.push({ kind: "row", row, depth: 1 });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The different values `rows` hold in the column `key`, each once (as it is
+ * shown), in order, without the empty: what a merged row shows in a column
+ * that is neither grouped on nor summed - all its values in one cell.
+ */
+export function distinctOf(rows, key) {
+  const seen = new Map();
+  for (const row of rows) {
+    const value = row.values[key];
+    const text = formatCell(value);
+    if (text !== "" && !seen.has(text)) {
+      seen.set(text, value);
+    }
+  }
+  return [...seen.values()].sort(compareValues);
+}
+
+/**
  * What the table draws, top to bottom: `{ kind: "group", group }` and
  * `{ kind: "row", row, depth }`, a group's content only while its key is in
  * `expanded`. Without groups, the rows.

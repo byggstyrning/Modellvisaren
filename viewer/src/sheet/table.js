@@ -12,12 +12,14 @@
  */
 
 import {
-  allGroupKeys, displayList, filterRows, formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns,
+  distinctOf, filterRows, formatCell, groupPath, groupRows, mergedList, numericColumns, rowsInOrder, sortRows, summedColumns,
   sumsOf,
 } from "./rows.js";
 import { FORMAT_PRESETS, formatterOf, formattersOf } from "./format.js";
 
 const ROW = 28;
+/** Values a merged row's cell lists before it says how many more there are; all of them are in its hover. */
+const MERGED_SHOWN = 4;
 const WIDTH = 150;
 const FIRST_WIDTH = 250;
 const PIN_WIDTH = 68;
@@ -137,29 +139,37 @@ export function lineLayout(columns, summed, room = 0) {
 
 const EYE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.5 13.5 13.5 2.5" stroke="currentColor" stroke-width="1.4"/></svg>';
+/** Group on this column (the header's icon): rows with the same value merge into one. */
+const GROUP_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3h12M2 8h12M2 13h12" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5 5.5 8 3l3 2.5M5 10.5 8 13l3-2.5" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>';
 const GEAR = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M9.1 1l.4 1.9c.4.1.8.3 1.200.5l1.600-1 1.300 1.300-1 1.600c.2.4.4.8.5 1.200l1.900.4v1.900l-1.900.4c-.1.4-.3.8-.5 1.200l1 1.600-1.300 1.300-1.600-1c-.4.2-.8.4-1.200.5L9.100 15H7l-.5-1.900c-.4-.1-.8-.3-1.200-.5l-1.600 1-1.300-1.300 1-1.600c-.2-.4-.4-.8-.5-1.200L1 9.100V7l1.900-.5c.1-.4.3-.8.5-1.200l-1-1.600 1.300-1.300 1.600 1c.4-.2.8-.4 1.200-.5L7 1h2.100ZM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>';
 
 /**
  * Puts a table in `container`, which it fills.
  *
- * options: `t(sv, en)` for its texts, and the four callbacks above.
+ * options: `t(sv, en)` for its texts, the callbacks above, and `toolbar`: an
+ * element of the host's to put the table's own controls in (Färga, the search,
+ * the gear), so the table needs no bar of its own; without one it has a bar.
+ *
+ * GROUPING IS A TAKE-OFF, as in Solibri (user, 2026-11-16): the icon in a
+ * column's header groups on it, and the rows with the same value - the same
+ * combination, grouped on several - merge into one. In that row a summed
+ * column (a quantity) shows its sum and any other column every value its
+ * elements have, in one cell: the rules the export writes a grouped table by
+ * (ifccsv.js designOf: SUM and CONCAT). A merged row folds out to its elements.
  */
 export function createTable(container, {
   t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {}, onColours = () => {}, onMissing = () => {},
+  toolbar = null,
 }) {
   const root = document.createElement("div");
   root.className = "tb-root";
   root.innerHTML = `
     <div class="tb-bar">
-      <span class="tb-label">${t("Gruppera", "Group")}</span>
-      <span class="tb-chips"></span>
-      <select class="tb-add" title="${t("Gruppera på en kolumn till", "Group by one more column")}"></select>
-      <button type="button" class="tb-open">${t("Fäll ut alla", "Expand all")}</button>
-      <button type="button" class="tb-shut">${t("Fäll ihop alla", "Collapse all")}</button>
-      <button type="button" class="tb-colour" title="${t("Färga varje grupp i modellen", "Colour every group in the model")}">${t("Färga", "Colour")}</button>
-      <span class="tb-grow"></span>
-      <input type="search" class="tb-search" placeholder="${t("Sök…", "Search…")}" />
-      <button type="button" class="tb-gear" title="${t("Kolumner", "Columns")}">${GEAR}</button>
+      <span class="tb-tools">
+        <button type="button" class="tb-colour" title="${t("Färga varje ihopslagen rad i modellen", "Colour every merged row in the model")}">${t("Färga", "Colour")}</button>
+        <input type="search" class="tb-search" placeholder="${t("Sök…", "Search…")}" />
+        <button type="button" class="tb-gear" title="${t("Kolumner", "Columns")}">${GEAR}</button>
+      </span>
     </div>
     <div class="tb-main">
       <div class="tb-columns" hidden>
@@ -169,8 +179,8 @@ export function createTable(container, {
           <button type="button" class="tb-columns-none">${t("Dölj alla", "Hide all")}</button>
         </div>
         <div class="tb-columns-tip">${t(
-          "Dra en egenskap till tabellens rubrik för att lägga den där, eller till Gruppera för att gruppera på den. Dra en rubrik hit för att dölja den.",
-          "Drag a property onto the table's header to put it there, or onto Group to group by it. Drag a header here to hide it.",
+          "Dra en egenskap till tabellens rubrik för att lägga den där. Ikonen i en rubrik grupperar på kolumnen. Dra en rubrik hit för att dölja den.",
+          "Drag a property onto the table's header to put it there. The icon in a header groups by the column. Drag a header here to hide it.",
         )}</div>
         <div class="tb-columns-list"></div>
         <datalist class="tb-format-presets">${FORMAT_PRESETS.map((p) => `<option value="${escape(p.text)}">${escape(t(p.sv, p.en))}</option>`).join("")}</datalist>
@@ -184,11 +194,16 @@ export function createTable(container, {
     </div>`;
   container.append(root);
   const $ = (selector) => root.querySelector(selector);
+  // The controls into the host's bar, where it has one: the table is then the header and the rows alone.
+  const tools = $(".tb-tools");
+  if (toolbar) {
+    toolbar.append(tools);
+    $(".tb-bar").remove();
+  }
+  const find = (selector) => root.querySelector(selector) ?? tools.querySelector(selector);
   // The presets' list is named for the fields that offer it: an id of its own, as two tables can be on a page.
   const presetsId = `tb-format-presets-${Math.random().toString(36).slice(2)}`;
   $(".tb-format-presets").id = presetsId;
-  const chips = $(".tb-chips");
-  const add = $(".tb-add");
   const scroll = $(".tb-scroll");
   const head = $(".tb-head");
   const total = $(".tb-total");
@@ -248,6 +263,8 @@ export function createTable(container, {
   let widths = [];
   let labelSpan = 1;
   let sumInLabel = false;
+  /** A merged row's cells as drawn, by group key then column key: worked out once, as the row comes into view. */
+  let mergedCells = new Map();
   /** The row a Shift+click on a checkbox ranges from. */
   let checkAnchor = null;
 
@@ -263,6 +280,34 @@ export function createTable(container, {
     return typeof out === "number" ? formatCell(out) : String(out);
   }
 
+  /**
+   * What a merged row (a group) shows in the column `key`: its sum where the
+   * column is summed, else every value its elements have, each once - the
+   * first few, and how many more (all of them in its hover).
+   */
+  function mergedCell(group, key) {
+    let mine = mergedCells.get(group.key);
+    if (!mine) {
+      mine = new Map();
+      mergedCells.set(group.key, mine);
+    }
+    if (mine.has(key)) {
+      return mine.get(key);
+    }
+    let out;
+    if (summed.has(key)) {
+      const text = shownValue(key, group.sums[key]);
+      out = { text, title: text };
+    } else {
+      const values = distinctOf(group.rows, key).map((v) => shownValue(key, v));
+      const text = values.length <= MERGED_SHOWN ? values.join(", ")
+        : `${values.slice(0, MERGED_SHOWN).join(", ")} ${t(`+${values.length - MERGED_SHOWN} till`, `+${values.length - MERGED_SHOWN} more`)}`;
+      out = { text, title: values.join("\n") };
+    }
+    mine.set(key, out);
+    return out;
+  }
+
   function derive() {
     columns = inOrder(allColumns.filter((c) => !hiddenColumns.has(c.key)), order);
     groupBy = groupBy.filter((key) => allColumns.some((c) => c.key === key));
@@ -273,7 +318,8 @@ export function createTable(container, {
     numeric = numericColumns(columns, rows);
     shown = sortRows(filterRows(rows, columns, query), sort);
     groups = groupRows(shown, groupBy, summed, sort);
-    list = displayList(shown, groups, expanded);
+    list = groupBy.length > 0 ? mergedList(groups, expanded, sort, summed) : shown.map((row) => ({ kind: "row", row, depth: 0 }));
+    mergedCells = new Map();
     totals = sumsOf(shown, summed);
     laidFor = scroll.clientWidth;
     ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor));
@@ -339,8 +385,12 @@ export function createTable(container, {
     head.innerHTML = columns.map((c, i) => {
       const arrow = sort?.column === c.key ? (sort.desc ? " ▼" : " ▲") : "";
       const format = formats[c.key] ? `<span class="tb-format-mark" aria-hidden="true">ƒ</span>` : "";
+      const at = groupBy.indexOf(c.key);
+      const icon = `<button type="button" class="tb-group-toggle${at >= 0 ? " tb-on" : ""}" data-group-key="${escape(c.key)}" draggable="false" title="${at >= 0
+        ? t("Grupperad: klicka för att sluta gruppera på kolumnen", "Grouped: click to stop grouping by the column")
+        : t("Gruppera: slå ihop raderna som har samma värde i kolumnen", "Group: merge the rows with the same value in the column")}">${GROUP_ICON}${at >= 0 && groupBy.length > 1 ? `<span class="tb-group-at">${at + 1}</span>` : ""}</button>`;
       return cell(
-        `<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
+        `${icon}<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
         widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}`, formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c),
       ).replace('class="tb-cell', `data-sort="${escape(c.key)}" draggable="true" class="tb-cell`);
     }).join("") + `<div class="tb-pin tb-th" style="width:${PIN_WIDTH}px">
@@ -363,16 +413,20 @@ export function createTable(container, {
       const entry = list[i];
       if (entry.kind === "group") {
         const g = entry.group;
-        const column = allColumns.find((c) => c.key === g.column);
         const open = expanded.has(g.key);
         const allLit = g.guids.length > 0 && g.guids.every((guid) => lit.has(guid));
         const swatch = colourOf.has(g.key) ? `<span class="tb-swatch" style="background:${colourOf.get(g.key)}"></span>` : "";
-        const label = `<span class="tb-chevron">${open ? "⌄" : "›"}</span>${swatch}<span class="tb-muted">${escape(column?.name ?? "")}:</span> `
-          + `<span class="tb-value">${g.value === "" ? t("(saknas)", "(none)") : escape(shownValue(g.column, g.raw))}</span>`
-          + `<span class="tb-muted"> · ${g.guids.length} ${escape(unit)}</span>`;
-        html += `<div class="tb-row tb-group${allLit ? " tb-lit" : ""}" data-group="${escape(g.key)}">`
-          + labelCell(label, g.sums, "tb-group-label", g.value).replace('style="', `style="padding-left:${8 + g.depth * 16}px;`)
-          + sumCells(g.sums, labelSpan)
+        const lead = `<span class="tb-chevron" title="${t("Visa elementen", "Show the elements")}">${open ? "⌄" : "›"}</span>${swatch}`;
+        // What the row is a merge of, the values grouped on: also when a column grouped on is not shown.
+        const label = groupBy.map((k) => formatCell(g.rows[0]?.values[k]) || t("(saknas)", "(none)")).join(" + ");
+        html += `<div class="tb-row tb-group tb-merged${allLit ? " tb-lit" : ""}" data-group="${escape(g.key)}" data-label="${escape(label)}">`
+          + columns.map((c, k) => {
+            const { text, title } = mergedCell(g, c.key);
+            const count = `<span class="tb-n" title="${t("Element i raden", "Elements in the row")}">${g.guids.length}</span>`;
+            const inner = `${k === 0 ? lead + count : ""}<span class="tb-merged-text">${escape(text)}</span>`;
+            return cell(inner, widths[k], `${numeric.has(c.key) ? "tb-number" : ""}${k === 0 ? " tb-first" : ""}`, title)
+              .replace('style="', `data-column="${k}" style="`);
+          }).join("")
           + pin(g.guids, `g:${g.key}`)
           + "</div>";
       } else {
@@ -396,21 +450,9 @@ export function createTable(container, {
     }
   }
 
+  /** Färga can colour only merged rows: there are some while the table is grouped. */
   function renderBar() {
-    chips.innerHTML = groupBy.map((key) => {
-      const c = allColumns.find((column) => column.key === key);
-      return `<span class="tb-chip" title="${escape(c ? columnLabel(c) : "")}">${escape(c?.name ?? "")}<button type="button" data-ungroup="${escape(key)}" aria-label="${t("Ta bort", "Remove")}">×</button></span>`;
-    }).join("");
-    const byGroup = new Map();
-    for (const c of allColumns) {
-      if (!groupBy.includes(c.key)) {
-        byGroup.set(c.group, [...(byGroup.get(c.group) ?? []), c]);
-      }
-    }
-    add.innerHTML = `<option value="">+ ${t("kolumn…", "column…")}</option>`
-      + [...byGroup].map(([group, members]) => `<optgroup label="${escape(group)}">${members.map((c) => `<option value="${escape(c.key)}">${escape(c.name)}</option>`).join("")}</optgroup>`).join("");
-    $(".tb-open").disabled = $(".tb-shut").disabled = groupBy.length === 0;
-    const colourButton = $(".tb-colour");
+    const colourButton = find(".tb-colour");
     colourButton.disabled = groupBy.length === 0;
     colourButton.classList.toggle("tb-on", colouring && groupBy.length > 0);
   }
@@ -439,7 +481,7 @@ export function createTable(container, {
    * The properties as a tree, a set at a time, in the order the host gave the
    * columns (rows.js: the attributes, then Pset BIP, bipkoder.se,
    * BaseQuantities and Material, then the other sets). Each property is dragged
-   * by its grip onto the header or onto Gruppera; its checkbox shows or hides
+   * by its grip onto the header; its checkbox shows or hides
    * it where it stands.
    */
   function renderColumns() {
@@ -457,7 +499,7 @@ export function createTable(container, {
         const heading = c.group === set ? "" : `<div class="tb-columns-set">${escape(c.group)}<span class="tb-muted"> · ${sizes.get(c.group)}</span></div>`;
         set = c.group;
         return `${heading}<div class="tb-columns-item${hiddenColumns.has(c.key) ? "" : " tb-shown"}">`
-          + `<span class="tb-grip" draggable="true" data-drag-key="${escape(c.key)}" title="${t("Dra till rubriken eller till Gruppera", "Drag onto the header or onto Group")}">⠿</span>`
+          + `<span class="tb-grip" draggable="true" data-drag-key="${escape(c.key)}" title="${t("Dra till rubriken", "Drag onto the header")}">⠿</span>`
           + `<label><input type="checkbox" data-column-key="${escape(c.key)}"${hiddenColumns.has(c.key) ? "" : " checked"} /> ${escape(c.name)}</label>`
           + `<input type="text" class="tb-format${hint.bad ? " tb-bad" : ""}" data-format-key="${escape(c.key)}" list="${presetsId}" spellcheck="false" placeholder="ƒ" value="${escape(format)}" title="${escape(hint.title)}" /></div>`;
       })
@@ -489,13 +531,16 @@ export function createTable(container, {
     return true;
   }
 
-  /** Groups on `key` too, innermost: a column dropped on Gruppera. */
-  function groupOn(key) {
-    if (groupBy.includes(key) || !allColumns.some((c) => c.key === key)) {
+  /**
+   * Groups on `key` too (innermost), or no longer: a click on the icon in its
+   * header. Grouped on several, a row is one combination of their values.
+   */
+  function toggleGroup(key) {
+    if (!allColumns.some((c) => c.key === key)) {
       return;
     }
-    groupBy = [...groupBy, key];
-    // A new grouping starts collapsed, so the groups are the overview.
+    groupBy = groupBy.includes(key) ? groupBy.filter((k) => k !== key) : [...groupBy, key];
+    // Merged rows start folded: they are the take-off.
     expanded = new Set();
     layoutChanged();
     render();
@@ -616,18 +661,16 @@ export function createTable(container, {
         render();
         return;
       }
+      // A click on a merged row lights its elements; its chevron, or a double-click, folds them out.
       const guids = guidsOf(`g:${key}`);
-      const column = allColumns.find((c) => list.find((e) => e.kind === "group" && e.group.key === key)?.group.column === c.key);
-      const value = list.find((e) => e.kind === "group" && e.group.key === key)?.group.value ?? "";
-      // A click on a group lights its elements and opens it; a second click closes it again.
-      expanded = new Set(expanded);
-      if (expanded.has(key) && guids.every((g) => lit.has(g))) {
-        expanded.delete(key);
-      } else {
-        expanded.add(key);
-      }
-      onPick({ column: column ? columnLabel(column) : "", value, guids, guid: null });
-      render();
+      const group = list.find((e) => e.kind === "group" && e.group.key === key)?.group;
+      const grouped = groupBy.map((k) => allColumns.find((c) => c.key === k)).filter(Boolean);
+      onPick({
+        column: grouped.map((c) => c.name).join(" + "),
+        value: grouped.map((c) => formatCell(group?.rows[0]?.values[c.key])).join(" + "),
+        guids,
+        guid: null,
+      });
       return;
     }
     const row = target.closest("[data-guid]");
@@ -666,6 +709,11 @@ export function createTable(container, {
       onHide([...hidden], false);
       return;
     }
+    const toggle = target?.closest("[data-group-key]");
+    if (toggle) {
+      toggleGroup(toggle.dataset.groupKey);
+      return;
+    }
     const th = target?.closest("[data-sort]");
     if (th) {
       const key = th.dataset.sort;
@@ -675,44 +723,17 @@ export function createTable(container, {
     }
   });
 
-  chips.addEventListener("click", (event) => {
-    const button = event.target instanceof Element ? event.target.closest("[data-ungroup]") : null;
-    if (button) {
-      groupBy = groupBy.filter((key) => key !== button.dataset.ungroup);
-      expanded = new Set();
-      layoutChanged();
-      render();
-    }
-  });
-  add.addEventListener("change", () => {
-    if (add.value) {
-      groupBy = [...groupBy, add.value];
-      // A new grouping starts collapsed, so the groups are the overview.
-      expanded = new Set();
-      layoutChanged();
-      render();
-    }
-  });
-  $(".tb-open").addEventListener("click", () => {
-    derive();
-    expanded = new Set(allGroupKeys(groups));
-    render();
-  });
-  $(".tb-shut").addEventListener("click", () => {
-    expanded = new Set();
-    render();
-  });
-  $(".tb-colour").addEventListener("click", () => {
+  find(".tb-colour").addEventListener("click", () => {
     colouring = !colouring;
     layoutChanged();
     render();
   });
-  $(".tb-search").addEventListener("input", (event) => {
+  find(".tb-search").addEventListener("input", (event) => {
     query = event.target.value;
     scroll.scrollTop = 0;
     render();
   });
-  $(".tb-gear").addEventListener("click", () => {
+  find(".tb-gear").addEventListener("click", () => {
     columnsPanel.hidden = !columnsPanel.hidden;
     if (!columnsPanel.hidden) {
       renderColumns();
@@ -765,9 +786,9 @@ export function createTable(container, {
   });
   // ------------------------------------------------------------ drag and drop
   //
-  // As in Solibri's take-off: a property is dragged from the list onto the header, where it is put, or onto
-  // Gruppera, which groups on it; a header is dragged along the header to move it, onto Gruppera, or back to
-  // the list to hide it. HTML drag and drop, so it works the same in the app's WebView2 and in a browser.
+  // As in Solibri's take-off: a property is dragged from the list onto the header, where it is put (or onto the
+  // rows: last); a header is dragged along the header to move it, or back to the list to hide it. Grouping is
+  // the icon in the header. HTML drag and drop, so it works the same in the app's WebView2 and in a browser.
   // While dragging, the data cannot be read (only its type), so what may drop where is said by the type.
 
   /** What is being dragged, as `{ key, from }`, read at the drop. */
@@ -870,31 +891,6 @@ export function createTable(container, {
     }
   });
 
-  const bar = $(".tb-bar");
-  bar.addEventListener("dragover", (event) => {
-    if (isColumnDrag(event)) {
-      event.preventDefault();
-      bar.classList.add("tb-drop-here");
-    }
-  });
-  bar.addEventListener("dragleave", (event) => {
-    if (!bar.contains(event.relatedTarget)) {
-      bar.classList.remove("tb-drop-here");
-    }
-  });
-  bar.addEventListener("drop", (event) => {
-    const data = dragged(event);
-    bar.classList.remove("tb-drop-here");
-    if (data) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!allColumns.some((c) => c.key === data.key)) {
-        onMissing(data.key);
-      }
-      groupOn(data.key);
-    }
-  });
-
   columnsPanel.addEventListener("dragover", (event) => {
     if (isColumnDrag(event)) {
       event.preventDefault();
@@ -953,7 +949,7 @@ export function createTable(container, {
       formatters = safeFormatters(formats);
       expanded = new Set();
       query = "";
-      $(".tb-search").value = "";
+      find(".tb-search").value = "";
       scroll.scrollTop = 0;
       columnsPanel.hidden = true;
       render();
