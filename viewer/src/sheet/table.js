@@ -140,8 +140,14 @@ export function lineLayout(columns, summed, room = 0) {
 const EYE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.5 13.5 13.5 2.5" stroke="currentColor" stroke-width="1.4"/></svg>';
 /** Group on this column (the header's icon): rows with the same value merge into one. */
-const GROUP_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3h12M2 8h12M2 13h12" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5 5.5 8 3l3 2.5M5 10.5 8 13l3-2.5" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>';
-const GEAR = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M9.1 1l.4 1.9c.4.1.8.3 1.200.5l1.600-1 1.300 1.300-1 1.600c.2.4.4.8.5 1.200l1.900.4v1.900l-1.900.4c-.1.4-.3.8-.5 1.200l1 1.600-1.300 1.300-1.600-1c-.4.2-.8.4-1.200.5L9.100 15H7l-.5-1.900c-.4-.1-.8-.3-1.200-.5l-1.600 1-1.300-1.300 1-1.600c-.2-.4-.4-.8-.5-1.200L1 9.100V7l1.900-.5c.1-.4.3-.8.5-1.200l-1-1.600 1.300-1.300 1.600 1c.4-.2.8-.4 1.200-.5L7 1h2.100ZM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>';
+const GROUP_ICON = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M2 3h12M2 8h12M2 13h12" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M5 5.5 8 3l3 2.5M5 10.5 8 13l3-2.5" stroke="currentColor" stroke-width="1.3" fill="none"/></svg>';
+/** Hide this column (the header's cross, on hover); Ctrl+Z brings it back. */
+const CROSS = '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>';
+/** A summed column (a quantity): its header and its merged rows' sums carry it. */
+const SUM_MARK = "Σ";
+/** How many column changes Ctrl+Z can take back. */
+const UNDO_DEPTH = 50;
+const GEAR ='<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M9.1 1l.4 1.9c.4.1.8.3 1.200.5l1.600-1 1.300 1.300-1 1.600c.2.4.4.8.5 1.200l1.900.4v1.900l-1.900.4c-.1.4-.3.8-.5 1.200l1 1.600-1.300 1.300-1.600-1c-.4.2-.8.4-1.200.5L9.100 15H7l-.5-1.900c-.4-.1-.8-.3-1.200-.5l-1.600 1-1.300-1.300 1-1.600c-.2-.4-.4-.8-.5-1.200L1 9.100V7l1.900-.5c.1-.4.3-.8.5-1.200l-1-1.600 1.300-1.300 1.600 1c.4-.2.8-.4 1.200-.5L7 1h2.100ZM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>';
 
 /**
  * Puts a table in `container`, which it fills.
@@ -386,12 +392,19 @@ export function createTable(container, {
       const arrow = sort?.column === c.key ? (sort.desc ? " ▼" : " ▲") : "";
       const format = formats[c.key] ? `<span class="tb-format-mark" aria-hidden="true">ƒ</span>` : "";
       const at = groupBy.indexOf(c.key);
-      const icon = `<button type="button" class="tb-group-toggle${at >= 0 ? " tb-on" : ""}" data-group-key="${escape(c.key)}" draggable="false" title="${at >= 0
-        ? t("Grupperad: klicka för att sluta gruppera på kolumnen", "Grouped: click to stop grouping by the column")
-        : t("Gruppera: slå ihop raderna som har samma värde i kolumnen", "Group: merge the rows with the same value in the column")}">${GROUP_ICON}${at >= 0 && groupBy.length > 1 ? `<span class="tb-group-at">${at + 1}</span>` : ""}</button>`;
+      // A summed column's Σ is drawn by the style (.tb-summed-head), so the header's name stays its name.
+      const sumTitle = summed.has(c.key) ? `\n${SUM_MARK} ${t("Mängd: summeras i ihopslagna rader och i totalen", "Quantity: summed in merged rows and in the total")}` : "";
+      // In the header's top right corner, small: the grouping (always seen while on) and, on hover, the cross.
+      const tools = `<span class="tb-th-tools">`
+        + `<button type="button" class="tb-group-toggle${at >= 0 ? " tb-on" : ""}" data-group-key="${escape(c.key)}" draggable="false" title="${at >= 0
+          ? t("Grupperad: klicka för att sluta gruppera på kolumnen", "Grouped: click to stop grouping by the column")
+          : t("Gruppera: slå ihop raderna som har samma värde i kolumnen", "Group: merge the rows with the same value in the column")}">${GROUP_ICON}${at >= 0 && groupBy.length > 1 ? `<span class="tb-group-at">${at + 1}</span>` : ""}</button>`
+        + (columns.length > 1 ? `<button type="button" class="tb-hide-column" data-hide-key="${escape(c.key)}" draggable="false" title="${t("Dölj kolumnen (Ctrl+Z ångrar)", "Hide the column (Ctrl+Z undoes)")}">${CROSS}</button>` : "")
+        + `</span>`;
       return cell(
-        `${icon}<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
-        widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}`, formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c),
+        `${tools}<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
+        widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}${at >= 0 ? " tb-grouped" : ""}${summed.has(c.key) ? " tb-summed-head" : ""}`,
+        (formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c)) + sumTitle,
       ).replace('class="tb-cell', `data-sort="${escape(c.key)}" draggable="true" class="tb-cell`);
     }).join("") + `<div class="tb-pin tb-th" style="width:${PIN_WIDTH}px">
       <button type="button" class="tb-eye${hidden.size > 0 ? " tb-off" : ""}" data-eye-all title="${t("Visa alla igen", "Show all again")}">${hidden.size > 0 ? EYE_OFF : EYE}</button>
@@ -423,8 +436,10 @@ export function createTable(container, {
           + columns.map((c, k) => {
             const { text, title } = mergedCell(g, c.key);
             const count = `<span class="tb-n" title="${t("Element i raden", "Elements in the row")}">${g.guids.length}</span>`;
-            const inner = `${k === 0 ? lead + count : ""}<span class="tb-merged-text">${escape(text)}</span>`;
-            return cell(inner, widths[k], `${numeric.has(c.key) ? "tb-number" : ""}${k === 0 ? " tb-first" : ""}`, title)
+            const sum = summed.has(c.key) ? `<span class="tb-sum-mark" aria-hidden="true">${SUM_MARK}</span>` : "";
+            const inner = `${k === 0 ? lead + count : ""}${sum}<span class="tb-merged-text">${escape(text)}</span>`;
+            return cell(inner, widths[k], `${numeric.has(c.key) ? "tb-number" : ""}${k === 0 ? " tb-first" : ""}${summed.has(c.key) ? " tb-summed" : ""}`,
+              summed.has(c.key) ? `${t("Summa", "Sum")}: ${title}` : title)
               .replace('style="', `data-column="${k}" style="`);
           }).join("")
           + pin(g.guids, `g:${g.key}`)
@@ -517,6 +532,7 @@ export function createTable(container, {
     if (key === before || !allColumns.some((c) => c.key === key)) {
       return false;
     }
+    remember();
     hiddenColumns = new Set(hiddenColumns);
     hiddenColumns.delete(key);
     const keys = inOrder(allColumns.filter((c) => !hiddenColumns.has(c.key)), order).map((c) => c.key).filter((k) => k !== key);
@@ -546,15 +562,48 @@ export function createTable(container, {
     render();
   }
 
-  /** Hides `key`: a header dragged back to the properties. The first column shown stays: a table with none says nothing. */
+  /**
+   * Hides `key`: its header's cross, or the header dragged back to the
+   * properties. The last column shown stays: a table with none says nothing.
+   */
   function hideColumn(key) {
     if (columns.length <= 1 || hiddenColumns.has(key)) {
       return;
     }
+    remember();
     hiddenColumns = new Set([...hiddenColumns, key]);
     layoutChanged();
     render();
-    renderColumns();
+    if (!columnsPanel.hidden) {
+      renderColumns();
+    }
+  }
+
+  /**
+   * Ctrl+Z: the columns shown, and their order, as they were before the last
+   * change to them (hidden, shown, moved). Only the columns: a sort or a
+   * grouping is undone by clicking it again. Forgotten with a new table.
+   */
+  let undoStack = [];
+  function remember() {
+    undoStack.push({ hiddenColumns: new Set(hiddenColumns), order: [...order] });
+    if (undoStack.length > UNDO_DEPTH) {
+      undoStack.shift();
+    }
+  }
+  function undo() {
+    const last = undoStack.pop();
+    if (!last) {
+      return false;
+    }
+    hiddenColumns = last.hiddenColumns;
+    order = last.order;
+    layoutChanged();
+    render();
+    if (!columnsPanel.hidden) {
+      renderColumns();
+    }
+    return true;
   }
 
   /** Everything drawn again from the state. */
@@ -714,6 +763,11 @@ export function createTable(container, {
       toggleGroup(toggle.dataset.groupKey);
       return;
     }
+    const cross = target?.closest("[data-hide-key]");
+    if (cross) {
+      hideColumn(cross.dataset.hideKey);
+      return;
+    }
     const th = target?.closest("[data-sort]");
     if (th) {
       const key = th.dataset.sort;
@@ -761,6 +815,7 @@ export function createTable(container, {
     if (key === undefined) {
       return;
     }
+    remember();
     hiddenColumns = new Set(hiddenColumns);
     if (event.target.checked) {
       hiddenColumns.delete(key);
@@ -772,6 +827,7 @@ export function createTable(container, {
   });
   $(".tb-columns-all").addEventListener("click", () => {
     // Every column of the model's. The two that are shown only when chosen (GlobalId, Antal) stay as they are.
+    remember();
     hiddenColumns = new Set(allColumns.filter((c) => c.opt && hiddenColumns.has(c.key)).map((c) => c.key));
     layoutChanged();
     renderColumns();
@@ -779,6 +835,7 @@ export function createTable(container, {
   });
   $(".tb-columns-none").addEventListener("click", () => {
     // The first column stays: a table with no column says nothing.
+    remember();
     hiddenColumns = new Set(allColumns.slice(1).map((c) => c.key));
     layoutChanged();
     renderColumns();
@@ -921,6 +978,22 @@ export function createTable(container, {
     }
   });
 
+  // Ctrl+Z anywhere on the page, as the cross that hid a column is gone from under the pointer and the focus
+  // with it - but not in a text field, whose own Ctrl+Z takes back what was typed.
+  const onUndoKey = (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") {
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('textarea, select, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])')) {
+      return;
+    }
+    if (root.isConnected && undo()) {
+      event.preventDefault();
+    }
+  };
+  document.addEventListener("keydown", onUndoKey);
+
   return {
     /**
      * A new table: its columns and rows (rows.js `buildTable`), what one row is
@@ -947,6 +1020,7 @@ export function createTable(container, {
       types = keep(layout?.types);
       countName = typeof layout?.countName === "string" ? layout.countName : "";
       formatters = safeFormatters(formats);
+      undoStack = [];
       expanded = new Set();
       query = "";
       find(".tb-search").value = "";
@@ -1034,6 +1108,7 @@ export function createTable(container, {
       };
     },
     destroy() {
+      document.removeEventListener("keydown", onUndoKey);
       root.remove();
     },
   };

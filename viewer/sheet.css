@@ -209,13 +209,26 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .tb-group-name { font-size: 10.5px; color: var(--sp-muted); overflow: hidden; text-overflow: ellipsis; }
 .tb-column-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .tb-chevron { display: inline-block; width: 16px; cursor: pointer; }
-/* Grouping is the icon in a header (table.js toggleGroup): rows with the same value merge into one. */
-.tb-th { position: relative; padding-left: 26px; }
-.tb-group-toggle { all: unset; position: absolute; left: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 1px; padding: 3px; border-radius: 4px; color: var(--sp-muted); opacity: 0.55; cursor: pointer; }
-.tb-th:hover .tb-group-toggle { opacity: 1; }
-.tb-group-toggle:hover { background: var(--sp-hover); color: var(--sp-text); opacity: 1; }
-.tb-group-toggle.tb-on { opacity: 1; color: var(--sp-accent); background: var(--sp-lit); }
+/* A header's tools, small in its top right corner and seen on hover (table.js renderHead): grouping (table.js
+   toggleGroup: rows with the same value merge into one), which stays seen while it is on, and the cross that hides
+   the column. Over the group name's end only while they are seen; a grouped header leaves room for its icon. */
+.tb-th { position: relative; }
+.tb-th-tools { position: absolute; top: 2px; right: 2px; display: inline-flex; gap: 1px; border-radius: 4px; background: var(--sp-head); }
+.tb-th:hover .tb-th-tools { background: linear-gradient(var(--sp-hover), var(--sp-hover)), var(--sp-head); }
+.tb-th-tools > button { all: unset; display: none; align-items: center; gap: 1px; height: 15px; padding: 0 2px; border-radius: 3px; color: var(--sp-muted); cursor: pointer; }
+.tb-th:hover .tb-th-tools > button, .tb-th-tools > .tb-group-toggle.tb-on { display: inline-flex; }
+.tb-th-tools > button:hover { background: var(--sp-hover); color: var(--sp-text); }
+.tb-th-tools > .tb-group-toggle.tb-on { color: var(--sp-accent); }
+.tb-th-tools > .tb-hide-column:hover { color: var(--sp-accent); }
+.tb-th.tb-grouped .tb-group-name { padding-right: 18px; }
 .tb-group-at { font-size: 9px; font-weight: 700; line-height: 1; }
+/* A summed column (a quantity): Σ before its header's name and before its merged rows' sums. */
+.tb-sum-mark, .tb-summed-head .tb-column-name::before { margin-right: 4px; font-weight: 600; color: var(--sp-accent); opacity: 0.8; }
+.tb-summed-head .tb-column-name::before { content: "Σ"; }
+.tb-merged .tb-summed { display: flex; align-items: center; }
+.tb-merged .tb-summed:not(.tb-first) { justify-content: flex-end; }
+.tb-merged .tb-summed:not(.tb-first) .tb-merged-text { flex: 0 1 auto; }
+.tb-merged .tb-summed .tb-sum-mark { flex: 0 0 auto; font-size: 11px; opacity: 0.6; }
 .tb-tools, .sp-table-tools { display: inline-flex; align-items: center; gap: 6px; }
 .tb-tools .tb-search { width: 140px; }
 /* A merged row: one per value (or combination) grouped on, its quantities summed, its other values listed. */
