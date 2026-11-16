@@ -215,12 +215,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .tb-th { position: relative; }
 .tb-th-tools { position: absolute; top: 2px; right: 2px; display: inline-flex; gap: 1px; border-radius: 4px; background: var(--sp-head); }
 .tb-th:hover .tb-th-tools { background: linear-gradient(var(--sp-hover), var(--sp-hover)), var(--sp-head); }
-.tb-th-tools > button { all: unset; display: none; align-items: center; gap: 1px; height: 15px; padding: 0 2px; border-radius: 3px; color: var(--sp-muted); cursor: pointer; }
-.tb-th:hover .tb-th-tools > button, .tb-th-tools > .tb-group-toggle.tb-on { display: inline-flex; }
-.tb-th-tools > button:hover { background: var(--sp-hover); color: var(--sp-text); }
-.tb-th-tools > .tb-group-toggle.tb-on { color: var(--sp-accent); }
+.tb-th-tools > button { all: unset; display: inline-flex; align-items: center; gap: 1px; height: 15px; padding: 0 2px; border-radius: 3px; color: var(--sp-muted); cursor: pointer; }
+.tb-th-tools > .tb-group-toggle { opacity: 0.5; }
+.tb-th:hover .tb-th-tools > .tb-group-toggle { opacity: 0.85; }
+/* The cross takes no room until the header is hovered; it comes in to the icon's left, so the icon stays put. */
+.tb-th-tools > .tb-hide-column { display: none; }
+.tb-th:hover .tb-th-tools > .tb-hide-column { display: inline-flex; }
+.tb-th-tools > button:hover { background: var(--sp-hover); color: var(--sp-text); opacity: 1; }
+.tb-th-tools > .tb-group-toggle.tb-on { color: var(--sp-accent); opacity: 1; }
 .tb-th-tools > .tb-hide-column:hover { color: var(--sp-accent); }
-.tb-th.tb-grouped .tb-group-name { padding-right: 18px; }
+/* Room for the icon, which is always there; a grouped one can carry its place (1, 2 …) too. */
+.tb-th .tb-group-name { padding-right: 18px; }
+.tb-th.tb-grouped .tb-group-name { padding-right: 26px; }
 .tb-group-at { font-size: 9px; font-weight: 700; line-height: 1; }
 /* A summed column (a quantity): Σ before its header's name and before its merged rows' sums. */
 .tb-sum-mark, .tb-summed-head .tb-column-name::before { margin-right: 4px; font-weight: 600; color: var(--sp-accent); opacity: 0.8; }

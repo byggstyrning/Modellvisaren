@@ -394,12 +394,13 @@ export function createTable(container, {
       const at = groupBy.indexOf(c.key);
       // A summed column's Σ is drawn by the style (.tb-summed-head), so the header's name stays its name.
       const sumTitle = summed.has(c.key) ? `\n${SUM_MARK} ${t("Mängd: summeras i ihopslagna rader och i totalen", "Quantity: summed in merged rows and in the total")}` : "";
-      // In the header's top right corner, small: the grouping (always seen while on) and, on hover, the cross.
+      // In the header's top right corner, small: the grouping, always seen and always in the corner, and - on
+      // hover, to its left, so the icon does not move - the cross.
       const tools = `<span class="tb-th-tools">`
+        + (columns.length > 1 ? `<button type="button" class="tb-hide-column" data-hide-key="${escape(c.key)}" draggable="false" title="${t("Dölj kolumnen (Ctrl+Z ångrar)", "Hide the column (Ctrl+Z undoes)")}">${CROSS}</button>` : "")
         + `<button type="button" class="tb-group-toggle${at >= 0 ? " tb-on" : ""}" data-group-key="${escape(c.key)}" draggable="false" title="${at >= 0
           ? t("Grupperad: klicka för att sluta gruppera på kolumnen", "Grouped: click to stop grouping by the column")
           : t("Gruppera: slå ihop raderna som har samma värde i kolumnen", "Group: merge the rows with the same value in the column")}">${GROUP_ICON}${at >= 0 && groupBy.length > 1 ? `<span class="tb-group-at">${at + 1}</span>` : ""}</button>`
-        + (columns.length > 1 ? `<button type="button" class="tb-hide-column" data-hide-key="${escape(c.key)}" draggable="false" title="${t("Dölj kolumnen (Ctrl+Z ångrar)", "Hide the column (Ctrl+Z undoes)")}">${CROSS}</button>` : "")
         + `</span>`;
       return cell(
         `${tools}<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
