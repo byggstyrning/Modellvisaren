@@ -81,7 +81,7 @@ export function createPropsPanel(container, { t, onAdd = () => {} }) {
             ? t("Dra till tabellen för en kolumn. Dubbelklicka för att lägga den sist.", "Drag onto the table for a column. Double-click to add it last.")
             : t("Tabellen har ingen sådan kolumn: välj en klass i listan som har den, eller Hela byggnaden.", "The table has no such column: choose a class in the list that has it, or the whole building.");
           return `<div class="pp-prop${state}" draggable="true" data-key="${escapeHtml(column.key)}" title="${escapeHtml(tip)}">
-            <span class="pp-grip">⠿</span><span class="pp-key">${escapeHtml(column.name)}</span><span class="pp-value">${escapeHtml(formatCell(value))}</span>
+            <span class="pp-grip">⠿</span><span class="pp-key">${escapeHtml(column.name)}</span><span class="pp-value" title="${escapeHtml(formatCell(value))}">${escapeHtml(formatCell(value))}</span>
           </div>`;
         }).join("") : ""}
       </div>`;

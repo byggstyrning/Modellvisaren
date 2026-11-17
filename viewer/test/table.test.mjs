@@ -55,3 +55,37 @@ test("Färga gives every innermost group a colour of its own, in the table's ord
   const many = Array.from({ length: GROUP_COLOURS.length + 1 }, (_, i) => leaf(String(i), [String(i)]));
   assert.equal(groupColours(many).at(-1).colour, GROUP_COLOURS[0], "more groups than colours start over");
 });
+
+test("a classification gives a column's values other values to stand as, the rest of the row as it was", async () => {
+  const { classifyRows } = await import("../src/sheet/table.js");
+  const rows = [
+    { guid: "a", values: { storey: "Plan 020 +4,84", area: 2 } },
+    { guid: "b", values: { storey: "Plan 030 +8,10", area: 3 } },
+    { guid: "c", values: { area: 4 } },
+  ];
+  const out = classifyRows(rows, { storey: { "Plan 020 +4,84": "020", "": "(utan plan)" } });
+  assert.deepEqual(out.map((r) => r.values.storey), ["020", "Plan 030 +8,10", "(utan plan)"]);
+  // A row it does not change is the same row; one it changes keeps its GlobalId and other values.
+  assert.equal(out[1], rows[1]);
+  assert.deepEqual(out[0], { guid: "a", values: { storey: "020", area: 2 } });
+  assert.equal(rows[0].values.storey, "Plan 020 +4,84");
+  // None: the rows as they came.
+  assert.equal(classifyRows(rows, {}), rows);
+  assert.equal(classifyRows(rows, { storey: {} }), rows);
+});
+
+test("a column dragged to a width keeps it; the others share the room that is left", () => {
+  const own = { Typ: 320 };
+  // 1200 of room: 68 for the pins, 320 for Typ, and the rest shared by the other four in proportion (250:150:150:150).
+  const { widths } = lineLayout(COLUMNS, SUMMED, 1200, own);
+  assert.equal(widths[1], 320);
+  assert.equal(widths.reduce((sum, w) => sum + w, 0), 1200 - 68);
+  assert.ok(widths[0] > 250 && widths[2] > 150);
+  // Too little room: the widths as they are, and the table scrolls sideways.
+  assert.deepEqual(lineLayout(COLUMNS, SUMMED, 600, own).widths, [250, 320, 150, 150, 150]);
+  // Every column given its own width: nothing is spread, the table is as wide as they are.
+  const all = Object.fromEntries(COLUMNS.map((c) => [c.key, 100]));
+  assert.deepEqual(lineLayout(COLUMNS, SUMMED, 2000, all).widths, [100, 100, 100, 100, 100]);
+  // A width that is no number is none.
+  assert.deepEqual(lineLayout(COLUMNS, SUMMED, 0, { Name: "wide" }).widths, [250, 150, 150, 150, 150]);
+});

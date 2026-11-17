@@ -79,6 +79,32 @@ export function inOrder(columns, order) {
     .map(({ c }) => c);
 }
 
+/**
+ * A classification (user, 2026-11-16): a column's values given other values
+ * to stand as, "Plan 020 +4,84" as "020". `classify` is `{ columnKey: { from: to } }`,
+ * `from` a value as the table writes it (formatCell; "" where there is none).
+ * The table's rows with their values so - shown, grouped, searched, summed and
+ * written out as the new ones. A row with nothing to change is the same row;
+ * one with something a copy, its GlobalId and the rest as they were. Pure.
+ */
+export function classifyRows(rows, classify) {
+  const maps = Object.entries(classify ?? {}).filter(([, map]) => map && Object.keys(map).length > 0);
+  if (maps.length === 0) {
+    return rows;
+  }
+  return rows.map((row) => {
+    let values = null;
+    for (const [key, map] of maps) {
+      const from = formatCell(row.values[key]);
+      if (Object.hasOwn(map, from)) {
+        values ??= { ...row.values };
+        values[key] = map[from];
+      }
+    }
+    return values ? { ...row, values } : row;
+  });
+}
+
 /** The formats that can be read, by key; one that cannot (a scale by no number) shows the values as they are. */
 function safeFormatters(formats) {
   const out = new Map();
@@ -115,17 +141,24 @@ function safeFormatters(formats) {
  * edge (user, 2026-11-11: "the table fill out the entire side"). Where they
  * reach past it they keep their widths, and the table scrolls sideways.
  */
-export function lineLayout(columns, summed, room = 0) {
+export function lineLayout(columns, summed, room = 0, own = {}) {
   const firstSum = columns.findIndex((c) => summed.has(c.key));
   const sumInLabel = firstSum === 0;
-  const widths = columns.map((c, i) => (i === 0 ? FIRST_WIDTH + (sumInLabel ? WIDTH : 0) : WIDTH));
-  const used = widths.reduce((sum, w) => sum + w, 0);
-  const spare = Math.floor(room) - PIN_WIDTH - used;
+  // A width the person dragged a column to (`own`, by key) is kept as it is; the others share what is left.
+  const fixed = columns.map((c) => Number.isFinite(own[c.key]) && own[c.key] > 0);
+  const widths = columns.map((c, i) => (fixed[i] ? Math.round(own[c.key]) : i === 0 ? FIRST_WIDTH + (sumInLabel ? WIDTH : 0) : WIDTH));
+  const free = widths.filter((_, i) => !fixed[i]);
+  const used = free.reduce((sum, w) => sum + w, 0);
+  const spare = Math.floor(room) - PIN_WIDTH - widths.reduce((sum, w) => sum + w, 0);
   if (spare > 0 && used > 0) {
     // In whole pixels, each in proportion to its width; what the rounding leaves goes to the last.
+    const last = fixed.lastIndexOf(false);
     let given = 0;
     for (let i = 0; i < widths.length; i++) {
-      const more = i === widths.length - 1 ? spare - given : Math.floor((spare * widths[i]) / used);
+      if (fixed[i]) {
+        continue;
+      }
+      const more = i === last ? spare - given : Math.floor((spare * widths[i]) / used);
       widths[i] += more;
       given += more;
     }
@@ -145,6 +178,8 @@ const GROUP_ICON = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden=
 const CROSS = '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>';
 /** A summed column (a quantity): its header and its merged rows' sums carry it. */
 const SUM_MARK = "Σ";
+/** A column's menu (the header's ⋯, or a right click): Klassificera and the rest. */
+const DOTS = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="3" cy="8" r="1.5" fill="currentColor"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="13" cy="8" r="1.5" fill="currentColor"/></svg>';
 /** How many column changes Ctrl+Z can take back. */
 const UNDO_DEPTH = 50;
 const GEAR ='<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M9.1 1l.4 1.9c.4.1.8.3 1.200.5l1.600-1 1.300 1.300-1 1.600c.2.4.4.8.5 1.200l1.900.4v1.900l-1.900.4c-.1.4-.3.8-.5 1.200l1 1.600-1.300 1.300-1.600-1c-.4.2-.8.4-1.200.5L9.100 15H7l-.5-1.900c-.4-.1-.8-.3-1.200-.5l-1.600 1-1.300-1.300 1-1.600c-.2-.4-.4-.8-.5-1.200L1 9.100V7l1.900-.5c.1-.4.3-.8.5-1.200l-1-1.600 1.300-1.300 1.600 1c.4-.2.8-.4 1.200-.5L7 1h2.100ZM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5Z"/></svg>';
@@ -165,13 +200,14 @@ const GEAR ='<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
  */
 export function createTable(container, {
   t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {}, onColours = () => {}, onMissing = () => {},
-  toolbar = null,
+  onClassify = () => {}, toolbar = null,
 }) {
   const root = document.createElement("div");
   root.className = "tb-root";
   root.innerHTML = `
     <div class="tb-bar">
       <span class="tb-tools">
+        <button type="button" class="tb-ungroup" hidden title="${t("Sluta gruppera på alla kolumner: en rad per element igen (Ctrl+Z ångrar)", "Stop grouping by every column: a row per element again (Ctrl+Z undoes)")}">${t("Rensa gruppering", "Clear grouping")}</button>
         <button type="button" class="tb-colour" title="${t("Färga varje ihopslagen rad i modellen", "Colour every merged row in the model")}">${t("Färga", "Colour")}</button>
         <input type="search" class="tb-search" placeholder="${t("Sök…", "Search…")}" />
         <button type="button" class="tb-gear" title="${t("Kolumner", "Columns")}">${GEAR}</button>
@@ -222,7 +258,14 @@ export function createTable(container, {
 
   // What the host gives.
   let allColumns = [];
+  /** The rows as the host gave them, and `rows` as the table has them: their values classified (`classifyRows`). */
+  let givenRows = [];
   let rows = [];
+  /** The classifications, by column key (`classifyRows`): the host's, kept across tables, as a column is the same in each. */
+  let classify = {};
+  const classified = () => {
+    rows = classifyRows(givenRows, classify);
+  };
   let unit = "";
   let emptyText = "";
   let lit = new Set();
@@ -245,6 +288,8 @@ export function createTable(container, {
   let colourOf = new Map();
   let toldColours = "";
   let sort = null;
+  /** The widths the person dragged columns to, by key (lineLayout `own`): kept in the layout. */
+  let colWidths = {};
   let query = "";
   let expanded = new Set();
   /**
@@ -328,7 +373,7 @@ export function createTable(container, {
     mergedCells = new Map();
     totals = sumsOf(shown, summed);
     laidFor = scroll.clientWidth;
-    ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor));
+    ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor, colWidths));
     tellColours();
   }
 
@@ -397,13 +442,19 @@ export function createTable(container, {
       // In the header's top right corner, small: the grouping, always seen and always in the corner, and - on
       // hover, to its left, so the icon does not move - the cross.
       const tools = `<span class="tb-th-tools">`
+        + `<button type="button" class="tb-column-menu" data-menu-key="${escape(c.key)}" draggable="false" title="${t("Kolumnens meny: klassificera, gruppera, dölj (också högerklick)", "The column's menu: classify, group, hide (a right click too)")}">${DOTS}</button>`
         + (columns.length > 1 ? `<button type="button" class="tb-hide-column" data-hide-key="${escape(c.key)}" draggable="false" title="${t("Dölj kolumnen (Ctrl+Z ångrar)", "Hide the column (Ctrl+Z undoes)")}">${CROSS}</button>` : "")
         + `<button type="button" class="tb-group-toggle${at >= 0 ? " tb-on" : ""}" data-group-key="${escape(c.key)}" draggable="false" title="${at >= 0
           ? t("Grupperad: klicka för att sluta gruppera på kolumnen", "Grouped: click to stop grouping by the column")
           : t("Gruppera: slå ihop raderna som har samma värde i kolumnen", "Group: merge the rows with the same value in the column")}">${GROUP_ICON}${at >= 0 && groupBy.length > 1 ? `<span class="tb-group-at">${at + 1}</span>` : ""}</button>`
         + `</span>`;
+      const ownValues = Object.keys(classify[c.key] ?? {}).length;
+      const classMark = ownValues > 0
+        ? `<span class="tb-class-mark" title="${t(`Klassificerad: ${ownValues} värden visas som andra`, `Classified: ${ownValues} values shown as others`)}">⇄</span>` : "";
+      // The right edge: dragged, the column's width; double-clicked, as wide as what it shows.
+      const grip = `<span class="tb-resize${colWidths[c.key] ? " tb-resized" : ""}" data-resize-key="${escape(c.key)}" draggable="false" title="${t("Dra för att ändra bredden. Dubbelklicka: så bred som innehållet", "Drag to change the width. Double-click: as wide as what it shows")}"></span>`;
       return cell(
-        `${tools}<span class="tb-group-name">${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
+        `${tools}${grip}<span class="tb-group-name">${classMark}${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
         widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}${at >= 0 ? " tb-grouped" : ""}${summed.has(c.key) ? " tb-summed-head" : ""}`,
         (formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c)) + sumTitle,
       ).replace('class="tb-cell', `data-sort="${escape(c.key)}" draggable="true" class="tb-cell`);
@@ -471,6 +522,10 @@ export function createTable(container, {
     const colourButton = find(".tb-colour");
     colourButton.disabled = groupBy.length === 0;
     colourButton.classList.toggle("tb-on", colouring && groupBy.length > 0);
+    // Seen only while there is a grouping to clear, and says how many columns it is on.
+    const ungroup = find(".tb-ungroup");
+    ungroup.hidden = groupBy.length === 0;
+    ungroup.textContent = groupBy.length > 1 ? t(`Rensa gruppering (${groupBy.length})`, `Clear grouping (${groupBy.length})`) : t("Rensa gruppering", "Clear grouping");
   }
 
   /** How a format is read, for its field's hover: the pipeline's scale, IfcCSV's language, or a text the value goes into. */
@@ -581,13 +636,14 @@ export function createTable(container, {
   }
 
   /**
-   * Ctrl+Z: the columns shown, and their order, as they were before the last
-   * change to them (hidden, shown, moved). Only the columns: a sort or a
-   * grouping is undone by clicking it again. Forgotten with a new table.
+   * Ctrl+Z: the columns shown, their order and the grouping, as they were
+   * before the last change to the columns (hidden, shown, moved) or the
+   * grouping cleared. A sort, or one column's grouping, is undone by clicking
+   * it again. Forgotten with a new table.
    */
   let undoStack = [];
   function remember() {
-    undoStack.push({ hiddenColumns: new Set(hiddenColumns), order: [...order] });
+    undoStack.push({ hiddenColumns: new Set(hiddenColumns), order: [...order], groupBy: [...groupBy] });
     if (undoStack.length > UNDO_DEPTH) {
       undoStack.shift();
     }
@@ -599,12 +655,220 @@ export function createTable(container, {
     }
     hiddenColumns = last.hiddenColumns;
     order = last.order;
+    if (last.groupBy.join("\u0001") !== groupBy.join("\u0001")) {
+      groupBy = last.groupBy;
+      expanded = new Set();
+    }
     layoutChanged();
     render();
     if (!columnsPanel.hidden) {
       renderColumns();
     }
     return true;
+  }
+
+  // ------------------------------------------------------------ a column's menu, and Klassificera
+
+  /** Where a pop-up goes: over the whole page (the Ritning page's root, whose colours it takes), else the body. */
+  const overlayHost = () => container.closest(".sp-root") ?? document.body;
+  let menu = null;
+  function closeMenu() {
+    menu?.remove();
+    menu = null;
+  }
+
+  /** The menu of the column `key`, at the pointer (`x`, `y`) or under its ⋯. */
+  function openMenu(key, x, y) {
+    closeMenu();
+    const column = allColumns.find((c) => c.key === key);
+    if (!column) {
+      return;
+    }
+    const grouped = groupBy.includes(key);
+    const own = Object.keys(classify[key] ?? {}).length > 0;
+    const items = [
+      ["classify", t("Klassificera…", "Classify…")],
+      ...(own ? [["unclassify", t("Ta bort klassificeringen", "Remove the classification")]] : []),
+      ["group", grouped ? t("Sluta gruppera", "Stop grouping") : t("Gruppera", "Group")],
+      ["asc", t("Sortera stigande", "Sort ascending")],
+      ["desc", t("Sortera fallande", "Sort descending")],
+      ...(columns.length > 1 ? [["hide", t("Dölj kolumnen", "Hide the column")]] : []),
+    ];
+    menu = document.createElement("div");
+    menu.className = "tb-menu";
+    menu.setAttribute("role", "menu");
+    menu.innerHTML = `<div class="tb-menu-title">${escape(column.name)}</div>`
+      + items.map(([action, label]) => `<button type="button" role="menuitem" data-action="${action}">${escape(label)}</button>`).join("");
+    overlayHost().append(menu);
+    const box = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - box.width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - box.height - 4))}px`;
+    menu.addEventListener("click", (event) => {
+      const action = event.target instanceof Element ? event.target.closest("[data-action]")?.dataset.action : null;
+      if (!action) {
+        return;
+      }
+      closeMenu();
+      if (action === "classify") {
+        openClassify(key);
+      } else if (action === "unclassify") {
+        setClassification(key, {});
+      } else if (action === "group") {
+        toggleGroup(key);
+      } else if (action === "asc" || action === "desc") {
+        sort = { column: key, desc: action === "desc" };
+        layoutChanged();
+        render();
+      } else if (action === "hide") {
+        hideColumn(key);
+      }
+    });
+    menu.querySelector("button")?.focus();
+  }
+  document.addEventListener("mousedown", (event) => {
+    if (menu && !(event.target instanceof Node && menu.contains(event.target))) {
+      closeMenu();
+    }
+  }, true);
+
+  /** The column `key` given the classification `map` (`{ from: to }`; empty: none), and the host told. */
+  function setClassification(key, map) {
+    classify = { ...classify };
+    if (Object.keys(map).length > 0) {
+      classify[key] = map;
+    } else {
+      delete classify[key];
+    }
+    classified();
+    render();
+    onClassify({ ...classify });
+  }
+
+  /**
+   * Klassificera: every value the column has (in all the table's rows, as
+   * they are in the model), how many elements have it, and a field for what
+   * it is to stand as. A pattern fills the empty fields from the values: its
+   * first group, or all it matches - "Plan (\d+)" makes "Plan 020 +4,84" 020.
+   */
+  function openClassify(key) {
+    const column = allColumns.find((c) => c.key === key);
+    if (!column) {
+      return;
+    }
+    const counts = new Map();
+    for (const row of givenRows) {
+      const value = formatCell(row.values[key]);
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, "sv", { numeric: true }));
+    const own = classify[key] ?? {};
+    const back = document.createElement("div");
+    back.className = "tb-dialog-back";
+    back.innerHTML = `<div class="tb-dialog" role="dialog" aria-modal="true">
+      <div class="tb-dialog-head">${t("Klassificera", "Classify")} · <b>${escape(column.name)}</b><span class="tb-muted"> · ${escape(column.group)}</span></div>
+      <div class="tb-dialog-tip">${t(
+        "Skriv vad varje värde ska visas som. Tomt: värdet som det är. Det nya värdet gäller i tabellen, grupperingen, sökningen och exporten.",
+        "Write what each value is to be shown as. Empty: the value as it is. The new value holds in the table, the grouping, the search and the export.",
+      )}</div>
+      <div class="tb-dialog-pattern">
+        <input type="text" class="tb-pattern" spellcheck="false" placeholder="${t("Mönster, t.ex. Plan (\\d+)", "Pattern, e.g. Plan (\\d+)")}" title="${t("Ett reguljärt uttryck: dess första grupp (eller hela träffen) fyller de tomma rutorna", "A regular expression: its first group (or the whole match) fills the empty fields")}" />
+        <button type="button" class="tb-pattern-fill">${t("Fyll i tomma", "Fill the empty")}</button>
+        <input type="search" class="tb-dialog-search" placeholder="${t("Sök värde…", "Search value…")}" />
+      </div>
+      <div class="tb-dialog-list">
+        <div class="tb-dialog-row tb-dialog-th"><span>${t("Värde", "Value")}</span><span>${t("Antal", "Count")}</span><span>${t("Visas som", "Shown as")}</span></div>
+        ${values.map((value, i) => `<div class="tb-dialog-row" data-i="${i}">
+          <span class="tb-dialog-from" title="${escape(value)}">${value === "" ? `<i class="tb-muted">${t("(saknas)", "(none)")}</i>` : escape(value)}</span>
+          <span class="tb-dialog-n">${counts.get(value)}</span>
+          <input type="text" class="tb-dialog-to" data-i="${i}" spellcheck="false" value="${escape(own[value] ?? "")}" />
+        </div>`).join("")}
+      </div>
+      <div class="tb-dialog-actions">
+        <span class="tb-dialog-error"></span>
+        <span class="tb-grow"></span>
+        <button type="button" class="tb-dialog-clear">${t("Töm alla", "Clear all")}</button>
+        <button type="button" class="tb-dialog-cancel">${t("Avbryt", "Cancel")}</button>
+        <button type="button" class="tb-dialog-save tb-primary">${t("Spara", "Save")}</button>
+      </div>
+    </div>`;
+    overlayHost().append(back);
+    const q = (selector) => back.querySelector(selector);
+    const fields = [...back.querySelectorAll(".tb-dialog-to")];
+    const close = () => {
+      back.remove();
+      document.removeEventListener("keydown", onKey, true);
+    };
+    const save = () => {
+      const map = {};
+      fields.forEach((field, i) => {
+        const to = field.value.trim();
+        if (to !== "" && to !== values[i]) {
+          map[values[i]] = to;
+        }
+      });
+      close();
+      setClassification(key, map);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close();
+      } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey || event.target.classList?.contains("tb-dialog-to"))) {
+        event.preventDefault();
+        save();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    back.addEventListener("mousedown", (event) => {
+      if (event.target === back) {
+        close();
+      }
+    });
+    q(".tb-dialog-cancel").addEventListener("click", close);
+    q(".tb-dialog-save").addEventListener("click", save);
+    q(".tb-dialog-clear").addEventListener("click", () => {
+      for (const field of fields) {
+        field.value = "";
+      }
+    });
+    const fill = () => {
+      const text = q(".tb-pattern").value;
+      if (!text) {
+        return;
+      }
+      let pattern;
+      try {
+        pattern = new RegExp(text, "u");
+        q(".tb-dialog-error").textContent = "";
+      } catch (error) {
+        q(".tb-dialog-error").textContent = String(error?.message ?? error);
+        return;
+      }
+      let filled = 0;
+      fields.forEach((field, i) => {
+        const match = field.value.trim() === "" ? pattern.exec(values[i]) : null;
+        if (match) {
+          field.value = match[1] ?? match[0];
+          filled++;
+        }
+      });
+      q(".tb-dialog-error").textContent = t(`${filled} ifyllda`, `${filled} filled`);
+    };
+    q(".tb-pattern-fill").addEventListener("click", fill);
+    q(".tb-pattern").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        fill();
+      }
+    });
+    q(".tb-dialog-search").addEventListener("input", (event) => {
+      const words = event.target.value.toLowerCase();
+      for (const row of back.querySelectorAll(".tb-dialog-row[data-i]")) {
+        row.hidden = words !== "" && !values[Number(row.dataset.i)].toLowerCase().includes(words);
+      }
+    });
+    (fields.find((field) => field.value === "") ?? fields[0])?.focus();
   }
 
   /** Everything drawn again from the state. */
@@ -622,6 +886,7 @@ export function createTable(container, {
   // `chosen`: the columns shown only when chosen (`opt`: GlobalId, Antal) that are. Apart from the hidden ones,
   // so that a layout kept before there were such columns, or one that never met them, leaves them out.
   const layoutChanged = () => onLayout({
+    widths: { ...colWidths },
     hiddenColumns: [...hiddenColumns].filter((key) => !allColumns.find((c) => c.key === key)?.opt),
     chosen: allColumns.filter((c) => c.opt && !hiddenColumns.has(c.key)).map((c) => c.key),
     order: [...order],
@@ -664,7 +929,7 @@ export function createTable(container, {
   new ResizeObserver(() => {
     if (scroll.clientWidth !== laidFor) {
       laidFor = scroll.clientWidth;
-      ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor));
+      ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor, colWidths));
       renderHead();
       body.style.width = `${lineWidth()}px`;
     }
@@ -753,7 +1018,99 @@ export function createTable(container, {
     }
   });
 
+  // ------------------------------------------------------------ a column's width
+
+  const MIN_WIDTH = 48;
+  /** A resize just ended: the click that ends it is no sort. */
+  let resized = false;
+
+  /** The widths laid out again (`colWidths` changed), and drawn, without reading the rows again. */
+  function relayout() {
+    ({ widths, labelSpan, sumInLabel } = lineLayout(columns, summed, laidFor, colWidths));
+    renderHead();
+    body.style.width = `${lineWidth()}px`;
+    renderWindow();
+  }
+
+  head.addEventListener("pointerdown", (event) => {
+    const grip = event.target instanceof Element ? event.target.closest("[data-resize-key]") : null;
+    if (!grip || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const key = grip.dataset.resizeKey;
+    const at = columns.findIndex((c) => c.key === key);
+    if (at < 0) {
+      return;
+    }
+    const start = event.clientX;
+    const from = widths[at];
+    root.classList.add("tb-resizing");
+    const move = (e) => {
+      colWidths = { ...colWidths, [key]: Math.max(MIN_WIDTH, Math.round(from + e.clientX - start)) };
+      relayout();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      root.classList.remove("tb-resizing");
+      resized = true;
+      setTimeout(() => {
+        resized = false;
+      }, 0);
+      if (colWidths[key] !== undefined && colWidths[key] !== from) {
+        layoutChanged();
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+
+  /**
+   * As wide as the column's widest text: its header and the values on its
+   * rows (as many as are listed, up to a few thousand), measured in the
+   * cells' own font. Double-clicked again it is the table's own width again.
+   */
+  head.addEventListener("dblclick", (event) => {
+    const grip = event.target instanceof Element ? event.target.closest("[data-resize-key]") : null;
+    if (!grip) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const key = grip.dataset.resizeKey;
+    const column = columns.find((c) => c.key === key);
+    if (!column) {
+      return;
+    }
+    const sample = windowEl.querySelector(".tb-cell") ?? head.querySelector(".tb-cell");
+    const style = sample ? getComputedStyle(sample) : null;
+    const pen = document.createElement("canvas").getContext("2d");
+    pen.font = style ? `${style.fontWeight} ${style.fontSize} ${style.fontFamily}` : "13px sans-serif";
+    let widest = pen.measureText(column.name).width + 40;
+    const index = columns.indexOf(column);
+    for (const entry of list.slice(0, 3000)) {
+      const text = entry.kind === "group" ? mergedCell(entry.group, key).text : shownValue(key, entry.row.values[key]);
+      // The first column carries the chevron, the count and the indent too.
+      const extra = index === 0 ? 70 + (entry.depth ?? 0) * 16 : 18;
+      widest = Math.max(widest, pen.measureText(text).width + extra);
+    }
+    const fitted = Math.max(MIN_WIDTH, Math.min(900, Math.ceil(widest)));
+    colWidths = { ...colWidths };
+    if (colWidths[key] === fitted) {
+      delete colWidths[key];
+    } else {
+      colWidths[key] = fitted;
+    }
+    relayout();
+    layoutChanged();
+  });
+
   head.addEventListener("click", (event) => {
+    if (resized || (event.target instanceof Element && event.target.closest("[data-resize-key]"))) {
+      return;
+    }
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest("[data-eye-all]")) {
       onHide([...hidden], false);
@@ -769,6 +1126,12 @@ export function createTable(container, {
       hideColumn(cross.dataset.hideKey);
       return;
     }
+    const dots = target?.closest("[data-menu-key]");
+    if (dots) {
+      const box = dots.getBoundingClientRect();
+      openMenu(dots.dataset.menuKey, box.left, box.bottom + 2);
+      return;
+    }
     const th = target?.closest("[data-sort]");
     if (th) {
       const key = th.dataset.sort;
@@ -776,6 +1139,25 @@ export function createTable(container, {
       layoutChanged();
       render();
     }
+  });
+
+  head.addEventListener("contextmenu", (event) => {
+    const th = event.target instanceof Element ? event.target.closest("[data-sort]") : null;
+    if (th) {
+      event.preventDefault();
+      openMenu(th.dataset.sort, event.clientX, event.clientY);
+    }
+  });
+
+  find(".tb-ungroup").addEventListener("click", () => {
+    if (groupBy.length === 0) {
+      return;
+    }
+    remember();
+    groupBy = [];
+    expanded = new Set();
+    layoutChanged();
+    render();
   });
 
   find(".tb-colour").addEventListener("click", () => {
@@ -876,6 +1258,11 @@ export function createTable(container, {
     }
   });
   head.addEventListener("dragstart", (event) => {
+    // A width being dragged is no column being moved.
+    if (root.classList.contains("tb-resizing") || (event.target instanceof Element && event.target.closest("[data-resize-key]"))) {
+      event.preventDefault();
+      return;
+    }
     const th = event.target instanceof Element ? event.target.closest("[data-sort]") : null;
     if (th) {
       startDrag(event, th.dataset.sort, "head");
@@ -1003,7 +1390,8 @@ export function createTable(container, {
      */
     setData({ columns: nextColumns, rows: nextRows, unit: nextUnit = "", layout = null, emptyText: nextEmpty = "" }) {
       allColumns = nextColumns;
-      rows = nextRows;
+      givenRows = nextRows;
+      classified();
       unit = nextUnit;
       emptyText = nextEmpty;
       const known = new Set(nextColumns.map((c) => c.key));
@@ -1016,6 +1404,7 @@ export function createTable(container, {
       groupBy = (layout?.groupBy ?? []).filter((key) => known.has(key));
       colouring = layout?.colour === true;
       sort = layout?.sort && known.has(layout.sort.column) ? layout.sort : null;
+      colWidths = Object.fromEntries(Object.entries(layout?.widths ?? {}).filter(([key, w]) => known.has(key) && Number.isFinite(w) && w > 0));
       const keep = (map) => Object.fromEntries(Object.entries(map ?? {}).filter(([key, value]) => known.has(key) && typeof value === "string"));
       formats = keep(layout?.formats);
       types = keep(layout?.types);
@@ -1041,10 +1430,21 @@ export function createTable(container, {
     get knownKeys() {
       return new Set(allColumns.map((c) => c.key));
     },
+    /** Every column the table has, shown or not: `[{ key, group, name, kind, attribute }]` (Uppslag's key, the filter's fields). */
+    get allColumns() {
+      return allColumns.map(({ key, group, name, kind, attribute }) => ({ key, group, name, kind, attribute }));
+    },
     /** The same columns with other rows (the sheet's only, or all of them). */
     setRows(nextRows, nextEmpty = emptyText) {
-      rows = nextRows;
+      givenRows = nextRows;
+      classified();
       emptyText = nextEmpty;
+      render();
+    },
+    /** The classifications (`classifyRows`), as the host keeps them: `{ columnKey: { from: to } }`. */
+    setClassifications(next) {
+      classify = next && typeof next === "object" ? next : {};
+      classified();
       render();
     },
     /** What is lit, checked and hidden, by GlobalId, and the one row that is selected. */
@@ -1110,6 +1510,7 @@ export function createTable(container, {
     },
     destroy() {
       document.removeEventListener("keydown", onUndoKey);
+      closeMenu();
       root.remove();
     },
   };

@@ -144,6 +144,9 @@ export function createEngine(container, { assets }) {
   // MIDDLE button pans too, the way Revit, Navisworks and Solibri do. The
   // default for the middle button is a dolly, which nobody reaches for.
   controls.mouseButtons.middle = CameraControls.ACTION.TRUCK;
+  // The wheel zooms towards what is under the pointer, not the middle of the view, as the
+  // left button orbits about what was pressed on (viewer.js) - the way Revit and Solibri go (user, 2026-11-17).
+  controls.dollyToCursor = true;
   // Without this the page scrolls itself on a middle press in some hosts, and
   // a middle click on a link-less page still gets the autoscroll cursor.
   container.addEventListener("mousedown", (event) => {
@@ -331,6 +334,27 @@ export function createEngine(container, { assets }) {
     onCameraMove(listener) {
       controls.addEventListener("update", listener);
     },
+    /** Calls `start` when the person starts to orbit, pan or zoom, and `end` when they let go. */
+    onControl(start, end) {
+      controls.addEventListener("controlstart", start);
+      controls.addEventListener("controlend", end);
+    },
+    /**
+     * The point the camera orbits about from now on (a THREE.Vector3, the
+     * scene's), the camera itself not moved: what was clicked, or the centre
+     * of what is isolated (user, 2026-11-17: "det man klickar på så roterar
+     * man runt den punkten"). Not while the camera is flying to a fit: that
+     * fixes the target at its end itself.
+     */
+    setOrbitPoint(point) {
+      if (!point || ![point.x, point.y, point.z].every(Number.isFinite)) {
+        return;
+      }
+      controls.setOrbitPoint(point.x, point.y, point.z);
+      requestRender();
+    },
+    /** The point the camera orbits about now. */
+    orbitPoint: () => controls.getTarget(new THREE.Vector3()),
     /** Lets the mouse orbit, pan and zoom, or not (while the cut's arrow is dragged). */
     setCameraEnabled(on) {
       controls.enabled = on;

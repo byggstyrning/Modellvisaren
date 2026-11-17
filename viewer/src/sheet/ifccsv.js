@@ -119,6 +119,10 @@ export function attributeOf(column, attributes = new Set()) {
   if (column.kind === "bip") {
     return { attribute: null, from: "bip" };
   }
+  if (column.kind === "lookup") {
+    // A value looked up in a table the person opened (lookup.js, BSAB's benämning): no IFC holds it either.
+    return { attribute: null, from: "lookup" };
+  }
   if (column.kind === "mall") {
     // A column a mall named that is no column of the model's own (selector.js): its path, as the mall wrote it.
     return { attribute: column.attribute, from: "mall" };
@@ -380,7 +384,7 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st", 
     }
     return {
       type,
-      name: what.attribute ?? (what.from === "file" ? column.name : what.from === "bip" ? `BIP ${column.name}` : `${column.group} · ${column.name}`),
+      name: what.attribute ?? (what.from === "file" ? column.name : what.from === "bip" ? `BIP ${column.name}` : what.from === "lookup" ? `${column.group} ${column.name}` : `${column.group} · ${column.name}`),
       attribute: what.attribute,
       from: what.from,
       column,

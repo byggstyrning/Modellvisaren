@@ -564,6 +564,36 @@ export function createViewer(container, options = {}) {
   let guidColours = [];
   const uncut = createUncut(engine.scene);
   debug.uncut = uncut;
+
+  /**
+   * Mät yta (sheet/measure.js): the faces measured, lit in a colour on the
+   * element's own surface - drawn a hair in front of it, so the side behind
+   * stays as it is - and the hook a click goes to instead of the selection.
+   */
+  const measured = new THREE.Group();
+  measured.renderOrder = 7;
+  engine.scene.add(measured);
+  let measureHook = null;
+  function showMeasured(triangles, colour = "#06b6d4") {
+    for (const child of [...measured.children]) {
+      child.geometry.dispose();
+      child.material.dispose();
+      measured.remove(child);
+    }
+    if (triangles && triangles.length >= 9) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(triangles, 3));
+      const fill = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+        color: new THREE.Color(colour), transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+      }));
+      fill.renderOrder = 7;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), new THREE.LineBasicMaterial({ color: new THREE.Color(colour) }));
+      edges.renderOrder = 8;
+      measured.add(fill, edges);
+    }
+    engine.requestRender();
+  }
   /** What was last asked for (setUncutGuids), so the same again costs nothing. */
   let uncutKey = "";
   /** The opens they apply to, as a list of ids; null: every model. */
@@ -713,6 +743,10 @@ export function createViewer(container, options = {}) {
       isolated = guids && guids.length > 0 ? [...guids] : null;
       refreshBox();
       emit("isolate", { guids: isolated });
+      // Isolated (the tool's Isolera, or the host's isolate()): the camera turns about what is left.
+      if (isolated) {
+        void orbitAbout(isolated).catch(report);
+      }
       return inTurn(() => applyVisibility());
     }
     /** The arrow lit or not; the view draws on demand, so a frame is asked for. */
@@ -1215,10 +1249,7 @@ export function createViewer(container, options = {}) {
    * What is under the pointer: every model is asked, and the hit nearest the
    * camera wins - a model in front hides the one behind it, as on screen.
    */
-  async function pick(event) {
-    if (models.size === 0) {
-      return;
-    }
+  async function hitAt(x, y) {
     const eye = engine.camera.position;
     let hit = null;
     let model = null;
@@ -1226,14 +1257,32 @@ export function createViewer(container, options = {}) {
       if (!entry.model.shown) {
         continue;
       }
-      const found = await entry.model.raycast(event.clientX, event.clientY);
+      const found = await entry.model.raycast(x, y);
       if (found && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
         hit = found;
         model = entry.model;
       }
     }
+    return { hit, model };
+  }
+
+  async function pick(event) {
+    if (models.size === 0) {
+      return;
+    }
+    const eye = engine.camera.position;
+    const { hit, model } = await hitAt(event.clientX, event.clientY);
     debug.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray() };
     if (section.takeClick(hit)) {
+      return;
+    }
+    // Mät yta: the click is the measurer's, not a selection.
+    if (measureHook) {
+      let guid = null;
+      if (hit && model) {
+        guid = (await model.attributesOf([hit.localId], []))[0]?.guid || null;
+      }
+      measureHook({ guid, point: hit?.point?.toArray() ?? null, normal: hit?.normal?.toArray() ?? null, shift: Boolean(event.shiftKey) });
       return;
     }
     // The annotations are the viewer's own drawing: asked with three's
@@ -1276,7 +1325,68 @@ export function createViewer(container, options = {}) {
       engine.canvas.focus({ preventScroll: true });
     }
     pressed = event.button === 0 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
+    // Orbit about what is pressed on (user, 2026-11-17), not the middle of every model: a press on the model
+    // makes its point the one the camera turns about; a press on nothing leaves the point where it was.
+    if (event.button === 0 && event.target === engine.canvas && models.size > 0) {
+      hitAt(event.clientX, event.clientY)
+        .then(({ hit }) => {
+          if (hit?.point) {
+            engine.setOrbitPoint(hit.point);
+            placeOrbitMark();
+          }
+        })
+        .catch(report);
+    }
   }, { capture: true, signal });
+
+  /**
+   * Where the camera turns about, shown while it is turned: a small dot, the
+   * same size on screen however far away it is, over everything.
+   */
+  const orbitMark = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xe8735a, depthTest: false, transparent: true, opacity: 0.9 }),
+  );
+  orbitMark.renderOrder = 20;
+  orbitMark.visible = false;
+  engine.scene.add(orbitMark);
+  function placeOrbitMark() {
+    const point = engine.orbitPoint();
+    orbitMark.position.copy(point);
+    orbitMark.scale.setScalar(Math.max(0.01, engine.camera.position.distanceTo(point) * 0.006));
+    engine.requestRender();
+  }
+  engine.onControl(() => {
+    orbitMark.visible = true;
+    placeOrbitMark();
+  }, () => {
+    orbitMark.visible = false;
+    engine.requestRender();
+  });
+  engine.onCameraMove(() => {
+    if (orbitMark.visible) {
+      placeOrbitMark();
+    }
+  });
+
+  /** The middle of what `guids` are, in the scene, or null where no model holds them. */
+  async function centreOf(guids) {
+    const around = new THREE.Box3();
+    for (const { model } of models.values()) {
+      const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+      if (ids.length > 0) {
+        around.union(await model.boxOf(ids));
+      }
+    }
+    return around.isEmpty() ? null : around.getCenter(new THREE.Vector3());
+  }
+  /** Orbit about the middle of `guids`: what is isolated. */
+  async function orbitAbout(guids) {
+    const centre = guids && guids.length > 0 ? await centreOf(guids) : null;
+    if (centre) {
+      engine.setOrbitPoint(centre);
+    }
+  }
   window.addEventListener("pointerup", (event) => {
     if (pressed && event.button === 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
       pick(event).catch(report);
@@ -1639,6 +1749,23 @@ export function createViewer(container, options = {}) {
         }
       }
       return out;
+    },
+    /**
+     * Mät yta: `hook({ guid, point, normal, shift })` gets every click on the
+     * model instead of the selection (null: clicks select again). `point` and
+     * `normal` are the hit's in the scene, null where the click hit nothing.
+     */
+    setMeasureHook(hook) {
+      measureHook = typeof hook === "function" ? hook : null;
+      stage.classList.toggle("measuring", Boolean(measureHook));
+    },
+    /** The camera turns about the middle of `guids` from now on, not moved itself (the host's own isolation). */
+    orbitAbout(guids) {
+      return orbitAbout(guids);
+    },
+    /** Lights `triangles` (as trianglesOfGuids gives them) in `colour` on the model's surface; null takes them away. */
+    showMeasured(triangles, colour) {
+      showMeasured(triangles, colour);
     },
     /** Takes the section box away. */
     clearSectionBox() {

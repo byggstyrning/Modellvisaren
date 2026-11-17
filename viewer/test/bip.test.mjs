@@ -80,7 +80,7 @@ const element = (guid, bsabe, typeId, length) => ({
   ],
 });
 
-test("a table with BSABe has the BIP categories, after the BIP set and before the quantities", () => {
+test("a table with BSABe has the BIP categories, first of all its columns (Uppslag), then the BIP set and the quantities", () => {
   const { columns, rows } = buildTable([
     element("p1", "27.D/34", "PS02", "3.5"),
     element("b1", "27.E/34", "SB05", "6"),
@@ -92,10 +92,14 @@ test("a table with BSABe has the BIP categories, after the BIP set and before th
   assert.equal(rows[0].values[sub], "Pelare, stål");
   assert.equal(rows[1].values[sub], "Balk, stål");
   assert.ok(!(sub in rows[2].values), "no code, no category");
+  // A lookup's columns stand before every other, the element's attributes too (user, 2026-11-16).
+  assert.deepEqual(columns.slice(0, 4).map((c) => `${c.group}/${c.name}`), [
+    "bipkoder.se/Kategori", "bipkoder.se/Underkategori", "bipkoder.se/Disciplin", "bipkoder.se/Typbeteckning",
+  ]);
   const sets = columns.filter((c) => c.group !== ATTRIBUTES).map((c) => `${c.group}/${c.name}`);
   assert.deepEqual(sets.slice(0, 7), [
-    "BIP/BSABe", "BIP/TypeID",
     "bipkoder.se/Kategori", "bipkoder.se/Underkategori", "bipkoder.se/Disciplin", "bipkoder.se/Typbeteckning",
+    "BIP/BSABe", "BIP/TypeID",
     "BaseQuantities/Length",
   ]);
   assert.equal(sets[7], "Material/Material");

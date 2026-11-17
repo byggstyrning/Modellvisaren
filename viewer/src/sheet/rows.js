@@ -11,6 +11,7 @@
  */
 
 import { BIP_COLUMNS, BIP_GROUP, bipIndex, bipSource, classify } from "./bip.js";
+import { defaultLookups, lookupRow } from "./lookup.js";
 
 /** The column group the element's own attributes are listed under. */
 export const ATTRIBUTES = "Attribut";
@@ -133,7 +134,7 @@ export function predefinedTypeOf(item) {
  * SEVERAL classes, the whole building: every row then says which class it is
  * of, in the column Klass, which stands first.
  */
-export function tableBuilder({ classes = null } = {}) {
+export function tableBuilder({ classes = null, lookups = defaultLookups() } = {}) {
   const columns = new Map();
   // `kind`: what a column is when it is no plain property of a set - what the element is classified as
   // ("classification"), made of ("material") or grouped in ("group"), or a quantity made of others
@@ -244,7 +245,17 @@ export function tableBuilder({ classes = null } = {}) {
           row.values[key] = [...new Set(row.files)].join(", ");
         }
       }
-      addBipColumns(column, columns, rows);
+      // Uppslag (lookup.js): each lookup that is on, in its order, its columns first in the table.
+      (lookups ?? []).forEach((lookup, at) => {
+        if (lookup?.enabled === false) {
+          return;
+        }
+        if (lookup?.builtin === "bip") {
+          addBipColumns(column, columns, rows, lookup, at);
+        } else if (lookup) {
+          addLookupColumns(column, columns, rows, lookup, at);
+        }
+      });
       // The two a table shows only when they are chosen, after the element's own attributes.
       const id = column(ATTRIBUTES, ID_COLUMN, "id");
       const count = column(ATTRIBUTES, COUNT_COLUMN, "count");
@@ -258,6 +269,10 @@ export function tableBuilder({ classes = null } = {}) {
       }
       const lead = [CLASS_COLUMN, "Name", TYPE_COLUMN, "ObjectType", "Tag", BUILDING_COLUMN, STOREY_COLUMN, FILE_COLUMN];
       const rank = (c) => {
+        // What a lookup said a value means stands first of all (user, 2026-11-16).
+        if (c.kind === "bip" || c.kind === "lookup") {
+          return -1;
+        }
         if (c.group !== ATTRIBUTES) {
           // The sets a quantity take-off starts from first (SET_ORDER), the others after them by name.
           const at = SET_ORDER.findIndex((test) => test(c));
@@ -269,10 +284,12 @@ export function tableBuilder({ classes = null } = {}) {
         const at = lead.indexOf(c.name);
         return at < 0 ? lead.length : at;
       };
+      const looked = (c) => c.kind === "bip" || c.kind === "lookup";
       const ordered = [...columns.values()].sort((a, b) =>
-        rank(a) - rank(b) || a.group.localeCompare(b.group, "sv")
-        // The BIP categories stand in their own order (Kategori before Underkategori), not by name.
-        || (a.kind === "bip" && b.kind === "bip" ? a.order - b.order : 0)
+        rank(a) - rank(b)
+        // The lookups' columns in the lookups' order, and each lookup's as it lists them (Kategori before Underkategori).
+        || (looked(a) && looked(b) ? a.order - b.order : 0)
+        || a.group.localeCompare(b.group, "sv")
         || a.name.localeCompare(b.name, "sv"));
       return { columns: ordered, rows };
     },
@@ -287,7 +304,6 @@ export function tableBuilder({ classes = null } = {}) {
  */
 const SET_ORDER = [
   (c) => /^BIP$/i.test(c.group),
-  (c) => c.kind === "bip",
   (c) => /^BaseQuantities$/i.test(c.group),
   (c) => c.kind === "material",
 ];
@@ -296,31 +312,74 @@ const SET_ORDER = [
 let bipIndexCache = null;
 
 /**
- * Kategori, Underkategori, Disciplin and Typbeteckning from bipkoder.se for
- * every row with a BSABe code (bip.js says how a code is looked up). Columns
- * of their own kind ("bip"): no IFC holds them, so an export writes them as it
- * writes the file a row is from, and a mall cannot ask for them. A table
- * without BSABe gets none; a column no row has a value in is not added.
+ * The column a lookup reads its keys from: the one it names (`modelKey`), or
+ * - where it names none, as bipkoder.se does to begin with - the BSABe column
+ * (bip.js bipSource). Null where the table has no such column.
  */
-function addBipColumns(column, columns, rows) {
-  const source = bipSource([...columns.values()]);
-  if (!source) {
+function keyColumnOf(columns, lookup) {
+  if (lookup.modelKey) {
+    return columns.has(lookup.modelKey) ? lookup.modelKey : null;
+  }
+  return bipSource([...columns.values()])?.bsabe ?? null;
+}
+
+/**
+ * Kategori, Underkategori, Disciplin and Typbeteckning from bipkoder.se for
+ * every row with a code in the lookup's key column, BSABe to begin with (bip.js
+ * says how a code is looked up: the TypeID picks among a code's types). Those
+ * the lookup chose (`columns`, by name), of their own kind ("bip"): no IFC holds
+ * them, so an export writes them as it writes the file a row is from, and a
+ * mall cannot ask for them. A column no row has a value in is not added.
+ * `at`: the lookup's place among the lookups, which orders the columns.
+ */
+function addBipColumns(column, columns, rows, lookup = {}, at = 0) {
+  const key = keyColumnOf(columns, lookup);
+  if (!key) {
     return;
   }
+  const typeId = bipSource([...columns.values()])?.typeId ?? null;
   bipIndexCache ??= bipIndex();
   const found = rows.map((row) => {
-    const code = row.values[source.bsabe];
-    return code === undefined ? null : classify(bipIndexCache, code, source.typeId ? row.values[source.typeId] : "");
+    const code = row.values[key];
+    return code === undefined ? null : classify(bipIndexCache, code, typeId ? row.values[typeId] : "");
   });
+  const chosen = new Set(lookup.columns ?? BIP_COLUMNS.map((c) => c.name));
   BIP_COLUMNS.forEach(({ name, field }, order) => {
-    if (!found.some((one) => one?.[field])) {
+    if (!chosen.has(name) || !found.some((one) => one?.[field])) {
       return;
     }
-    const key = column(BIP_GROUP, name, "bip");
-    columns.get(key).order = order;
+    const made = column(BIP_GROUP, name, "bip");
+    columns.get(made).order = at * 1000 + order;
     rows.forEach((row, i) => {
       if (found[i]?.[field]) {
-        row.values[key] = found[i][field];
+        row.values[made] = found[i][field];
+      }
+    });
+  });
+}
+
+/**
+ * A lookup the person opened (lookup.js), for every row with a value in its
+ * key column: the columns it chose, named as its headers and grouped under its
+ * name, of the kind "lookup" (no IFC holds them either). A column no row has a
+ * value in is not added.
+ */
+function addLookupColumns(column, columns, rows, lookup, at = 0) {
+  const key = keyColumnOf(columns, lookup);
+  if (!key || !Array.isArray(lookup.headers)) {
+    return;
+  }
+  const found = rows.map((row) => (row.values[key] === undefined ? null : lookupRow(lookup, row.values[key])));
+  (lookup.columns ?? []).forEach((index, order) => {
+    const header = lookup.headers[index];
+    if (!header || index === lookup.keyColumn || !found.some((one) => one?.[index])) {
+      return;
+    }
+    const made = column(lookup.name, header, "lookup");
+    columns.get(made).order = at * 1000 + order;
+    rows.forEach((row, i) => {
+      if (found[i]?.[index]) {
+        row.values[made] = found[i][index];
       }
     });
   });

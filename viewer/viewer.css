@@ -240,7 +240,8 @@
   50% { opacity: 0.55; }
 }
 
-.mv-stage.picking-face canvas {
+.mv-stage.picking-face canvas,
+.mv-stage.measuring canvas {
   cursor: crosshair;
 }
 
