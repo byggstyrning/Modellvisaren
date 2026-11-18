@@ -67,6 +67,11 @@ export function createEngine(container, { assets }) {
   };
   /** Runs `work` with no frame drawn until it is done, then one if anything asked for it. */
   const whole = async (work) => {
+    // A frame already asked for would otherwise be drawn half way through the change.
+    if (holding === 0 && renderer.needsUpdate) {
+      renderer.needsUpdate = false;
+      wanted = true;
+    }
     holding++;
     try {
       return await work();
@@ -80,6 +85,48 @@ export function createEngine(container, { assets }) {
   };
   controls.addEventListener("update", requestRender);
   renderer.onResize.add(requestRender);
+
+  /**
+   * THE NEAR AND FAR PLANES FOLLOW THE SCENE. components' camera has them at 1 m
+   * and 1000 m for good: a point cloud of a site wider than ~330 m was cut off
+   * at its far side, and inside a scanned room everything within a metre of the
+   * eye was cut away. Before every frame: far beyond the farthest corner of
+   * what is open, near 0.1 m with the eye in or right by it, else up to 1 m.
+   */
+  let sceneBox = () => null;
+  const corner = new THREE.Vector3();
+  function followScene() {
+    const box = sceneBox();
+    const camera = world.camera.three;
+    if (!box || box.isEmpty() || !camera.isPerspectiveCamera) {
+      return;
+    }
+    const eye = camera.position;
+    let farthest = 0;
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+      farthest = Math.max(farthest, corner.distanceTo(eye));
+    }
+    const near = Math.min(1, Math.max(0.1, box.distanceToPoint(eye) * 0.5));
+    const far = Math.max(1000, farthest * 1.1);
+    if (Math.abs(camera.near - near) > 1e-6 || Math.abs(camera.far - far) > far * 1e-3) {
+      camera.near = near;
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+  }
+  /** Listeners run just before a frame is drawn, once per frame drawn. */
+  const beforeFrame = new Set();
+  renderer.onBeforeUpdate.add(() => {
+    followScene();
+    for (const listener of beforeFrame) {
+      try {
+        listener();
+      } catch (error) {
+        console.error("before frame", error);
+      }
+    }
+  });
 
   /**
    * THE OVERLAY: a scene of the viewer's own tools (the cut's outline and
@@ -326,6 +373,22 @@ export function createEngine(container, { assets }) {
     },
     /** The planes the view is cut by now. */
     clippingPlanes: () => world.renderer.clippingPlanes,
+
+    /**
+     * Calls `listener` just before each frame is drawn (and only then: frames
+     * are drawn on demand). What it changes is in that frame; a frame it asks
+     * for is the next one. The function returned stops it.
+     */
+    onBeforeFrame(listener) {
+      beforeFrame.add(listener);
+      return () => beforeFrame.delete(listener);
+    },
+    /** The box around everything open, read before each frame for the near and far planes. */
+    setSceneBox(provider) {
+      sceneBox = provider;
+    },
+    /** The size of the drawing buffer in device pixels. */
+    drawingSize: () => renderer.three.getDrawingBufferSize(new THREE.Vector2()),
 
     /** Calls `listener` on every camera move, as it happens. */
     onCameraMove(listener) {

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A console check of the point cloud indexer. It compiles the app's OWN
+    app/Services/PointClouds/ reader, builder and file format (not copies), the
+    way tools/UpdatesCheck compiles the updater: no WinUI, no package identity,
+    builds in seconds.
+
+        dotnet run -c Release                     the checks: E57 fixtures and builder invariants
+        dotnet run -c Release - - scan <files>    reads real E57s and reports what is in them
+        dotnet run -c Release - - build <e57> <out.mvpc>   indexes one, with time and memory
+
+    (`- -` is the two-dash separator.) packaging/new_release.ps1 runs the first form.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>PointCloudCheck</RootNamespace>
+    <Deterministic>true</Deterministic>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\app\Services\PointClouds\E57Reader.cs" Link="PointClouds\E57Reader.cs" />
+    <Compile Include="..\..\app\Services\PointClouds\CloudFile.cs" Link="PointClouds\CloudFile.cs" />
+    <Compile Include="..\..\app\Services\PointClouds\OctreeBuilder.cs" Link="PointClouds\OctreeBuilder.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- E57s written by libE57Format, and what a correct reader gets back from them (make_e57_fixtures.py). -->
+    <None Include="fixtures\*.e57;fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

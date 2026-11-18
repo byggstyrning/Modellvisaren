@@ -185,7 +185,8 @@ viewer.open({ file, cacheKey: `${FORMAT}|${file.name}|${file.size}|${file.lastMo
 |---|---|
 | `ready` | `{ format }` - the viewer can open models (opens before this are queued) |
 | `progress` | `{ id, share }` - 0..1 of one open |
-| `opened` | `{ id, name, from }` - on screen; `from` is `"ifc"` or `"cache"` |
+| `opened` | `{ id, name, from }` - on screen; `from` is `"ifc"`, `"cache"` or `"fragments"` |
+| `cloud-opened` | `{ id, name, from }` - a point cloud on screen; `from` is `"pointcloud"` or `"pointcloud-preview"` |
 | `failed` | `{ id?, message }` - an open that failed; without `id`, an error of the viewer's own |
 | `select` | `{ item }` - the picked element's attributes, property sets, quantities and type sets, or `null` |
 | `cached` | `{ key, bytes }` - a conversion handed to the cache |
@@ -220,6 +221,31 @@ and no grid, so your page shows through: give the container the background you w
 - **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*); the rail top right with the
   filter and fit (also `F`); and, while a model opens, its progress top centre (`progress: false` when you show
   it yourself).
+
+## Point clouds
+
+```js
+await viewer.openPointCloud({ name: "Plan 1", size, read: (offset, length) => readRange(offset, length) });
+viewer.setPointCloudStyle({ mode: "intensity", size: 1.5 });   // "auto" | "rgb" | "intensity" | "height"
+```
+
+A point cloud is an MVPC file: an octree made once from a scan (Modellvisaren's app builds them from E57,
+`app/Services/PointClouds/`). Only its header and hierarchy are read at the open; its points are fetched as the
+camera asks for them, so give a big one as `read` + `size` (any range reader: HTTP `Range`, a `File`'s `slice`)
+rather than `url`, which fetches it whole. The same `id` again replaces a cloud's file where it stands (a preview by
+the finished file). It is placed by its own coordinates: on the first IFC's when one is open (`getModels()` lists it
+with `kind: "pointcloud"`, `setModelVisible` hides it), and the section tool cuts it. All clouds share one point
+budget, lower while the camera moves; a frame is still drawn only when something changes.
+
+The file, little-endian (`src/pointcloud/format.js` reads it, `CloudFile.cs` writes it):
+
+| Part | Layout |
+|---|---|
+| header, 256 B | `MVPC`, version 1, header size, flags (1 colour, 2 intensity, 4 preview), points (u64), nodes, bytes per point (8 or 12), the root cube's corner (3 × f64) and side (f64), bounds and fit box (min, max: 3 × f64 each), hierarchy offset and bytes (u64), intensity low and high (f32), spacing, source points, skipped (u64), deepest level |
+| payloads | per node, 4-byte aligned: n × (u16 x, y, z in the node's cube, u16 intensity), then with colour n × (u8 r, g, b, a: 255 where the point has a colour of its own) |
+| hierarchy | 24 B per node, breadth first: payload offset (u64), points (u32), child mask (u8, bit 0 = +x, 1 = +y, 2 = +z), level (u8), first child's index (u32) |
+
+Each node samples one point per cell of a 64³ grid across it; a point is in exactly one node.
 
 ## Drawing your own things in the view
 

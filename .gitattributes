@@ -9,3 +9,7 @@ packaging/delivery/README.txt   text eol=crlf
 
 # A PDF is bytes: its xref table holds offsets, and a converted line ending moves them.
 *.pdf                           -text
+
+# A point cloud's octree file is bytes too (viewer/src/pointcloud/format.js).
+*.mvpc                          -text
+*.e57                           -text

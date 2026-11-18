@@ -21,6 +21,7 @@
  *   ready      {format}                 the viewer can open models
  *   progress   {id, share}              0..1 of an open
  *   opened     {id, name, from}         on screen; from "ifc", "cache" or "fragments" (a .frag given)
+ *   cloud-opened {id, name, from}       a point cloud on screen; from "pointcloud" or "pointcloud-preview"
  *   failed     {id?, message}           an open that failed; no id = the viewer's own error
  *   select     {item}                   the picked item's properties, or item null
  *   cached     {key, bytes}             a conversion handed to the cache
@@ -48,6 +49,8 @@ import { SCHEMA_NAMES, createFilterPanel } from "./filter-panel.js";
 import { packCache, unpackCache } from "./annotations.js";
 import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
+import { Z_UP, createPointClouds } from "./pointcloud/clouds.js";
+import { createCloudPanel } from "./pointcloud/panel.js";
 
 /**
  * The fragments format the viewer reads and writes, stamped in by build.mjs.
@@ -234,21 +237,120 @@ export function createViewer(container, options = {}) {
   let generation = 0;
   /** The opens run one after another: one conversion at a time, in the order asked. */
   let queue = Promise.resolve();
+  /** The point clouds' opens, one after another, beside the models' (a cloud never waits for a conversion). */
+  let cloudQueue = Promise.resolve();
   /** For unique fragments modelIds, and ids for opens the host gave none. */
   let serial = 0;
   /** Throws away the conversion worker that is running, if one is. */
   let stopConversion = null;
   let destroyed = false;
 
-  /** The box around every model shown (around them all when none is; empty with none open). */
-  function boxOfAll() {
-    const all = [...models.values()];
-    const shown = all.filter(({ model }) => model.shown);
+  /**
+   * The box around every model and point cloud shown (around them all when none
+   * is; empty with none open). A cloud counts by its fit box, which leaves its
+   * stray points out (a scanner's reflections metres away), unless `whole`.
+   */
+  function boxOfAll({ whole = false } = {}) {
+    const all = [
+      ...[...models.values()].map(({ model }) => ({ shown: model.shown, box: () => model.box })),
+      ...[...pointClouds.clouds.values()].map((cloud) => ({ shown: cloud.visible, box: () => pointClouds.boxOf(cloud, { fit: !whole }) })),
+    ];
+    const shown = all.filter((entry) => entry.shown);
     const box = new THREE.Box3();
-    for (const { model } of shown.length > 0 ? shown : all) {
-      box.union(model.box);
+    for (const entry of shown.length > 0 ? shown : all) {
+      box.union(entry.box());
     }
     return box;
+  }
+
+  // ------------------------------------------------------------ point clouds
+
+  /**
+   * The point clouds (src/pointcloud/): streamed from MVPC files, drawn beside
+   * the models. Each frame the engine draws, they first choose and fetch what
+   * to draw (clouds.frame), against the cut the section tool has on.
+   */
+  const pointClouds = createPointClouds({ scene: engine.scene, requestRender: engine.requestRender });
+  debug.pointClouds = pointClouds;
+  engine.onBeforeFrame(() => {
+    const size = engine.drawingSize();
+    pointClouds.frame({ camera: engine.camera, width: size.x, height: size.y, planes: engine.clippingPlanes() });
+  });
+  engine.setSceneBox(() => boxOfAll({ whole: true }));
+  const cloudPanel = createCloudPanel({
+    $,
+    t,
+    pointClouds,
+    setVisible: (id, on) => pointClouds.setVisible(id, on),
+    closeOthers: () => filter?.close(),
+  });
+  /**
+   * Where the clouds' project coordinates (metres, Z up) go in the scene. With an
+   * IFC open, where that model's own coordinates are (model.frame): a scan placed
+   * in the project's coordinates lands on the model, the way a second IFC of the
+   * same project does (BESLUT 3). With none, the first cloud's middle is the
+   * origin. Kept until the view is emptied; the first IFC to open replaces it.
+   */
+  let cloudPlacement = null;
+  let cloudPlacementFromModel = false;
+  async function placeClouds() {
+    const first = [...models.values()][0];
+    if (first && !cloudPlacementFromModel) {
+      try {
+        cloudPlacement = (await first.model.frame()).multiply(Z_UP);
+        cloudPlacementFromModel = true;
+      } catch (error) {
+        console.warn("the model's coordinates", error);
+      }
+    }
+    if (!cloudPlacement) {
+      const cloud = [...pointClouds.clouds.values()][0];
+      if (!cloud) {
+        return;
+      }
+      const { min, max } = cloud.header.fit;
+      const centre = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2).applyMatrix4(Z_UP);
+      cloudPlacement = new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z).multiply(Z_UP);
+    }
+    pointClouds.place(cloudPlacement);
+  }
+
+  /**
+   * Opens a point cloud (an MVPC file, src/pointcloud/format.js) beside what is
+   * open. With the `id` of a cloud already open, its file is REPLACED (the app
+   * shows a quick preview first and then the finished file): where it is, and
+   * whether it is shown, stay.
+   */
+  async function openCloudNow(source, id, mine) {
+    const name = source.name ?? source.file?.name ?? "punktmoln";
+    emit("progress", { id, share: 0 });
+    const reader = await toReader(source);
+    if (mine !== generation) {
+      return null;
+    }
+    let cloud;
+    if (pointClouds.clouds.has(id)) {
+      cloud = await pointClouds.replace(id, reader);
+    } else {
+      cloud = await pointClouds.add({ id, name, reader });
+      if (mine !== generation) {
+        pointClouds.remove(id);
+        return null;
+      }
+    }
+    if (!cloud) {
+      return null;
+    }
+    await placeClouds();
+    cloudPanel.refresh();
+    if (!source.keepView) {
+      fit(false);
+      section.reset();
+    }
+    const from = cloud.header.preview ? "pointcloud-preview" : "pointcloud";
+    // An event of its own: "opened" is a model's, and a host that reads its `from` knows three kinds.
+    emit("cloud-opened", { id, name, from });
+    return { id, name, from };
   }
 
   /** The model entry of open `id`; throws for an id that is not open. */
@@ -287,6 +389,10 @@ export function createViewer(container, options = {}) {
     uncutKey = "";
     const gone = [...models.values()];
     models.clear();
+    pointClouds.clear();
+    cloudPlacement = null;
+    cloudPlacementFromModel = false;
+    cloudPanel.refresh();
     for (const { model, annotations } of gone) {
       annotations?.dispose();
       await engine.dispose(model);
@@ -513,6 +619,10 @@ export function createViewer(container, options = {}) {
     });
     debug.stage = "updating";
     await engine.update();
+    // Clouds opened before any model move onto it.
+    if (pointClouds.clouds.size > 0 && !cloudPlacementFromModel) {
+      await placeClouds();
+    }
     debug.stage = "fitting";
     if (!source.keepView) {
       fit(false);
@@ -1212,11 +1322,47 @@ export function createViewer(container, options = {}) {
   }
 
   /**
+   * A point of a scan clicked: what the properties pane shows of it - the file,
+   * and where the point is in the project's coordinates (the scan's own, metres,
+   * Z up), which is what is compared with a drawing or a survey.
+   */
+  async function selectPoint({ point, cloud }) {
+    if (models.size > 0) {
+      await select(null);
+    }
+    const project = point.clone().applyMatrix4(cloud.group.matrixWorld.clone().invert());
+    const metres = (v) => v.toLocaleString(english ? "en-GB" : "sv-SE", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+    const item = {
+      localId: null,
+      category: t("Punktmoln", "Point cloud"),
+      guid: "",
+      name: cloud.name,
+      type: null,
+      file: cloud.name,
+      attributes: [
+        { name: "X", value: metres(project.x) },
+        { name: "Y", value: metres(project.y) },
+        { name: "Z", value: metres(project.z) },
+      ],
+      groups: [{
+        name: t("Punktmoln", "Point cloud"),
+        origin: "instance",
+        properties: [
+          { name: t("Punkter", "Points"), value: cloud.header.points.toLocaleString(english ? "en-GB" : "sv-SE") },
+          { name: t("Färg", "Colour"), value: cloud.header.colour ? t("ja", "yes") : t("nej", "no") },
+        ],
+      }],
+      point: project.toArray(),
+    };
+    emit("select", { item });
+  }
+
+  /**
    * What is under the pointer: every model is asked, and the hit nearest the
    * camera wins - a model in front hides the one behind it, as on screen.
    */
   async function pick(event) {
-    if (models.size === 0) {
+    if (models.size === 0 && pointClouds.clouds.size === 0) {
       return;
     }
     const eye = engine.camera.position;
@@ -1232,17 +1378,30 @@ export function createViewer(container, options = {}) {
         model = entry.model;
       }
     }
-    debug.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray() };
-    if (section.takeClick(hit)) {
-      return;
-    }
-    // The annotations are the viewer's own drawing: asked with three's
-    // raycaster, and nearer than the model's hit they win.
     const ray = new THREE.Raycaster();
     const rect = engine.canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1), engine.camera);
     ray.clippingPlanes = engine.clippingPlanes();
+    // A point of a scan in front of the model is what was clicked: the scan is
+    // what is seen there.
+    const projection = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(engine.camera.fov) / 2));
+    const point = pointClouds.pick(ray.ray, { projection, pixels: 5, planes: engine.clippingPlanes() });
+    const pointFirst = point && (!hit || point.point.distanceTo(eye) < hit.point.distanceTo(eye));
+    if (pointFirst) {
+      hit = { point: point.point, normal: null, cloud: point.cloud };
+      model = null;
+    }
+    debug.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray(), cloud: Boolean(hit.cloud) };
+    if (section.takeClick(hit)) {
+      return;
+    }
+    if (pointFirst) {
+      await selectPoint(point);
+      return;
+    }
+    // The annotations are the viewer's own drawing: asked with three's
+    // raycaster, and nearer than the model's hit they win.
     let label = null;
     for (const entry of models.values()) {
       const found = entry.model.shown ? entry.annotations?.hit(ray) : null;
@@ -1357,6 +1516,39 @@ export function createViewer(container, options = {}) {
       });
     },
 
+    /**
+     * ADDS a point cloud to the view: an MVPC file (README, "Point clouds") as
+     * `{ name?, id?, keepView? }` with one of `read` + `size`, `file` or `url`.
+     * Only its header and hierarchy are read now; its points stream in as the
+     * camera asks for them. With the `id` of a cloud already open the file is
+     * replaced in place (a preview by the finished file). Point clouds open in a
+     * queue of their own, so one never waits for an IFC's conversion.
+     * Resolves to `{ id, name, from }` ("pointcloud" or "pointcloud-preview").
+     */
+    openPointCloud(source) {
+      if (destroyed) {
+        return Promise.reject(new Error("the viewer was destroyed"));
+      }
+      const mine = generation;
+      const id = source.id ?? `open-${++serial}`;
+      const task = cloudQueue.then(() => openCloudNow(source, id, mine));
+      cloudQueue = task.catch(() => {});
+      return task.catch((error) => {
+        if (mine !== generation) {
+          return null;
+        }
+        emit("failed", { id, message: String(error?.message ?? error) });
+        throw error;
+      });
+    },
+
+    /** How the point clouds are drawn: `{ mode: "auto"|"rgb"|"intensity"|"height", size }` (size 1 = the spacing). The style now. */
+    setPointCloudStyle(style) {
+      const now = pointClouds.setStyle(style);
+      cloudPanel.refresh();
+      return now;
+    },
+
     /** Empties the view: every model goes, also one that is still opening. */
     async close() {
       hideProgress();
@@ -1371,13 +1563,24 @@ export function createViewer(container, options = {}) {
     /** Frames every model. */
     fit,
 
-    /** The models in the view: `[{ id, name, shown }]`, in the order they were opened. */
+    /**
+     * The models and point clouds in the view: `[{ id, name, shown, kind }]`,
+     * kind "ifc" or "pointcloud", the models first, each in the order opened.
+     */
     getModels() {
-      return [...models.values()].map(({ id, name, model }) => ({ id, name, shown: model.shown }));
+      return [
+        ...[...models.values()].map(({ id, name, model }) => ({ id, name, shown: model.shown, kind: "ifc" })),
+        ...[...pointClouds.clouds.values()].map(({ id, name, visible }) => ({ id, name, shown: visible, kind: "pointcloud" })),
+      ];
     },
 
-    /** Shows the model of open `id`, or hides it. A hidden model is not picked. */
+    /** Shows the model or point cloud of open `id`, or hides it. What is hidden is not picked. */
     setModelVisible(id, on) {
+      if (pointClouds.clouds.has(id)) {
+        pointClouds.setVisible(id, on);
+        cloudPanel.refresh();
+        return;
+      }
       const entry = byId(id);
       entry.model.setShown(Boolean(on));
       if (entry.annotations) {

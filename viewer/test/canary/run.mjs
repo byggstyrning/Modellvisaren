@@ -32,6 +32,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, "..", "fixtures", "canary.ifc");
 /** A hand-made sheet that draws the fixture's walls under their Tags (test/fixtures/make-sheet.mjs). */
 const SHEET = join(here, "..", "fixtures", "canary-sheet.pdf");
+/** A made-up scan of the fixture, in its coordinates (test/fixtures/make-cloud.mjs). */
+const CLOUD = join(here, "..", "fixtures", "canary-cloud.mvpc");
 const NAME = "canary.ifc";
 const headed = process.argv.includes("--headed");
 
@@ -73,7 +75,7 @@ function expect(condition, message) {
 
 const LIB = join(here, "..", "..", "dist", "lib");
 const bench = await startBench({
-  models: [FIXTURE, SHEET],
+  models: [FIXTURE, SHEET, CLOUD],
   port: 0,
   mounts: { "/lib/": LIB, "/fixtures/": join(here, "..", "fixtures"), "/lib-test/": here },
 });
@@ -374,6 +376,125 @@ try {
     return `canvas ${size.canvas.join(" x ")}`;
   });
   await late.page.close();
+
+  // ------------------------------------------------------------ point clouds
+  // test/fixtures/canary-cloud.mvpc (make-cloud.mjs): red points 1 cm in front
+  // of wall A and a patch of floor, in the canary IFC's own coordinates.
+  const clouds = await newPage({ url: `${bench.url(NAME)}&nocache=1` });
+  const cloudPage = clouds.page;
+  const openCloud = async () => {
+    const before = await cloudPage.evaluate(() => window.bench.sent.filter((m) => m.type === "opened").length);
+    await cloudPage.evaluate(() => window.bench.add("/model/canary-cloud.mvpc"));
+    await cloudPage.waitForFunction((n) => window.bench.sent.filter((m) => m.type === "opened" || m.type === "failed").length > n, before, { timeout: 30000 });
+    const failed = await cloudPage.evaluate(() => window.bench.sent.filter((m) => m.type === "failed"));
+    expect(failed.length === 0, `the page failed: ${failed.map((m) => m.message).join("; ")}`);
+  };
+
+  await check("cloud-opens", "an MVPC opens beside the model: its header and hierarchy read, its nodes fetched and drawn as raw-shader points (src/pointcloud/)", async () => {
+    await until(cloudPage, "opened");
+    await openCloud();
+    await settle(cloudPage, 800);
+    const state = await cloudPage.evaluate(() => ({
+      models: window.bench.models().length,
+      kinds: window.bench.pointClouds.clouds.size,
+      stats: { ...window.bench.pointClouds.stats },
+      opened: window.bench.sent.filter((m) => m.type === "opened").map((m) => m.from),
+    }));
+    expect(state.kinds === 1, `${state.kinds} clouds open`);
+    expect(state.stats.points === 24000, `${state.stats.points} of the fixture's 24 000 points drawn`);
+    expect(state.opened.includes("pointcloud"), `opened from ${state.opened.join(", ")}`);
+    const shaders = clouds.record.errors.filter((e) => /shader|WebGLProgram|GL_INVALID/i.test(e));
+    expect(shaders.length === 0, shaders.join("; "));
+    return `${state.stats.points} points in ${state.stats.shown} nodes`;
+  });
+
+  await check("cloud-on-model", "a cloud in the project's coordinates lands on the IFC: model.frame() (matrixWorld x getCoordinationMatrix) times Z up -> Y up", async () => {
+    const box = await cloudPage.evaluate(() => {
+      const cloud = [...window.bench.pointClouds.clouds.values()][0];
+      const b = window.bench.pointClouds.boxOf(cloud, { fit: false });
+      return { min: b.min.toArray(), max: b.max.toArray() };
+    });
+    // In the viewer's frame: the wall's points at z +0.01 (IFC y -0.01), up to 2.8 m; the floor's at y 0.005, out to z 3.
+    const near = (a, b, tolerance = 0.03) => Math.abs(a - b) <= tolerance;
+    expect(near(box.min[1], 0.005) && near(box.max[1], 2.8, 0.05), `cloud from y ${box.min[1]} to ${box.max[1]}, expected 0.005 to 2.8`);
+    expect(near(box.min[2], 0.01, 0.02) && near(box.max[2], 3, 0.05), `cloud from z ${box.min[2]} to ${box.max[2]}, expected 0.01 to 3`);
+    expect(near(box.min[0], 0.5, 0.05) && near(box.max[0], 9.5, 0.05), `cloud from x ${box.min[0]} to ${box.max[0]}, expected 0.5 to 9.5`);
+    return `cloud ${box.min.map((v) => v.toFixed(2)).join(", ")} .. ${box.max.map((v) => v.toFixed(2)).join(", ")}`;
+  });
+
+  await check("cloud-picked-in-front", "a click on the wall picks the scan's point 1 cm in front of it (pointclouds.pick), with its project coordinates", async () => {
+    const { item } = await clickCentre(cloudPage, WALL_A_FRONT);
+    expect(item?.category === "Punktmoln", `picked ${item?.category} ${item?.name}`);
+    const [x, y, z] = item.point;
+    expect(Math.abs(y + 0.01) < 0.01 && Math.abs(z - 1.5) < 0.3 && Math.abs(x - 5) < 0.3, `the point is at ${item.point}`);
+    return `point at ${item.point.map((v) => v.toFixed(3)).join(", ")}`;
+  });
+
+  await check("cloud-cut-by-section", "the section's planes reach the points as the viewer's own uniforms: a Plan cut leaves the wall's points above it undrawn and unpicked", async () => {
+    await cloudPage.evaluate(() => window.bench.section.choose("plan"));
+    await settle(cloudPage, 400);
+    const state = await cloudPage.evaluate(() => {
+      const cloud = [...window.bench.pointClouds.clouds.values()][0];
+      return { planes: cloud.material.uniforms.planeCount.value, offset: window.bench.section.offset };
+    });
+    expect(state.planes === 1, `${state.planes} planes reach the points`);
+    // The view from the front at 1.5 m: above a cut lower than that, no point of the wall is there to pick.
+    const lowered = await cloudPage.evaluate(() => {
+      const slider = document.querySelector("[data-mv='section-slider']");
+      slider.value = "100";
+      slider.dispatchEvent(new Event("input"));
+      return window.bench.section.offset;
+    });
+    const { item } = await clickCentre(cloudPage, WALL_A_FRONT);
+    expect(item?.category !== "Punktmoln", `a cut at ${lowered.toFixed(2)} m still lets the wall's point at 1.5 m be picked`);
+    await cloudPage.evaluate(() => window.bench.section.off());
+    return `cut at ${lowered.toFixed(2)} m: 1 plane in the shader, nothing picked above it`;
+  });
+
+  await check("cloud-idle", "with a cloud open, nothing is drawn while nothing changes: the rest frame is the last (BESLUT 19)", async () => {
+    await settle(cloudPage, 800);
+    const idle = await cloudPage.evaluate(() => window.bench.engine.renderStats().frames);
+    await cloudPage.waitForTimeout(1500);
+    const still = await cloudPage.evaluate(() => window.bench.engine.renderStats().frames);
+    expect(still === idle, `${still - idle} frames drawn in 1.5 s with nothing changing`);
+    return "0 frames idle";
+  });
+
+  await check("planes-follow-scene", "near and far follow what is open: near 0.1 m with the eye inside it, far beyond its farthest corner", async () => {
+    await cloudPage.evaluate(() => window.bench.lookAt([5, 1.5, 1.5], [5, 1.5, 0]));
+    await settle(cloudPage, 300);
+    const inside = await cloudPage.evaluate(() => ({ near: window.bench.engine.camera.near, far: window.bench.engine.camera.far }));
+    expect(Math.abs(inside.near - 0.1) < 1e-9, `near ${inside.near} with the eye inside the scene`);
+    expect(inside.far >= 1000, `far ${inside.far}`);
+    await cloudPage.evaluate(() => window.bench.lookAt([5, 1.5, 400], [5, 1.5, 0]));
+    await settle(cloudPage, 300);
+    const outside = await cloudPage.evaluate(() => window.bench.engine.camera.near);
+    expect(outside === 1, `near ${outside} with the eye 400 m away`);
+    return `near ${inside.near} inside, ${outside} far off`;
+  });
+
+  await check("cloud-preview-replaced", "an open with the same id replaces a cloud in place (the app's preview, then the cloud), keeping its placement", async () => {
+    // Close enough that the whole fixture is wanted (the check before left the eye 400 m off).
+    await cloudPage.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    const id = await cloudPage.evaluate(() => [...window.bench.pointClouds.clouds.keys()][0]);
+    await cloudPage.evaluate((same) => window.bench.add("/model/canary-cloud.mvpc", { id: same, keepView: true }), id);
+    await cloudPage.waitForFunction(() => window.bench.sent.filter((m) => m.type === "opened" && m.from === "pointcloud").length >= 2, null, { timeout: 30000 });
+    await settle(cloudPage, 600);
+    const state = await cloudPage.evaluate(() => ({ size: window.bench.pointClouds.clouds.size, points: window.bench.pointClouds.stats.points }));
+    expect(state.size === 1, `${state.size} clouds after the replacement`);
+    expect(state.points === 24000, `${state.points} points drawn after it`);
+    return "one cloud, all its points";
+  });
+
+  await check("cloud-close", "close() takes the clouds away with the models", async () => {
+    await cloudPage.evaluate(() => window.bench.receive({ type: "close" }));
+    await settle(cloudPage, 300);
+    const left = await cloudPage.evaluate(() => ({ clouds: window.bench.pointClouds.clouds.size, children: window.bench.engine.scene.children.filter((c) => c.name.startsWith("pointcloud:")).length }));
+    expect(left.clouds === 0 && left.children === 0, `${left.clouds} clouds, ${left.children} groups left`);
+    expect(clouds.record.errors.length === 0, clouds.record.errors.slice(0, 5).join("; "));
+    expect(clouds.record.offsite.length === 0, `fetched off the page: ${clouds.record.offsite.join(", ")}`);
+  });
+  await cloudPage.close();
 
   // ------------------------------------------------------------ the library
   // What another app gets from npm: two viewers on one host page.
@@ -863,6 +984,33 @@ try {
     expect(/^f[ef]0{4}$/.test(colours.modern) || /^f[ef]0[0-9a-f]{3}$/.test(colours.modern), `oklch red painted ${colours.modern}`);
     expect(colours.selected === "0000ff", `--mv-selection in hsl with spaces selected in ${colours.selected}`);
     return `hsl #${colours.painted}, oklch #${colours.modern}, token #${colours.selected}`;
+  });
+
+  await check("lib-cloud", "openPointCloud({url}) in the library: a cloud-opened event, a kind in getModels, hidden by setModelVisible, the other viewer untouched", async () => {
+    const opened = await libPage.evaluate(async () => {
+      const v = window.lib.viewers.a;
+      const result = await v.openPointCloud({ url: "/fixtures/canary-cloud.mvpc", name: "canary-cloud.mvpc", keepView: true });
+      await new Promise((done) => setTimeout(done, 600));
+      const models = v.getModels();
+      v.setModelVisible(result.id, false);
+      const hidden = v.getModels().find((m) => m.kind === "pointcloud").shown;
+      v.setModelVisible(result.id, true);
+      return {
+        result,
+        kinds: models.map((m) => m.kind),
+        hidden,
+        event: window.lib.log.some((e) => e.viewer === "a" && e.type === "cloud-opened" && e.from === "pointcloud"),
+        other: window.lib.viewers.b.getModels().filter((m) => m.kind === "pointcloud").length,
+        style: v.setPointCloudStyle({ mode: "height" }),
+      };
+    });
+    expect(opened.result?.from === "pointcloud", `opened from ${opened.result?.from}`);
+    expect(opened.kinds.includes("pointcloud") && opened.kinds.includes("ifc"), `kinds ${opened.kinds.join(", ")}`);
+    expect(opened.hidden === false, "setModelVisible did not hide the cloud");
+    expect(opened.event, "no cloud-opened event");
+    expect(opened.other === 0, "the other viewer got the cloud too");
+    expect(opened.style.mode === "height", `style ${JSON.stringify(opened.style)}`);
+    return `kinds ${opened.kinds.join(", ")}`;
   });
 
   await check("lib-destroy", "destroy() takes one viewer away and leaves the other working", async () => {

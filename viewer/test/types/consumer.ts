@@ -53,6 +53,17 @@ async function models() {
     await viewer.setModelTint(opened.id, null);
   }
   const shown: boolean[] = viewer.getModels().map((m) => m.shown);
+  const kinds: ("ifc" | "pointcloud")[] = viewer.getModels().map((m) => m.kind);
+  void kinds;
+  const cloud = await viewer.openPointCloud({ name: "scan.mvpc", size: 10, read: async (offset, length) => new Uint8Array(length - offset) });
+  if (cloud) {
+    const from: "pointcloud" | "pointcloud-preview" = cloud.from;
+    void from;
+    await viewer.openPointCloud({ url: "/scan.mvpc", id: cloud.id, keepView: true });
+  }
+  const style = viewer.setPointCloudStyle({ mode: "intensity" });
+  const size: number = style.size;
+  void size;
   const item = await viewer.selectGuid("1Canary0000000000000WA");
   const framed: boolean = await viewer.frameGuids([item?.guid ?? ""]);
   const found: number = await viewer.showOnlyGuids([item?.guid ?? ""]);

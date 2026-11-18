@@ -32,7 +32,7 @@
     const log = [];
     function make(id) {
       const viewer = createViewer(document.getElementById(id), { assets: "/lib/assets/", lang: "en", cache });
-      for (const type of ["ready", "progress", "opened", "failed", "select", "cached", "cache-bad"]) {
+      for (const type of ["ready", "progress", "opened", "cloud-opened", "failed", "select", "cached", "cache-bad"]) {
         viewer.on(type, (detail) => log.push({ viewer: id, type, ...detail }));
       }
       return viewer;

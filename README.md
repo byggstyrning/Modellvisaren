@@ -2,7 +2,8 @@
 
 A simple IFC viewer for Windows. Open an `.ifc`, orbit, pan and zoom around it, click an element, and its
 properties appear in a native pane beside the model: the attributes, the property sets, the quantity sets and
-the property sets of its type.
+the property sets of its type. Laser scans open beside the models: E57 point clouds of hundreds of millions of
+points, streamed so the view stays smooth ([below](#point-clouds)).
 
 A second tab, *Ritning*, puts a sheet PDF exported from Revit beside the model and a table of its elements,
 joined by the Revit ElementId ([below](#the-ritning-tab)). The table is written out as Excel or CSV as it is set
@@ -22,8 +23,8 @@ against GitHub (below).
 
 | To | Do |
 |---|---|
-| Open a model | the *Öppna IFC* button, drag an `.ifc` onto the window, or double-click an `.ifc` in Explorer (the app registers the file type) |
-| Add another model | *Lägg till IFC* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
+| Open a model or a scan | the *Öppna* button (several files at once), drag `.ifc` and `.e57` files onto the window, or double-click one in Explorer (the app registers both file types) |
+| Add another model | *Lägg till* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
@@ -32,6 +33,7 @@ against GitHub (below).
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
+| Colour, size or hide the point clouds | the dots on the rail, top right (below) |
 | See a sheet beside the model | the *Ritning* tab (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
@@ -46,7 +48,7 @@ properties pane names the file the element is from; a click picks the nearest el
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
 hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either.
 
-**The second open is fast.** Every conversion is kept in a cache (`LocalStaterag-cache`, at most 4 GB, the
+**The second open is fast.** Every conversion is kept in a cache (`LocalState\frag-cache`, at most 4 GB, the
 least recently used models go first), keyed by the file's path, size and last write time and the fragments
 version (and the format of the cache entry: the converted model with its annotations after it). The next open of the same, unchanged file loads the converted model instead of the IFC: the Operan A1
 model (1.37 GB) in 10 s instead of 100 s, a 41 MB model in 2 s instead of 14 s. A changed file is converted
@@ -120,6 +122,34 @@ pipe cut across shows its wall and an open bore. Translucent elements (glazing) 
 
 The slider has no metre reading on purpose: the loader moves the model to the origin, so a number there would
 be the viewer's own frame rather than the project's levels.
+
+### Point clouds
+
+An E57 (`.e57`, ASTM E2807: Leica, Faro, Trimble, NavVis, CloudCompare and the rest export it) opens like a model:
+*Öppna*, a drop or a double-click, beside the IFCs and other scans. A scan is placed by its own coordinates, as a
+second IFC is: with an IFC open, in that model's coordinates; scans of the same project stand on each other and
+on the model (the eight scans of Fresenius Kabi Hus 22, placed for A-40.ifc: every floor within 2.5 cm of its
+level). Nothing bridges two coordinate systems.
+
+**The first open builds the scan into a file of its own**, an octree with levels of detail, kept in
+`LocalState\pointcloud-cache\` (12 bytes a point: a 7 GB E57 gives 4.5 GB). The bar says *läser punktmolnet* and
+then *bygger punktmolnet*; after the first pass a preview (1.5 million of its points) is on screen, and the whole
+scan takes its place when it is built. Several scans build one after another, the smallest first, while the view
+stays in use. Measured on the development machine (Release): 378 million points in 32 to 44 s; the eight scans of Hus 22
+(1.27 billion points, 23.5 GB) one after another in 139 s. The next open of an unchanged file takes seconds. *Inställningar
+→ Punktmoln* shows the cache's size and empties it; when a build needs room on the disk the oldest scans go first,
+never one that is open.
+
+**Only what is seen is drawn.** The points are read from the cache as the camera asks for them, the largest on
+screen first, up to a budget of points that keeps the frames coming: lower while the camera moves, more when it
+stops. Measured in the app with all eight scans and the IFC open (1 900 × 1 280 view): 10 million points drawn
+while orbiting, a frame every 4.7 ms (the 240 Hz display's own pace), the longest gap 10 ms. A point's size follows
+how dense the scan is where it lies, so there are no holes close up and no blobs far off.
+
+The dots on the rail open the point clouds' panel: colour by *Auto* (the scanner's colour where a point has one,
+its intensity elsewhere), *Färg*, *Intensitet* or *Höjd*, the point size, and each scan shown or hidden. The
+section tool cuts the points as it cuts the model, and a click on a point shows its file and its coordinates
+(the scan's own, metres) in the pane; *Klicka yta* works on a scan's surface too.
 
 ## The Ritning tab
 
@@ -428,6 +458,13 @@ cd ..
 dotnet build app\Modellvisaren.csproj -c Debug -p:Platform=x64
 ```
 
+`dotnet run --project tools\PointCloudCheck -c Release` checks the point cloud indexer
+(`app\Services\PointClouds\`): E57s written by libE57Format (`tools\PointCloudCheck\fixtures\`, made by
+`make_e57_fixtures.py`) must read back exactly, and the octrees built from them must be whole and the same every
+time. `... -- scan <e57s>` reports what is in real files, `... -- build <e57> <out.mvpc>` indexes one with time and
+memory. The release runs the first form. `node viewer\tools\cloud-bench.mjs` measures the frame intervals of a
+scripted orbit in the dev copy (below).
+
 `npm ci` (not `npm install`) so the versions are the ones in `viewer/package-lock.json`. `npm test` in
 `viewer\` runs the viewer's tests; `npm run canary`, after a build, runs the built viewer in the installed Edge
 on a test IFC and checks every That Open behaviour it leans on, each by name (the release runs both).
@@ -471,6 +508,8 @@ It prints a URL (`http://127.0.0.1:5180/index.html?model=/model/<file>`); open i
 loads that model as if the app had told it to. What the page would send to the app is logged to the console
 and kept in `window.bench.sent`; `window.bench.receive` plays the app's side. Build the viewer first — the bench
 serves `app\Assets\viewer\`. It never ships.
+
+A point cloud's cache file (`.mvpc`) among them opens as a point cloud (`bench.add("/model/<file>.mvpc")`).
 
 With a sheet PDF among the files (`node viewer\harness.mjs model.ifc sheet.pdf`) it also prints the URL of the
 Ritning page (`sheet.html?model=…&sheet=…`), which keeps its state in the browser's localStorage there.

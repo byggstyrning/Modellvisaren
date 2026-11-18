@@ -18,9 +18,18 @@ __pycache__/
 *.xlsx
 *.csv
 *.frag
+# laser scans, and the octrees the app builds from them
+*.e57
+*.las
+*.laz
+*.mvpc
 # ...except the viewer's test fixtures (a hand-written IFC and what it bakes to), which hold no project data
 !viewer/test/fixtures/*.ifc
 !viewer/test/fixtures/*.frag
+# ...and the canary's cloud, written by viewer/test/fixtures/make-cloud.mjs (made-up points, no scan)
+!viewer/test/fixtures/*.mvpc
+# ...and the reader's checks, written by libE57 from made-up points (tools/PointCloudCheck/make_e57_fixtures.py)
+!tools/PointCloudCheck/fixtures/*.e57
 
 # secrets
 *.pfx

@@ -120,6 +120,30 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    /// <summary>The point clouds' cache: its size, read off the disk each time the page is shown.</summary>
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs args)
+    {
+        base.OnNavigatedTo(args);
+        ShowCloudCache();
+    }
+
+    private void ShowCloudCache()
+    {
+        var bytes = Services.PointClouds.PointCloudCache.Size();
+        CloudCacheSize.Text = bytes == 0
+            ? Lang.T("tom", "empty")
+            : Lang.T($"{bytes / 1e9:0.0} GB", $"{bytes / 1e9:0.0} GB");
+        CloudCacheClear.IsEnabled = bytes > 0;
+    }
+
+    /// <summary>Empties the cache, but for the clouds open or being built now: the next open of any other builds it again.</summary>
+    private void OnClearCloudCache(object sender, RoutedEventArgs args)
+    {
+        var freed = Services.PointClouds.PointCloudCache.Clear(Services.PointClouds.PointCloudIndexer.Busy());
+        DiagnosticLog.Write("punktmoln: cachen tömd", null, new[] { $"bytes   : {freed}" });
+        ShowCloudCache();
+    }
+
     private void OnOpenLog(object sender, RoutedEventArgs args)
     {
         System.IO.Directory.CreateDirectory(AppPaths.UserData);

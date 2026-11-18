@@ -13,7 +13,7 @@
   <Properties>
     <DisplayName>Modellvisaren</DisplayName>
     <PublisherDisplayName>Modellvisaren</PublisherDisplayName>
-    <Description>Opens IFC models and shows the properties of the element you click. Works offline.</Description>
+    <Description>Opens IFC models and E57 point clouds, and shows the properties of the element you click. Works offline.</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -26,17 +26,25 @@
   </Resources>
   <Applications>
     <Application Id="App" Executable="Modellvisaren.exe" EntryPoint="$targetentrypoint$">
-      <uap:VisualElements DisplayName="Modellvisaren" Description="Opens IFC models and shows the properties of the element you click." BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+      <uap:VisualElements DisplayName="Modellvisaren" Description="Opens IFC models and E57 point clouds, and shows the properties of the element you click." BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
-      <!-- Opening an .ifc from Explorer starts the app on that file (App.OnLaunched). -->
+      <!-- Opening an .ifc or an .e57 from Explorer starts the app on that file (App.OnLaunched). -->
       <Extensions>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="ifc">
             <uap:DisplayName>IFC-modell</uap:DisplayName>
             <uap:SupportedFileTypes>
               <uap:FileType>.ifc</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="e57">
+            <uap:DisplayName>E57-punktmoln</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.e57</uap:FileType>
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>

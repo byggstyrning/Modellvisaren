@@ -39,9 +39,10 @@
          nothing: the viewer's npm ci and npm test, the library's types, its
          build and the canary checks (the built viewer and library in a
          headless Edge on a test IFC: the That Open behaviours it leans on,
-         viewer\UPGRADING.md), and tools\UpdatesCheck -
+         viewer\UPGRADING.md), tools\UpdatesCheck -
          the updater's version comparison and choice of asset, because a
-         release with a broken updater strands every installation on it.
+         release with a broken updater strands every installation on it -
+         and tools\PointCloudCheck, the E57 reader and octree builder.
       3. The version is bumped in version.txt and stamped into
          app/Package.appxmanifest with the csproj's own StampPackageVersion
          target, then committed, tagged (annotated) and pushed - main first,
@@ -581,7 +582,7 @@ Write-Host ""
 
 if ($DryRun) {
     Write-Host "-DryRun: nothing changed. It would have:" -ForegroundColor DarkGray
-    Write-Host "   run the viewer's npm ci, npm test, npm run typecheck, npm run build and npm run canary, and tools\UpdatesCheck"
+    Write-Host "   run the viewer's npm ci, npm test, npm run typecheck, npm run build and npm run canary, tools\UpdatesCheck and tools\PointCloudCheck"
     if (-not $OnlyPublish -and -not $Rehearse) {
         Write-Host "   written $next to version.txt, stamped app\Package.appxmanifest, committed, tagged $tag, pushed main and the tag"
     }
@@ -648,6 +649,12 @@ Invoke-Step "Checking the updater (tools\UpdatesCheck)" {
     # The app's own Updates.cs against made-up release JSON. Offline: a release
     # must not fail on GitHub's uptime or on the 60 open requests an hour.
     & dotnet run --project (Join-Path $root "tools\UpdatesCheck") -c Release --nologo -v q
+}
+
+Invoke-Step "Checking the point cloud indexer (tools\PointCloudCheck)" {
+    # The app's own E57 reader and octree builder: E57s written by libE57Format
+    # read back exactly, and the octrees built from them whole and the same each time.
+    & dotnet run --project (Join-Path $root "tools\PointCloudCheck") -c Release --nologo -v q
 }
 
 # --------------------------------------------------------------- bump, tag, push

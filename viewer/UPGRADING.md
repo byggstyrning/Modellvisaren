@@ -62,6 +62,12 @@ after an upgrade, this table says where to look.
 | `lib-offline-and-clean` (after `destroy`) | `components.dispose()` lets go of everything; nothing logs an error afterwards | `engine/index.js` (`destroy`) |
 | `fit-in-zero-size-view` | a fit while the view has no size waits for one; the renderer hears of a resize before the camera does | `engine/index.js` (`fit`, `onResize`) |
 | `stage-fills-host` | `SimpleRenderer.setupLogo()` writes an inline `position: relative` on a container it finds `static`; `viewer.css` overrides it with `!important` | `viewer.css` (`.mv-stage`) |
+| `cloud-opens` | a `RawShaderMaterial` (GLSL3) with a non-normalised `Uint16Array` vec4 `position` draws (three binds it with `vertexAttribPointer`, as floats); an integer `DataTexture` (`RGBAIntegerFormat`, `RGBA8UI`) reaches a `usampler2D` | `pointcloud/material.js`, `pointcloud/clouds.js` |
+| `cloud-on-model` | fragments' `getCoordinationMatrix` is web-ifc's coordination matrix, so `matrixWorld × it` takes the IFC's own coordinates (Y up) to the scene | `engine/model.js` (`frame`), `viewer.js` (`placeClouds`) |
+| `cloud-cut-by-section`, `cloud-picked-in-front` | the engine's `clippingPlanes()` are components' global planes, which the clouds pass to their own shader uniforms and their pick | `pointcloud/clouds.js` (`frame`, `pick`) |
+| `cloud-idle` | components' `renderer.onBeforeUpdate` fires once per drawn frame, after `needsUpdate` is cleared, so a request from inside it is the next frame and an idle view draws nothing | `engine/index.js` (`onBeforeFrame`) |
+| `planes-follow-scene` | components' camera keeps near 1 and far 1000 unless told; the engine sets them per frame | `engine/index.js` (`followScene`) |
+| `cloud-preview-replaced`, `cloud-close`, `lib-cloud` | the viewer's own cloud bookkeeping | `viewer.js`, `pointcloud/clouds.js` |
 
 A behaviour that moved is fixed in the file named, and the check stays. A new workaround gets a check of
 its own and a row here.

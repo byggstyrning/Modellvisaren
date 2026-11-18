@@ -49,6 +49,8 @@
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <DefaultLanguage>sv-SE</DefaultLanguage>
     <Nullable>enable</Nullable>
+    <!-- The point cloud indexer (Services/PointClouds/OctreeBuilder.cs) sorts its records in native memory. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <DotNetCliToolsTelemetryOptOut>true</DotNetCliToolsTelemetryOptOut>

@@ -392,6 +392,16 @@
   color: var(--_mv-text);
 }
 
+.mv-cloud-panel {
+  width: 260px;
+}
+
+.mv-cloud-panel input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--_mv-accent);
+}
+
 .mv-filter-list {
   overflow-y: auto;
   min-height: 0;

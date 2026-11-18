@@ -848,3 +848,57 @@ does. The screen sorts, groups and searches the values themselves.
 **Not built:** a query box, and columns typed as paths (asked against, above); the five facets the table has
 nothing for; dropping a workbook on the table in the app - the page takes a drop, but the app's own window takes
 files dropped on it (`SheetPage.OnDrop`, .pdf and .ifc) and that was not tried; *Mall…* is the way in.
+
+## 27 · E57 point clouds: an octree built once in the app, streamed by the page against a point budget
+
+Decided 2026-11-18 (user: "Jag vill kunna läsa in denna typen av filer i modelvisaren och det ska flytta på riktigt
+bra"), on the eight E57s of Fresenius Kabi Hus 22: 84 MB to 7.2 GB each, 2.7 to 378 million points, 1.27 billion
+together, from two writers (Leica: 32-bit scaled integers, CloudCompare/libE57Format 3.1.1: single floats around
+a pose). The page cannot read these as it reads an IFC (BESLUT 10, 14): it holds the whole file in memory, and a
+WebView2 page has a few GB.
+
+**The app builds each scan once into an octree file of its own** (`app/Services/PointClouds/`, plain C# in the
+app's own process: no engine and no second runtime, so BESLUT 2 holds). The reader is written from the
+standard and checked against libE57Format: E57s that library writes (bit-packed fields of 11, 13 and 17 bits,
+spherical coordinates, invalid points, a constant field, poses, two scans) read back exactly, and the real
+samples give libE57's counts, bounds and first points (`tools/PointCloudCheck`). Two passes over the E57: the
+first counts (bounds, a grid of counts, the intensities' spread, a sample), the second puts every point as a
+16-byte record (a 63-bit Morton key and its colour) into memory in rounds that fit, and each task (at most 24
+million points, at most 6 levels down) is sorted and built top down on threads below normal priority: a node
+keeps one point per cell of a 64³ grid over it, the rest go to its children. No temporary copy of the E57: the
+only disk a build needs is its output (`LocalState\pointcloud-cache\`, 12 bytes a point). The sample becomes a
+preview file after the first pass. Measured on the development machine (Ryzen 7 9800X3D, NVMe), Release:
+378 million points in 32 s in one round (preview at 12 s, 6.5 GB of memory at most, 4.5 GB out) and in 44 s in two;
+all eight one after another in 139 s. In the Debug dev copy, beside the running app, all eight took ten minutes.
+
+**The page streams it** (`viewer/src/pointcloud/`, three.js only; the engine gained a before-frame hook and near
+and far planes that follow the scene). A node's points are GPU-ready in the file (u16 position in the node's cube
+and intensity, u8 colour), drawn by one RawShaderMaterial per cloud, placed by the node object's matrix so the
+large coordinates stay in doubles. Before each frame the nodes are chosen against ONE point budget for all clouds,
+largest on screen first; what is missing is fetched in merged ranges (the app serves them from the open file, no
+buffer per request); what is not drawn for longest goes past 32 million points. Point size follows the deepest
+node drawn under the point (Potree's adaptive size), so there are no holes close up. The section's planes reach
+the points as the viewer's own uniforms: three's clipping discards per fragment, recompiles on the first cut, and
+does not update a RawShaderMaterial's plane count.
+
+**What drew the line on the GPU, measured first** (ANGLE D3D11, RTX 5070 Ti, 2560 × 1440): points with a
+`gl_PointSize` cost about 0.65 ms per million (ANGLE draws them through a geometry shader), one-pixel points 0.06
+ms, instanced quads more than sized points. Vulkan would make sized points nearly free, but is a different GPU
+backend for the whole app; not taken. So the budget: about 4 million points while the camera moves (adjusted to
+the frames' own pace) and up to 10 million once it has rested 150 ms.
+
+**Measured in the app**, all eight scans and A-40.ifc open, a 1 900 × 1 280 view on a 240 Hz display: a scripted
+orbit drew 10 million points a frame, a frame every 4.7 ms (median), p99 6 ms, the longest gap 10 ms, none over
+50 ms; with indexing running beside it, median 4.3 ms and p99 9.7 ms. The floors of all eight scans lie within
+2.5 cm of A-40's levels.
+
+**Placement** is BESLUT 3's: a scan's coordinates are its project's, placed by the first IFC's own coordinates
+(`model.frame()`: its place times the coordination matrix fragments keeps); with no IFC, the first scan's middle is
+the origin. Nothing bridges two coordinate systems.
+
+**The library** opens the same files: `openPointCloud`, a `cloud-opened` event of its own (so a host that reads
+`opened`'s `from` is not handed a kind it does not know), `kind` in `getModels`, `setPointCloudStyle`. The file
+format (MVPC v1) is documented in `viewer/src/pointcloud/format.js` and `viewer/lib/README.md`.
+
+**Not built:** measuring, and colouring the scan by its distance to the model; eye-dome lighting; LAS/LAZ; scans on
+the Ritning page; a setting for the cache's folder; compressing the cache; a first-person (walk) mode.

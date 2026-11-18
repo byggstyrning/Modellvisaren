@@ -269,6 +269,19 @@ export function wrapModel(model, engine) {
       return new Set([...left, ...changed]);
     },
 
+    /**
+     * Where the IFC's own coordinates are in the scene: a THREE.Matrix4 taking a
+     * point of the IFC (metres, already Y up: x, z, -y) to the scene - the
+     * model's place (autoCoordinate) times web-ifc's coordination matrix, which
+     * fragments keeps with the model. What a point cloud in the project's
+     * coordinates is placed by (src/pointcloud/clouds.js).
+     */
+    async frame() {
+      const coordination = await model.getCoordinationMatrix();
+      model.object.updateMatrixWorld(true);
+      return model.object.matrixWorld.clone().multiply(coordination);
+    },
+
     /** Shows the whole model, or hides it (and it is not picked while hidden). */
     setShown(on) {
       model.object.visible = on;

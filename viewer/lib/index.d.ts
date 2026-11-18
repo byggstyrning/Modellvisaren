@@ -41,6 +41,28 @@ export type ModelSource = (ModelData | { fragments: ModelData }) & {
   showSpaces?: boolean;
 };
 
+/**
+ * A point cloud to open: an MVPC file (README, "Point clouds"; Modellvisaren's indexer makes them from
+ * E57) as `read` + `size`, a `file` or a `url`. Only its header and hierarchy are read at the open; its
+ * points are fetched as the camera asks for them, so give a big one as `read` (ranges), not `url`.
+ */
+export type PointCloudSource = ({ read(offset: number, length: number): Promise<Uint8Array>; size: number } | { file: Blob } | { url: string }) & {
+  /** Shown in the cloud panel and the properties of a picked point. */
+  name?: string;
+  /** Carried by its events. The id of a cloud already open REPLACES that cloud's file, where it is. */
+  id?: string | number;
+  /** Leave the camera and a cut as they are. */
+  keepView?: boolean;
+};
+
+/** How point clouds are drawn. */
+export interface PointCloudStyle {
+  /** "auto": the scanner's colour where a point has one, its intensity elsewhere. */
+  mode: "auto" | "rgb" | "intensity" | "height";
+  /** Point size, 1 = the points' spacing on screen (0.25..4, default 1.25). */
+  size: number;
+}
+
 /** A cache for converted models, keyed by the host. */
 export interface ModelCache {
   /** The converted model cached under `key`, as any ModelData, or null. */
@@ -120,6 +142,8 @@ export interface ViewerEvents {
   isolate: { guids: string[] | null };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
+  /** A point cloud is on screen (openPointCloud): its preview, or the cloud itself. */
+  "cloud-opened": { id: string | number; name: string; from: "pointcloud" | "pointcloud-preview" };
   failed: { id?: string | number; message: string };
   select: { item: Item | null };
   cached: { key: string; bytes: number };
@@ -135,9 +159,17 @@ export interface Viewer {
   /** Empties the view, cancelling opens on their way. */
   close(): Promise<void>;
   fit(): void;
-  /** The models in the view, in the order they were opened. */
-  getModels(): { id: string | number; name: string; shown: boolean }[];
-  /** Shows a model (by its open's id) or hides it; a hidden model is not picked. */
+  /**
+   * Adds a point cloud (in a queue of its own: it never waits for an IFC's conversion). It is placed
+   * by its project coordinates (metres, Z up): on the first IFC's own coordinates when one is open,
+   * else around the first cloud's middle. Null when close() cancelled it; rejects when it fails.
+   */
+  openPointCloud(source: PointCloudSource): Promise<{ id: string | number; name: string; from: "pointcloud" | "pointcloud-preview" } | null>;
+  /** How the point clouds are drawn; what is not given stays. The style now. */
+  setPointCloudStyle(style: Partial<PointCloudStyle>): PointCloudStyle;
+  /** The models and point clouds in the view: the models first, each in the order opened. */
+  getModels(): { id: string | number; name: string; shown: boolean; kind: "ifc" | "pointcloud" }[];
+  /** Shows a model or point cloud (by its open's id) or hides it; what is hidden is not picked. */
   setModelVisible(id: string | number, on: boolean): void;
   /** Tints a model toward `colour` (CSS colour), each material moved `strength` (default 0.35) of the way; null untints. */
   setModelTint(id: string | number, colour: string | null, strength?: number): Promise<void>;
