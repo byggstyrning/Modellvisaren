@@ -218,7 +218,7 @@ and no grid, so your page shows through: give the container the background you w
 - **No outlines.** Elements are drawn without an edge pass (removed in 1.0.17 with the `edges` option).
 - **On demand.** A frame is drawn when something changes - the camera, a selection, a cut, what is hidden -
   and never otherwise: an idle viewer costs no GPU.
-- **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*); the rail top right with the
+- **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*, with **+** for one more face cut); the rail top right with the
   filter and fit (also `F`); and, while a model opens, its progress top centre (`progress: false` when you show
   it yourself).
 

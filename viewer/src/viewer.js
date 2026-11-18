@@ -770,19 +770,31 @@ export function createViewer(container, options = {}) {
    * double arrow through it that is grabbed and dragged along the cut's
    * direction. A press on the arrow is the drag's alone - not an orbit, not a
    * pick - and the slider follows it.
+   *
+   * MORE FACES: while a face cut is on, "+" arms the pick again, and the next
+   * face clicked becomes the cut that moves while the one before stays where it
+   * is (`kept`). Each is one more renderer clipping plane, so together they cut
+   * away what is in front of any of them. "Klicka yta" pressed again, Plan, the
+   * Box, or a reset takes them all off; `Esc` (or a click on nothing) leaves
+   * the cuts as they were.
    */
   const section = (() => {
     const tool = $("section");
     const slider = $("section-slider");
     const flip = $("section-flip");
+    const addButton = $("section-add");
     const buttons = [...tool.querySelectorAll("button[data-axis]")];
     const cut = new THREE.Plane();
+    /** Earlier face cuts, fixed where they were when "+" picked the next one. */
+    const kept = [];
     /** The active cut's name ("plan", "face") or null. */
     let mode = null;
     let direction = null;
     let flipped = false;
     /** True between pressing "face" and clicking a face in the model. */
     let armed = false;
+    /** Armed by "+": the face clicked adds a cut instead of replacing it. */
+    let adding = false;
     let span = { min: 0, max: 1 };
     const accent = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
     const gizmo = createGizmo(engine.overlay, accent());
@@ -847,6 +859,10 @@ export function createViewer(container, options = {}) {
       button.querySelector("span").textContent = label;
       button.title = hint;
     }
+    addButton.title = t(
+      "Ett snitt till: klicka sedan på en yta till. Snitten som redan finns ligger kvar",
+      "One more cut: then click another face. The cuts already on stay");
+    addButton.setAttribute("aria-label", addButton.title);
     boxButton.querySelector("span").textContent = t("Box", "Box");
     boxButton.title = t(
       "Snittbox runt det valda: visar bara det som finns där och en liten bit utanför",
@@ -902,21 +918,58 @@ export function createViewer(container, options = {}) {
       engine.setCut(cut, true);
       tool.classList.add("active");
       mark(name);
+      refreshAdd();
       // Exactly where asked (a face cut starts IN the face), not rounded to
       // the slider's thousandths; moveTo sets the slider from it.
       moveTo(offset === undefined ? (span.min + span.max) / 2 : offset);
     }
 
-    function arm(on) {
+    /** `add`: armed by "+", so the face clicked adds a cut (see takeClick). */
+    function arm(on, add = false) {
       armed = on;
+      adding = on && add;
       stage.classList.toggle("picking-face", on);
       tool.classList.toggle("armed", on);
+      tool.classList.toggle("adding", adding);
       mark(on ? "face" : mode);
+    }
+
+    /** "+" shows while a face cut is on; how many cuts there are is in its label. */
+    function refreshAdd() {
+      tool.classList.toggle("face-cut", mode === "face");
+      addButton.querySelector("span").textContent = kept.length > 0 ? String(kept.length + 1) : "";
+    }
+
+    /** The active cut stays where it is, as one of the kept ones. */
+    function keep() {
+      const plane = cut.clone();
+      kept.push(plane);
+      engine.setCut(plane, true);
+    }
+
+    /** Takes the kept cuts off (the active one is off()'s). */
+    function dropKept() {
+      for (const plane of kept.splice(0)) {
+        engine.setCut(plane, false);
+      }
+      refreshAdd();
+    }
+
+    function add() {
+      if (mode !== "face") {
+        return;
+      }
+      boxOff();
+      // Pressed again while waiting for the face: no more cut after all.
+      arm(!adding, true);
     }
 
     function choose(name) {
       if (models.size === 0) {
         return;
+      }
+      if (name !== "face") {
+        dropKept();
       }
       if (name === "face") {
         // Pressed again while armed, or while a face cut is on: off.
@@ -949,6 +1002,7 @@ export function createViewer(container, options = {}) {
       if (!armed) {
         return false;
       }
+      const more = adding && mode === "face";
       arm(false);
       if (!hit || !hit.point) {
         return true;
@@ -957,6 +1011,11 @@ export function createViewer(container, options = {}) {
       // A hit with no normal still gets a cut: square to the line of sight.
       const normal = hit.normal ? hit.normal.toArray() : view.clone().negate().toArray();
       const face = fromFace(normal, hit.point.toArray(), view.toArray());
+      if (more) {
+        keep();
+      } else {
+        dropKept();
+      }
       place("face", face.direction, face.offset);
       return true;
     }
@@ -1057,19 +1116,26 @@ export function createViewer(container, options = {}) {
       button.addEventListener("click", () => toggleAxis(Number(button.dataset.boxAxis)));
     }
 
+    /** Every cut off: the active one and the kept ones. */
     function off() {
+      if (adding) {
+        arm(false);
+      }
+      dropKept();
       mode = null;
       direction = null;
       gizmo.hide();
       engine.setCut(cut, false);
       tool.classList.remove("active");
       mark(armed ? "face" : null);
+      refreshAdd();
       engine.update();
     }
 
     for (const button of buttons) {
       button.addEventListener("click", () => choose(button.dataset.axis));
     }
+    addButton.addEventListener("click", add);
     slider.addEventListener("input", apply);
     flip.addEventListener("click", () => {
       flipped = !flipped;
@@ -1185,9 +1251,13 @@ export function createViewer(container, options = {}) {
 
     debug.section = {
       choose,
+      add,
       off,
       get mode() { return mode; },
       get armed() { return armed; },
+      get adding() { return adding; },
+      /** The kept face cuts, as `{ normal, constant }`. */
+      get kept() { return kept.map((p) => ({ normal: p.normal.toArray(), constant: p.constant })); },
       get offset() { return offset; },
       get dragging() { return dragging !== null; },
       gizmo,

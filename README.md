@@ -108,13 +108,19 @@ IFC (244 MB, 409 annotations at their elements): all 409 drawn, each leader star
 
 ### The section tool
 
-One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
+One cut at a time, or several faces with **+** (below). *Plan* cuts horizontally and keeps what is below, as a plan drawing does. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
 cut in that face, turned toward you, so what is in front of the face is cut away — click a façade and drag
 into the building. The cut is drawn in the model as the outline of a plane with a double arrow through it: grab
 the arrow and drag it back and forth to move the cut (the slider follows). The arrow keeps its size on screen
 as you zoom in, and never gets bigger than a tenth of the model as you zoom out. The slider moves the cut too, ⇅ keeps the other side, pressing the active button again turns
 the cut off, and `Esc` cancels a *Klicka yta* that is still waiting for its click. A click on the model while
 a cut is on picks what is visible, never what is cut away.
+
+Several faces at once: while a *Klicka yta* cut is on, a **+** shows beside it. Press it and click another face:
+that face gets a cut of its own and the one before stays where it was, so what is in front of any of the faces
+is cut away (two façades, a façade and a slab). The arrow and the slider move the newest cut; the **+** shows how
+many cuts are on. `Esc` (or a click on nothing) after **+** adds nothing; *Klicka yta* pressed again, *Plan* or
+*Box* takes every cut off.
 
 Whatever the cut goes through is drawn filled, in a darker shade of the element's own colour, so a cut wall,
 slab or insulation layer reads as solid material rather than an empty shell. Only the material is filled: a

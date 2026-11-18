@@ -250,6 +250,44 @@ try {
     return `${capped} materials capped, shaders compiled`;
   });
 
+  await check("section-more-faces", "\"+\" after Klicka yta adds a face cut and keeps the one before: two renderer clipping planes; Esc keeps them; Klicka yta again takes both off", async () => {
+    const planes = () => page.evaluate(() => window.bench.engine.clippingPlanes().length);
+    /** Looks from `eye` at `target` and clicks the middle: the armed pick takes it. */
+    const pickFace = async ({ eye, target }) => {
+      await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [eye, target]);
+      await settle(page);
+      const box = await page.locator(".mv-stage canvas").boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForFunction(() => !window.bench.section.armed, null, { timeout: 10000 });
+      await settle(page);
+    };
+    const add = page.locator("[data-mv='section-add']");
+    expect(!(await add.isVisible()), "\"+\" shows with no face cut on");
+    await page.evaluate(() => window.bench.section.choose("face"));
+    await pickFace(WALL_A_FRONT);
+    expect(await planes() === 1, `one face picked: ${await planes()} planes`);
+    expect(await add.isVisible(), "\"+\" does not show with a face cut on");
+    const first = await page.evaluate(() => window.bench.section.plane.normal.toArray());
+    await add.click();
+    expect(await page.evaluate(() => window.bench.section.adding), "\"+\" did not arm the pick");
+    await pickFace(ROOM_FROM_ABOVE);
+    const after = await page.evaluate(() => ({
+      kept: window.bench.section.kept, normal: window.bench.section.plane.normal.toArray(), mode: window.bench.section.mode,
+    }));
+    expect(await planes() === 2, `two faces picked: ${await planes()} planes`);
+    expect(after.kept.length === 1 && after.kept[0].normal.every((v, i) => Math.abs(v - first[i]) < 1e-9),
+      `the first cut was not kept as it was: ${JSON.stringify(after.kept)}`);
+    expect(after.mode === "face" && Math.abs(after.normal[1]) > 0.99, `the second cut is not the slab's top: ${JSON.stringify(after)}`);
+    expect((await add.textContent()).trim() === "2", `"+" reads "${await add.textContent()}", expected 2`);
+    await add.click();
+    await page.keyboard.press("Escape");
+    expect(!(await page.evaluate(() => window.bench.section.armed)) && await planes() === 2, "Esc after \"+\" changed the cuts");
+    await page.evaluate(() => window.bench.section.choose("face"));
+    expect(await planes() === 0, `Klicka yta again left ${await planes()} planes`);
+    expect(!(await add.isVisible()), "\"+\" still shows with every cut off");
+    return "1 plane, 2 with \"+\", 2 after Esc, 0 after Klicka yta";
+  });
+
   await check("renders-on-demand", "RendererMode.MANUAL: nothing is drawn while nothing changes, and a camera move draws (BESLUT 19)", async () => {
     await settle(page, 800);
     const idle = await page.evaluate(() => window.bench.engine.renderStats().frames);

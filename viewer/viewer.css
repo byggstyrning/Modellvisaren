@@ -232,6 +232,21 @@
   color: #fff;
 }
 
+/* "+" (another face cut, keeping the ones on) only while a face cut is on. */
+.mv-tool button.mv-tool-add {
+  display: none;
+  min-width: 30px;
+  padding: 0 6px;
+}
+
+.mv-tool.face-cut button.mv-tool-add {
+  display: inline-flex;
+}
+
+.mv-tool.armed.adding button.mv-tool-add {
+  animation: mv-armed 1.1s ease-in-out infinite;
+}
+
 .mv-tool.armed button.mv-tool-face {
   animation: mv-armed 1.1s ease-in-out infinite;
 }

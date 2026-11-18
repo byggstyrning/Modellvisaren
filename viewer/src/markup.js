@@ -13,6 +13,8 @@ const icon = (paths) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hi
 const PLAN = icon(`<path d="M3 15.5l9-4 9 4-9 4z"/><path d="M12 3v7"/><path d="M9.5 7.5 12 10l2.5-2.5"/>`);
 /** "Pick face": the pointer. */
 const PICK = icon(`<path d="M5 4l5.5 15 2.2-6.3L19 10.5z"/>`);
+/** "Add a cut": a plus. */
+const PLUS = icon(`<path d="M12 5v14M5 12h14"/>`);
 /** "Show the other side": two arrows, up and down. */
 const FLIP = icon(`<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5"/><path d="M16 4v16M12.5 16.5 16 20l3.5-3.5"/>`);
 /** Fit: the corners of a frame. */
@@ -30,6 +32,7 @@ export const MARKUP = `
   <span class="mv-tool-title" data-mv="section-title"></span>
   <button type="button" data-axis="plan">${PLAN}<span></span></button>
   <button type="button" data-axis="face" class="mv-tool-face">${PICK}<span></span></button>
+  <button type="button" data-mv="section-add" class="mv-tool-add">${PLUS}<span></span></button>
   <button type="button" data-mv="section-box" class="mv-tool-box">${BOX}<span></span></button>
   <button type="button" data-mv="section-isolate" class="mv-tool-box">${ISOLATE}<span></span></button>
   <div class="mv-tool-boxaxes">
