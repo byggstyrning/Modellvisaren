@@ -25,7 +25,8 @@
 
 import * as THREE from "three";
 
-export const MAX_PLANES = 8;
+/** A section box is 6; several face cuts beside one another add one each. */
+export const MAX_PLANES = 16;
 /** Width of the visible-node texture: the most nodes one cloud draws in a frame. */
 export const VISIBLE_MAX = 4096;
 

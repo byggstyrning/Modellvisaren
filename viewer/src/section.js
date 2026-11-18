@@ -138,3 +138,114 @@ export function offsetAlongAxis(origin, direction, rayOrigin, rayDirection) {
   const t = (b * dot(r, w) - dot(d, w)) / denominator;
   return dot(d, origin) + t;
 }
+
+/** A plane fitted to a scan's points snaps to level or plumb within this (radians): scanner noise tilts it a few degrees. */
+export const SNAP = (8 * Math.PI) / 180;
+
+/**
+ * The eigenvalues and eigenvectors of a symmetric 3×3 matrix (rows), by
+ * Jacobi rotations: `[{ value, vector }]`, the smallest value first.
+ */
+function eigen(m) {
+  const a = m.map((row) => [...row]);
+  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let sweep = 0; sweep < 32; sweep++) {
+    const off = a[0][1] ** 2 + a[0][2] ** 2 + a[1][2] ** 2;
+    if (off < 1e-30) {
+      break;
+    }
+    for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+      if (Math.abs(a[p][q]) < 1e-300) {
+        continue;
+      }
+      const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+      const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+      const c = 1 / Math.sqrt(t * t + 1);
+      const s = t * c;
+      for (let k = 0; k < 3; k++) {
+        const akp = a[k][p];
+        const akq = a[k][q];
+        a[k][p] = c * akp - s * akq;
+        a[k][q] = s * akp + c * akq;
+      }
+      for (let k = 0; k < 3; k++) {
+        const apk = a[p][k];
+        const aqk = a[q][k];
+        a[p][k] = c * apk - s * aqk;
+        a[q][k] = s * apk + c * aqk;
+      }
+      for (let k = 0; k < 3; k++) {
+        const vkp = v[k][p];
+        const vkq = v[k][q];
+        v[k][p] = c * vkp - s * vkq;
+        v[k][q] = s * vkp + c * vkq;
+      }
+    }
+  }
+  return [0, 1, 2]
+    .map((i) => ({ value: a[i][i], vector: [v[0][i], v[1][i], v[2][i]] }))
+    .sort((x, y) => x.value - y.value);
+}
+
+/**
+ * The plane through a scan's points around a click (`points`: [[x, y, z]] in
+ * scene space): its unit normal, or null when they do not lie on a surface - too
+ * few, or as thick as they are wide (a corner, a bush, noise). Least squares: the
+ * normal is the direction the points spread least in.
+ */
+export function fitPlane(points) {
+  if (points.length < 8) {
+    return null;
+  }
+  const c = [0, 0, 0];
+  for (const p of points) {
+    c[0] += p[0];
+    c[1] += p[1];
+    c[2] += p[2];
+  }
+  c[0] /= points.length;
+  c[1] /= points.length;
+  c[2] /= points.length;
+  const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of points) {
+    const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        m[i][j] += d[i] * d[j];
+      }
+    }
+  }
+  const [least, middle] = eigen(m);
+  // Flat: the thinnest spread well under the next. A line of points (one edge) has two small ones.
+  if (!(middle.value > 0) || least.value / middle.value > 0.2) {
+    return null;
+  }
+  return unit(least.vector);
+}
+
+/**
+ * The normal of the cut through a clicked point of a scan, which has no faces:
+ * the plane fitted to the points around it (`fitted`, from fitPlane, or null),
+ * snapped level or plumb within SNAP so a floor gives a plan cut and a wall a
+ * vertical one. Without a fit, a vertical cut square to the line of sight
+ * (`view`, camera toward the point), or a plan cut when looking (nearly) down.
+ * Scene Y is up.
+ */
+export function cloudNormal(fitted, view) {
+  let n = fitted;
+  if (!n) {
+    const v = unit(view);
+    if (Math.abs(v[1]) > Math.cos(Math.PI / 4)) {
+      return [0, 1, 0];
+    }
+    n = [v[0], 0, v[2]];
+  }
+  n = unit(n);
+  if (Math.abs(n[1]) > Math.cos(SNAP)) {
+    return [0, 1, 0];
+  }
+  if (Math.abs(n[1]) < Math.sin(SNAP)) {
+    return unit([n[0], 0, n[2]]);
+  }
+  return n;
+}

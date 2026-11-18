@@ -38,7 +38,7 @@
 
 import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
-import { AXES, boxPlanes, extentAround, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
+import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createBoxHandles, createBoxOutline, createGizmo } from "./gizmo.js";
 import { createUncut, mergeParts } from "./uncut.js";
 import { readSlices } from "./slices.js";
@@ -762,9 +762,14 @@ export function createViewer(container, options = {}) {
    * away. The slider then moves the cut along its direction, the flip keeps the
    * other side. The arithmetic is src/section.js.
    *
-   * The plane is a renderer clipping plane, so it cuts everything drawn, and
+   * A point cloud alone is cut too. A click on a scan has no face: the cut
+   * lies along the plane fitted to the points around the clicked one,
+   * snapped level or plumb, just in front of them (scanSurface below).
+   *
+   * The plane is a renderer clipping plane, so it cuts every model drawn, and
    * the engine hands it to each model's worker so picking agrees with what is
-   * on screen.
+   * on screen. The point clouds read the same planes each frame
+   * (clouds.frame, their own clipping uniforms: src/pointcloud/material.js).
    *
    * The cut is also DRAWN (src/gizmo.js): a translucent plane where it is, and a
    * double arrow through it that is grabbed and dragged along the cut's
@@ -851,8 +856,8 @@ export function createViewer(container, options = {}) {
     const LABELS = {
       plan: [t("Plan", "Plan"), t("Horisontellt snitt, som en planritning", "Horizontal cut, like a plan drawing")],
       face: [t("Klicka yta", "Pick face"), t(
-        "Klicka sedan på en yta i modellen: snittet läggs i ytan och skär bort det som är framför den",
-        "Then click a face in the model: the cut is laid on that face and removes what is in front of it")],
+        "Klicka sedan på en yta i modellen eller punktmolnet: snittet läggs i ytan och skär bort det som är framför den",
+        "Then click a face in the model or the point cloud: the cut is laid on that face and removes what is in front of it")],
     };
     for (const button of buttons) {
       const [label, hint] = LABELS[button.dataset.axis];
@@ -965,7 +970,8 @@ export function createViewer(container, options = {}) {
     }
 
     function choose(name) {
-      if (models.size === 0) {
+      // A model or a scan to cut: a cut through a scan alone is as useful as through a model.
+      if (models.size === 0 && pointClouds.clouds.size === 0) {
         return;
       }
       if (name !== "face") {
@@ -1016,7 +1022,8 @@ export function createViewer(container, options = {}) {
       } else {
         dropKept();
       }
-      place("face", face.direction, face.offset);
+      // A scan's points scatter about their surface: the cut goes just in front of them (scanSurface).
+      place("face", face.direction, face.offset + (hit.margin ?? 0));
       return true;
     }
 
@@ -1427,6 +1434,36 @@ export function createViewer(container, options = {}) {
     emit("select", { item });
   }
 
+  /** Pixels around a clicked point of a scan whose points a surface is fitted to. */
+  const SCAN_REACH = 15;
+
+  /**
+   * The surface a scan's clicked point (`point`, from clouds.pick) lies on, for
+   * a face cut: `{ normal, margin }`. The normal is section.js cloudNormal's (a
+   * plane fitted to the drawn points within SCAN_REACH pixels, snapped level or
+   * plumb). A scan's surface is a few millimetres thick: a cut laid exactly in it
+   * takes away half its points, so it goes `margin` in front of them (three times
+   * their spread off the plane, at least 5 mm).
+   */
+  function scanSurface(point, projection) {
+    const eye = engine.camera.position;
+    const distance = point.point.distanceTo(eye);
+    const radius = Math.max((SCAN_REACH * distance) / projection, 0.02);
+    const points = pointClouds.around(point.cloud, point.point, radius);
+    const fitted = fitPlane(points);
+    const view = point.point.clone().sub(eye).normalize().toArray();
+    const normal = cloudNormal(fitted, view);
+    let spread = 0;
+    if (fitted) {
+      const c = [0, 1, 2].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
+      const off = points.map((p) => (p[0] - c[0]) * normal[0] + (p[1] - c[1]) * normal[1] + (p[2] - c[2]) * normal[2]);
+      spread = Math.sqrt(off.reduce((sum, d) => sum + d * d, 0) / off.length);
+    }
+    const margin = Math.max(3 * spread, 0.005);
+    debug.lastScanFit = { radius, points: points.length, fitted, normal, margin };
+    return { normal: new THREE.Vector3(...normal), margin };
+  }
+
   /**
    * What is under the pointer: every model is asked, and the hit nearest the
    * camera wins - a model in front hides the one behind it, as on screen.
@@ -1459,7 +1496,9 @@ export function createViewer(container, options = {}) {
     const point = pointClouds.pick(ray.ray, { projection, pixels: 5, planes: engine.clippingPlanes() });
     const pointFirst = point && (!hit || point.point.distanceTo(eye) < hit.point.distanceTo(eye));
     if (pointFirst) {
-      hit = { point: point.point, normal: null, cloud: point.cloud };
+      // A scan has no faces: for a face cut, the surface the points around the click lie on.
+      const surface = section.armed ? scanSurface(point, projection) : null;
+      hit = { point: point.point, normal: surface?.normal ?? null, margin: surface?.margin ?? 0, cloud: point.cloud };
       model = null;
     }
     debug.lastHit = hit && { point: hit.point?.toArray(), normal: hit.normal?.toArray(), cloud: Boolean(hit.cloud) };

@@ -23,6 +23,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { startBench } from "../../harness.mjs";
 import { unzip } from "../unzip.mjs";
 import { asApp } from "./as-app.mjs";
@@ -129,6 +130,106 @@ async function until(page, stage, ms = 60000) {
 const settle = (page, ms = 300) => page.evaluate((wait) => new Promise((done) => {
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, wait)));
 }), ms);
+
+/** The pixels of a PNG (8-bit RGB or RGBA, not interlaced): `{ width, height, channels, data }`. */
+function decodePng(png) {
+  let at = 8;
+  let width = 0;
+  let height = 0;
+  let channels = 0;
+  const idat = [];
+  while (at < png.length) {
+    const length = png.readUInt32BE(at);
+    const type = png.toString("latin1", at + 4, at + 8);
+    const body = png.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR") {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      channels = { 2: 3, 6: 4 }[body[9]];
+      if (body[8] !== 8 || !channels || body[12] !== 0) {
+        throw new Error("only 8-bit RGB(A) PNGs, not interlaced");
+      }
+    } else if (type === "IDAT") {
+      idat.push(body);
+    }
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  const data = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? data[y * stride + x - channels] : 0;
+      const b = y > 0 ? data[(y - 1) * stride + x] : 0;
+      const c = x >= channels && y > 0 ? data[(y - 1) * stride + x - channels] : 0;
+      const p = a + b - c;
+      const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c)
+        ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+      const predict = [0, a, b, (a + b) >> 1, paeth][filter];
+      data[y * stride + x] = (line[x] + predict) & 255;
+    }
+  }
+  return { width, height, channels, data };
+}
+
+/** How many pixels of the view are the canary scan's wall red (make-cloud.mjs: 230, 30, 30), as drawn on screen. */
+async function redPixels(page) {
+  // The cut's gizmo is drawn in the accent, a red too: the overlay is left out of the count (the
+  // accent buttons over the canvas still give a few anti-aliased pixels: the checks allow 1 %).
+  await page.evaluate(() => {
+    window.bench.engine.overlay.visible = false;
+    window.bench.engine.requestRender();
+  });
+  await settle(page, 400);
+  const png = await page.locator(".mv-stage canvas").screenshot();
+  await page.evaluate(() => {
+    window.bench.engine.overlay.visible = true;
+    window.bench.engine.requestRender();
+  });
+  const { data, channels } = decodePng(png);
+  let red = 0;
+  for (let i = 0; i < data.length; i += channels) {
+    if (data[i] > 150 && data[i + 1] < 90 && data[i + 2] < 90) {
+      red++;
+    }
+  }
+  return red;
+}
+
+/**
+ * Looks from `eye` at `target`, presses "Klicka yta" and clicks the middle of
+ * the view: the face cut that click laid (the plane's normal and constant), what
+ * was hit, and the fit a scan's point got (bench.lastScanFit) when that was it.
+ */
+async function faceCutAtCentre(page, { eye, target }) {
+  await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [eye, target]);
+  await settle(page);
+  await page.evaluate(() => {
+    window.bench.lastScanFit = null;
+    window.bench.section.choose("face");
+  });
+  expect(await page.evaluate(() => window.bench.section.armed), "Klicka yta did not arm");
+  const box = await page.locator(".mv-stage canvas").boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForFunction(() => window.bench.section.mode === "face", null, { timeout: 10000 });
+  return page.evaluate(() => ({
+    normal: window.bench.section.plane.normal.toArray(),
+    constant: window.bench.section.plane.constant,
+    fit: window.bench.lastScanFit,
+    hit: window.bench.lastHit,
+    planes: [...window.bench.pointClouds.clouds.values()][0].material.uniforms.planeCount.value,
+  }));
+}
+
+/** Moves the section's slider to `value` (0..1000 along the cut's range); the cut's offset then. */
+const slide = (page, value) => page.evaluate((v) => {
+  const slider = document.querySelector("[data-mv='section-slider']");
+  slider.value = String(v);
+  slider.dispatchEvent(new Event("input"));
+  return window.bench.section.offset;
+}, value);
 
 /** Looks from `eye` at `target` and clicks the middle of the view; the `select` it causes. */
 async function clickCentre(page, { eye, target }) {
@@ -489,6 +590,41 @@ try {
     return `cut at ${lowered.toFixed(2)} m: 1 plane in the shader, nothing picked above it`;
   });
 
+  await check("cloud-face-cut-mixed", "Klicka yta on a scan in front of a model: the cut lies in the scan's wall (a plane fitted to its points, plumb), and it clips both the points and the IFC", async () => {
+    try {
+      return await faceCutMixed();
+    } finally {
+      // A cut left on would cut the next checks' points away too.
+      await cloudPage.evaluate(() => window.bench.section.off());
+    }
+  });
+  async function faceCutMixed() {
+    await cloudPage.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    const red = await redPixels(cloudPage);
+    expect(red > 2000, `only ${red} red pixels of the scan's wall before the cut`);
+    const cut = await faceCutAtCentre(cloudPage, WALL_A_FRONT);
+    expect(cut.hit?.cloud, "the click did not hit the scan in front of the wall");
+    expect(cut.fit?.fitted, "no plane fitted to the scan's points around the click");
+    // Wall A's face looks toward +z (the viewer): the cut keeps z <= ~0.01, so the plane's normal is -z.
+    expect(Math.abs(cut.normal[2] + 1) < 1e-6 && cut.normal[1] === 0, `cut normal ${cut.normal}`);
+    // The plane keeps z <= constant: just in front of the scan's points (z 0.01), not in them.
+    expect(cut.constant > 0.01 && cut.constant < 0.03, `cut at z ${cut.constant}, the scan is at 0.01`);
+    expect(cut.planes === 1, `${cut.planes} planes reach the points`);
+    // Behind wall A (z 0..-0.2): the scan's points and the wall are both cut away; a click goes through to what is behind.
+    const at = await slide(cloudPage, 300);
+    expect(at < -0.3, `the slider's 30 % is at z ${at.toFixed(2)}, not behind wall A`);
+    const left = await redPixels(cloudPage);
+    expect(left < red * 0.01, `${left} red pixels left with the cut at z ${at.toFixed(2)}, behind the scan`);
+    // Beside the middle, where the cut's arrow is (a press on it drags the cut, it picks nothing); still on wall A.
+    const before = await cloudPage.evaluate(() => window.bench.sent.length);
+    const box = await cloudPage.locator(".mv-stage canvas").boundingBox();
+    await cloudPage.mouse.click(box.x + box.width / 2 + 200, box.y + box.height / 2);
+    await cloudPage.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), before, { timeout: 10000 });
+    const hit = await cloudPage.evaluate(() => window.bench.lastHit);
+    expect(!hit?.cloud && (!hit || hit.point[2] < at + 0.01), `a click with the cut at z ${at.toFixed(2)} hit ${JSON.stringify(hit)}`);
+    return `red ${red} -> ${left}; cut at z ${at.toFixed(2)}, the click went through to ${hit ? `z ${hit.point[2].toFixed(2)}` : "nothing"}`;
+  }
+
   await check("cloud-idle", "with a cloud open, nothing is drawn while nothing changes: the rest frame is the last (BESLUT 19)", async () => {
     await settle(cloudPage, 800);
     const idle = await cloudPage.evaluate(() => window.bench.engine.renderStats().frames);
@@ -533,6 +669,54 @@ try {
     expect(clouds.record.offsite.length === 0, `fetched off the page: ${clouds.record.offsite.join(", ")}`);
   });
   await cloudPage.close();
+
+  await check("cloud-alone-cut", "with only a point cloud open (no IFC) the section tool works: Plan and Klicka yta cut the points, and the face cut lies in the scan's wall", async () => {
+    const only = await newPage({ url: `${bench.url(null)}?nocache=1` });
+    const page = only.page;
+    try {
+      await page.waitForFunction(() => window.bench?.add, null, { timeout: 30000 });
+      await page.evaluate(() => window.bench.add("/model/canary-cloud.mvpc"));
+      await page.waitForFunction(() => window.bench.sent.some((m) => m.type === "opened" || m.type === "failed"), null, { timeout: 30000 });
+      const failed = await page.evaluate(() => window.bench.sent.filter((m) => m.type === "failed"));
+      expect(failed.length === 0, `the page failed: ${failed.map((m) => m.message).join("; ")}`);
+      expect(await page.evaluate(() => window.bench.models().length) === 0, "a model is open");
+      // Without the IFC the scan is where its own coordinates put it: look at its wall from in front.
+      const box = await page.evaluate(() => {
+        const b = window.bench.pointClouds.boxOf([...window.bench.pointClouds.clouds.values()][0], { fit: false });
+        return { min: b.min.toArray(), max: b.max.toArray() };
+      });
+      const mid = [(box.min[0] + box.max[0]) / 2, box.min[1] + 1.5, box.min[2]];
+      const view = { eye: [mid[0], mid[1], mid[2] + 10], target: mid };
+      await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [view.eye, view.target]);
+      const red = await redPixels(page);
+      expect(red > 2000, `only ${red} red pixels of the scan's wall`);
+
+      await page.evaluate(() => window.bench.section.choose("plan"));
+      expect(await page.evaluate(() => window.bench.section.mode) === "plan", "Plan did not start with only a cloud open");
+      const planAt = await slide(page, 300);
+      const belowPlan = await redPixels(page);
+      expect(belowPlan < red * 0.6, `a Plan cut at y ${planAt.toFixed(2)} left ${belowPlan} of ${red} red pixels`);
+      await page.evaluate(() => window.bench.section.off());
+
+      const cut = await faceCutAtCentre(page, view);
+      expect(cut.hit?.cloud, "the click did not hit the scan");
+      expect(cut.fit?.fitted, "no plane fitted to the scan's points around the click");
+      expect(Math.abs(cut.normal[2] + 1) < 1e-6 && cut.normal[1] === 0, `cut normal ${cut.normal}, not the wall's`);
+      const inFace = await redPixels(page);
+      expect(inFace > red * 0.8, `the cut in the scan's wall took ${red - inFace} of its ${red} red pixels: it should lie just in front of them`);
+      // The slider's start is just behind the scan's wall (the range's margin): every point of it is cut away.
+      const at = await slide(page, 0);
+      const behind = await redPixels(page);
+      expect(behind < red * 0.01, `${behind} red pixels left with the cut behind the scan's wall (z ${at.toFixed(3)})`);
+      await page.evaluate(() => document.querySelector("[data-mv='section-flip']").click());
+      const flipped = await redPixels(page);
+      expect(flipped > red * 0.8, `flipped, only ${flipped} of ${red} red pixels come back`);
+      expect(only.record.errors.length === 0, only.record.errors.slice(0, 5).join("; "));
+      return `red ${red}; plan cut ${belowPlan}; face cut ${inFace} in it, ${behind} behind it, ${flipped} flipped`;
+    } finally {
+      await page.close();
+    }
+  });
 
   // ------------------------------------------------------------ the library
   // What another app gets from npm: two viewers on one host page.

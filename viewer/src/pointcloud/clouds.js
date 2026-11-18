@@ -421,14 +421,65 @@ export function createPointClouds({ scene, requestRender, maxBudget = 1e7 }) {
             continue;
           }
           p.copy(world);
-          best = { point: p.clone(), distance: t, cloud };
+          best = { point: p.clone(), distance: t, cloud, node };
         }
       }
     }
     return best;
   }
 
+  /**
+   * The points of `cloud` drawn now within `radius` (scene units) of `centre`
+   * (scene), as [[x, y, z]] in the scene: at most `max`, evenly thinned. What a
+   * surface is fitted to around a clicked point (section.js fitPlane).
+   */
+  function around(cloud, centre, radius, max = 4000) {
+    cloud.group.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(cloud.group.matrixWorld).invert();
+    const c = centre.clone().applyMatrix4(inverse);
+    const r = radius / cloud.group.matrixWorld.getMaxScaleOnAxis();
+    const found = [];
+    for (const object of cloud.objects.values()) {
+      if (!object.visible) {
+        continue;
+      }
+      const node = object.userData.node;
+      // The node's cube against the sphere.
+      let gap = 0;
+      for (let axis = 0; axis < 3; axis++) {
+        const v = axis === 0 ? c.x : axis === 1 ? c.y : c.z;
+        const lo = node.min[axis];
+        const hi = lo + node.size;
+        const out = v < lo ? lo - v : v > hi ? v - hi : 0;
+        gap += out * out;
+      }
+      if (gap > r * r) {
+        continue;
+      }
+      const q = object.geometry.attributes.position.array;
+      const scale = node.size / 65536;
+      for (let i = 0; i < node.count; i++) {
+        const x = node.min[0] + (q[i * 4] + 0.5) * scale - c.x;
+        const y = node.min[1] + (q[i * 4 + 1] + 0.5) * scale - c.y;
+        const z = node.min[2] + (q[i * 4 + 2] + 0.5) * scale - c.z;
+        if (x * x + y * y + z * z <= r * r) {
+          found.push(x + c.x, y + c.y, z + c.z);
+        }
+      }
+    }
+    const count = found.length / 3;
+    const step = Math.max(1, count / max);
+    const world = new THREE.Vector3();
+    const points = [];
+    for (let k = 0; k < count && points.length < max; k = Math.floor((points.length + 1) * step)) {
+      world.set(found[k * 3], found[k * 3 + 1], found[k * 3 + 2]).applyMatrix4(cloud.group.matrixWorld);
+      points.push(world.toArray());
+    }
+    return points;
+  }
+
   return {
+    around,
     clouds,
     add,
     replace,

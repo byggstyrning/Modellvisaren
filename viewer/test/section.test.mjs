@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXES, boxPlanes, extentAround, fromFace, keeps, plane, range } from "../src/section.js";
+import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, keeps, plane, range } from "../src/section.js";
 
 const box = { min: [-20, -2, -5], max: [22, 6, 30] };
 
@@ -100,4 +100,64 @@ test("dragging finds the offset where the mouse ray passes the axis", async () =
   assert.ok(Math.abs(offsetAlongAxis([0, 0, 0], [1, 0, 0], o, dir) - 4) < 1e-9);
   // Looking straight along the axis: no answer, the caller falls back.
   assert.equal(offsetAlongAxis([0, 0, 0], [0, 1, 0], [0, 10, 0], [0, -1, 0]), null);
+});
+
+/** A noisy patch of a plane through `centre` spanned by `u` and `v`, `n` points, seeded. */
+function patch(centre, u, v, n = 400, noise = 0.003) {
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
+  const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  return Array.from({ length: n }, () => {
+    const a = random() * 0.4;
+    const b = random() * 0.4;
+    const c = random() * noise;
+    return [0, 1, 2].map((k) => centre[k] + a * u[k] + b * v[k] + c * w[k]);
+  });
+}
+const angle = (a, b) => Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+
+test("a plane fitted to a scan's points has the surface's normal, whichever way it leans", () => {
+  const s = Math.SQRT1_2;
+  const n = fitPlane(patch([10, 2, -4], [s, 0, s], [-0.3, 0.9, 0.3]));
+  // Normal of span{(s,0,s), (-0.3,0.9,0.3)}.
+  const u = [s, 0, s];
+  const v = [-0.3, 0.9, 0.3];
+  const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const length = Math.hypot(...w);
+  assert.ok(angle(n, w.map((c) => c / length)) < 0.02);
+});
+
+test("points that are not a surface give no plane", () => {
+  assert.equal(fitPlane(patch([0, 0, 0], [1, 0, 0], [0, 1, 0], 5)), null, "too few");
+  let seed = 3;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) - 0.5;
+  const blob = Array.from({ length: 300 }, () => [random(), random(), random()]);
+  assert.equal(fitPlane(blob), null, "a blob");
+  const line = Array.from({ length: 100 }, (_, i) => [i * 0.01, random() * 0.001, random() * 0.001]);
+  assert.equal(fitPlane(line), null, "a line");
+});
+
+test("a scan's wall gives a plumb cut and its floor a plan cut, though the points lean a little", () => {
+  const view = [0, -0.3, -1];
+  // A wall leaning 3°: plumb.
+  const lean = (3 * Math.PI) / 180;
+  const wall = cloudNormal(fitPlane(patch([0, 1, 5], [1, 0, 0], [0, Math.cos(lean), Math.sin(lean)])), view);
+  assert.equal(wall[1], 0);
+  assert.ok(Math.abs(Math.abs(wall[2]) - 1) < 1e-3);
+  // A floor tilted 4°: level.
+  const tilt = (4 * Math.PI) / 180;
+  assert.deepEqual(cloudNormal(fitPlane(patch([0, 0, 0], [Math.cos(tilt), Math.sin(tilt), 0], [0, 0, 1])), view), [0, 1, 0]);
+  // A ramp at 30° stays a ramp.
+  const ramp = cloudNormal(fitPlane(patch([0, 0, 0], [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6), 0], [0, 0, 1])), view);
+  assert.ok(Math.abs(Math.abs(ramp[1]) - Math.cos(Math.PI / 6)) < 0.01);
+});
+
+test("a scan's point with no surface around it is cut plumb, square to the view, or level looking down", () => {
+  const n = cloudNormal(null, [0.6, -0.2, -0.8]);
+  assert.equal(n[1], 0);
+  assert.ok(Math.abs(n[0] / n[2] - 0.6 / -0.8) < 1e-9);
+  assert.deepEqual(cloudNormal(null, [0.1, -0.95, 0.1]), [0, 1, 0]);
+  // And the face cut from it removes the viewer's side, as for a model's face.
+  const face = fromFace(n, [0, 0, 0], [0.6, -0.2, -0.8]);
+  assert.ok(face.direction[0] < 0 && face.direction[2] > 0);
 });
