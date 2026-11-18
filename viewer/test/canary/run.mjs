@@ -711,8 +711,28 @@ try {
       await page.evaluate(() => document.querySelector("[data-mv='section-flip']").click());
       const flipped = await redPixels(page);
       expect(flipped > red * 0.8, `flipped, only ${flipped} of ${red} red pixels come back`);
+
+      // "+" then a click on the scan's floor: a second face cut, level, beside the first, both in the shader.
+      const floor = { eye: [mid[0], box.min[1] + 6, (box.min[2] + box.max[2]) / 2 + 0.3], target: [mid[0], box.min[1], (box.min[2] + box.max[2]) / 2 + 0.3] };
+      await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [floor.eye, floor.target]);
+      await settle(page);
+      await page.locator("[data-mv='section-add']").click();
+      expect(await page.evaluate(() => window.bench.section.adding), "\"+\" did not arm the pick");
+      const canvas = await page.locator(".mv-stage canvas").boundingBox();
+      await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+      await page.waitForFunction(() => window.bench.section.kept.length === 1 && !window.bench.section.armed, null, { timeout: 10000 });
+      const two = await page.evaluate(() => ({
+        normal: window.bench.section.plane.normal.toArray(),
+        kept: window.bench.section.kept,
+        planes: [...window.bench.pointClouds.clouds.values()][0].material.uniforms.planeCount.value,
+        hit: window.bench.lastHit,
+      }));
+      expect(two.hit?.cloud, `the "+" click did not hit the scan's floor: ${JSON.stringify(two.hit)}`);
+      expect(Math.abs(two.normal[1] + 1) < 1e-6, `the floor's cut normal ${two.normal}, not level`);
+      expect(Math.abs(two.kept[0].normal[2]) > 0.999, `the wall's cut was not kept: ${JSON.stringify(two.kept)}`);
+      expect(two.planes === 2, `${two.planes} planes reach the points with two face cuts`);
       expect(only.record.errors.length === 0, only.record.errors.slice(0, 5).join("; "));
-      return `red ${red}; plan cut ${belowPlan}; face cut ${inFace} in it, ${behind} behind it, ${flipped} flipped`;
+      return `red ${red}; plan cut ${belowPlan}; face cut ${inFace} in it, ${behind} behind it, ${flipped} flipped; "+" on the floor: ${two.planes} planes`;
     } finally {
       await page.close();
     }
