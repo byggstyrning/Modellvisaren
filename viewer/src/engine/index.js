@@ -316,12 +316,11 @@ export function createEngine(container, { assets }) {
       minDistance: LOOK_DISTANCE / 2,
       maxDistance: LOOK_DISTANCE * 2,
       infinityDolly: false,
-      // Positive, as in Orbit: with the orbit point in front of the camera that
-      // already turns the view the way the mouse goes, a drag right looking
-      // right and a drag up looking up (canary look-mode; negative, the way
-      // camera-controls' first-person example has it, turned it the other way).
+      // Azimuth positive, as in Orbit: with the orbit point in front of the
+      // camera a drag right looks right (canary look-mode). Polar NEGATIVE, at
+      // the user's word (2026-11-19): a drag up looks down, a drag down looks up.
       azimuthRotateSpeed: 0.5,
-      polarRotateSpeed: 0.5,
+      polarRotateSpeed: -0.5,
       minPolarAngle: pitch.min,
       maxPolarAngle: pitch.max,
     });

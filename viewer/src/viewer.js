@@ -1587,7 +1587,7 @@ export function createViewer(container, options = {}) {
   // ------------------------------------------------------------- looking around
 
   /**
-   * Orbit or Titta runt (look around, src/look.js): the rail's eye button and
+   * Orbit or Titta runt (look around, src/look.js): the rail's globe button and
    * G switch. Looking around, a drag turns the camera where it stands, the way
    * one looks around a room; the wheel moves it toward the cursor and back; the
    * right and middle buttons pan, as in Orbit. No key moves it. Switching moves
@@ -1867,7 +1867,7 @@ export function createViewer(container, options = {}) {
     /**
      * "orbit" (the default) or "look" (Titta runt: a drag turns the camera
      * where it stands, the wheel moves toward the cursor, right or middle drag
-     * pans; the rail's eye button and G do the same). Switching does not move
+     * pans; the rail's globe button and G do the same). Switching does not move
      * the camera. Resolves to the mode now. A fit or frameGuids goes back to
      * Orbit; a "navigation" event says so.
      */

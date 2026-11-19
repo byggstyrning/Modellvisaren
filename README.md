@@ -26,7 +26,7 @@ against GitHub (below).
 | Open a model or a scan | the *Öppna* button (several files at once), drag `.ifc` and `.e57` files onto the window, or double-click one in Explorer (the app registers both file types) |
 | Add another model | *Lägg till* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
-| Look around a room (*Titta runt*) | `G`, or the eye button on the rail, top right; `G` again or the button goes back to orbit. A drag turns the camera where it stands, the wheel moves it toward the cursor and back, right or middle drag pans. No key moves it. Switching moves nothing: back in orbit the camera turns about what is straight ahead. `F` fits and goes back to orbit. |
+| Look around a room (*Titta runt*) | `G`, or the globe button on the rail, top right; `G` again or the button goes back to orbit. A drag turns the camera where it stands, the wheel moves it toward the cursor and back, right or middle drag pans. No key moves it. Switching moves nothing: back in orbit the camera turns about what is straight ahead. `F` fits and goes back to orbit. |
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F`, or the frame button on the rail, top right |

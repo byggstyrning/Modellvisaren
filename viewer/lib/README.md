@@ -265,7 +265,7 @@ viewer.navigationMode;                     // "orbit" | "look"
 viewer.on("navigation", ({ mode }) => setLookButton(mode === "look"));
 ```
 
-The viewer's own rail has an eye button for it, and `G` switches while the focus is in the view (typed into an
+The viewer's own rail has a globe button for it, and `G` switches while the focus is in the view (typed into an
 input or a list it is a letter). Switching moves nothing: into look around the camera stays where it is,
 looking the same way (a plan, looking straight down, is tipped back to 85°); back to orbit, the orbit point
 goes onto what is straight ahead, or a room's depth ahead. A `fit()`, `F` and `frameGuids()` are orbit views:
