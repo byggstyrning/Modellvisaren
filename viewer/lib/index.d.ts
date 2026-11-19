@@ -47,7 +47,7 @@ export type ModelSource = (ModelData | { fragments: ModelData }) & {
  * points are fetched as the camera asks for them, so give a big one as `read` (ranges), not `url`.
  */
 export type PointCloudSource = ({ read(offset: number, length: number): Promise<Uint8Array>; size: number } | { file: Blob } | { url: string }) & {
-  /** Shown in the cloud panel and the properties of a picked point. */
+  /** Shown in the layers panel and the properties of a picked point. */
   name?: string;
   /** Carried by its events. The id of a cloud already open REPLACES that cloud's file, where it is. */
   id?: string | number;

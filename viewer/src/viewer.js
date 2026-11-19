@@ -281,6 +281,8 @@ export function createViewer(container, options = {}) {
     $,
     t,
     pointClouds,
+    models: () => [...models.values()].map(({ id, name, model }) => ({ id, name, shown: model.shown })),
+    setModelVisible: (id, on) => setModelVisible(id, on),
     setVisible: (id, on) => pointClouds.setVisible(id, on),
     closeOthers: () => filter?.close(),
   });
@@ -351,6 +353,30 @@ export function createViewer(container, options = {}) {
     // An event of its own: "opened" is a model's, and a host that reads its `from` knows three kinds.
     emit("cloud-opened", { id, name, from });
     return { id, name, from };
+  }
+
+  /**
+   * Shows the model or point cloud of open `id`, or hides it (the library's
+   * setModelVisible, and the layers panel's checkboxes). A model is hidden
+   * whole, apart from what the filter hides item by item, so a filter change
+   * leaves it hidden; what is hidden is not picked, and Fit leaves it out.
+   */
+  function setModelVisible(id, on) {
+    if (pointClouds.clouds.has(id)) {
+      pointClouds.setVisible(id, on);
+      cloudPanel.refresh();
+      return;
+    }
+    const entry = byId(id);
+    entry.model.setShown(Boolean(on));
+    if (entry.annotations) {
+      entry.annotations.group.visible = Boolean(on) && filter.shows(ANNOTATIONS);
+    }
+    if (!on && picked?.model === entry.model) {
+      select(null).catch(report);
+    }
+    cloudPanel.refresh();
+    engine.requestRender();
   }
 
   /** The model entry of open `id`; throws for an id that is not open. */
@@ -613,6 +639,7 @@ export function createViewer(container, options = {}) {
     }
     debug.annotations = annotations ?? null;
     filter.refresh();
+    cloudPanel.refresh();
     await inTurn(async () => {
       await applyVisibility(model);
       await applyColours(entry);
@@ -1684,22 +1711,7 @@ export function createViewer(container, options = {}) {
     },
 
     /** Shows the model or point cloud of open `id`, or hides it. What is hidden is not picked. */
-    setModelVisible(id, on) {
-      if (pointClouds.clouds.has(id)) {
-        pointClouds.setVisible(id, on);
-        cloudPanel.refresh();
-        return;
-      }
-      const entry = byId(id);
-      entry.model.setShown(Boolean(on));
-      if (entry.annotations) {
-        entry.annotations.group.visible = Boolean(on) && filter.shows(ANNOTATIONS);
-      }
-      if (!on && picked?.model === entry.model) {
-        select(null).catch(report);
-      }
-      engine.requestRender();
-    },
+    setModelVisible,
 
     /**
      * Tints the model of open `id` toward `colour` (any CSS colour), each

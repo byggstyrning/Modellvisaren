@@ -219,7 +219,8 @@ and no grid, so your page shows through: give the container the background you w
 - **On demand.** A frame is drawn when something changes - the camera, a selection, a cut, what is hidden -
   and never otherwise: an idle viewer costs no GPU.
 - **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*, with **+** for one more face cut); the rail top right with the
-  filter and fit (also `F`); and, while a model opens, its progress top centre (`progress: false` when you show
+  filter, fit (also `F`) and the *Lager* panel (each model and point cloud shown or hidden, the same as
+  `setModelVisible`); and, while a model opens, its progress top centre (`progress: false` when you show
   it yourself).
 
 ## Point clouds

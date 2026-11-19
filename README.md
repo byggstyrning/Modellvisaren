@@ -33,7 +33,7 @@ against GitHub (below).
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
-| Colour, size or hide the point clouds | the dots on the rail, top right (below) |
+| Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
 | See a sheet beside the model | the *Ritning* tab (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
@@ -152,8 +152,11 @@ stops. Measured in the app with all eight scans and the IFC open (1 900 × 1 280
 while orbiting, a frame every 4.7 ms (the 240 Hz display's own pace), the longest gap 10 ms. A point's size follows
 how dense the scan is where it lies, so there are no holes close up and no blobs far off.
 
-The dots on the rail open the point clouds' panel: colour by *Auto* (the scanner's colour where a point has one,
-its intensity elsewhere), *Färg*, *Intensitet* or *Höjd*, the point size, and each scan shown or hidden. The
+The layers button on the rail (stacked sheets, shown once a model or a scan is open) opens the *Lager* panel:
+each IFC model under *Modeller* and each scan under *Punktmoln*, shown or hidden with its checkbox, and for the
+scans the colour by *Auto* (the scanner's colour where a point has one, its intensity elsewhere), *Färg*,
+*Intensitet* or *Höjd*, and the point size. A model hidden there is hidden whole: it is not picked, *Fit* leaves it
+out, and the filter does not bring it back. The
 section tool cuts the points as it cuts the model, and a click on a point shows its file and its coordinates
 (the scan's own, metres) in the pane; *Klicka yta* works on a scan's surface too.
 

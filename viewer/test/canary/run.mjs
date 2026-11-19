@@ -660,6 +660,51 @@ try {
     return "one cloud, all its points";
   });
 
+  await check("layers-panel", "the rail's layers panel lists the IFC and the scan; unticking the IFC hides the whole model (setModelVisible): Fit leaves it out, a click goes through it, a filter change keeps it hidden; ticking shows it again", async () => {
+    const listed = await cloudPage.evaluate(() => ({
+      toggle: !document.querySelector("[data-mv='cloud-toggle']").hidden,
+      models: [...document.querySelectorAll("[data-mv='layer-model-list'] .mv-filter-name")].map((e) => e.textContent),
+      clouds: [...document.querySelectorAll("[data-mv='cloud-list'] .mv-filter-name")].map((e) => e.textContent),
+    }));
+    expect(listed.toggle, "the layers button is hidden");
+    expect(listed.models.length === 1 && listed.clouds.length === 1, `listed models ${listed.models.join(", ")}; clouds ${listed.clouds.join(", ")}`);
+    const tick = (on) => cloudPage.evaluate((want) => {
+      const box = document.querySelector("[data-mv='layer-model-list'] input");
+      if (box.checked !== want) {
+        box.click();
+      }
+    }, on);
+    await tick(false);
+    await settle(cloudPage, 300);
+    const hidden = await cloudPage.evaluate(() => {
+      const cloud = [...window.bench.pointClouds.clouds.values()][0];
+      const box = window.bench.box();
+      const only = window.bench.pointClouds.boxOf(cloud, { fit: true });
+      return {
+        shown: window.bench.models()[0].model.shown,
+        fitIsCloud: box.min.distanceTo(only.min) < 1e-6 && box.max.distanceTo(only.max) < 1e-6,
+        checked: document.querySelector("[data-mv='layer-model-list'] input").checked,
+      };
+    });
+    expect(hidden.shown === false && hidden.checked === false, `model shown ${hidden.shown}, box ticked ${hidden.checked}`);
+    expect(hidden.fitIsCloud, "Fit's box still counts the hidden model");
+    // With the scan unticked too, a click on the wall finds nothing: the hidden model is not picked.
+    await cloudPage.evaluate(() => window.bench.section.off());
+    await cloudPage.evaluate(() => document.querySelector("[data-mv='cloud-list'] input").click());
+    const { item } = await clickCentre(cloudPage, WALL_A_FRONT);
+    await cloudPage.evaluate(() => document.querySelector("[data-mv='cloud-list'] input").click());
+    expect(item === null, `a click picked ${item?.category} ${item?.name} with the model and the scan hidden`);
+    await cloudPage.evaluate(() => document.querySelector("[data-mv='filter-reset']").click());
+    await settle(cloudPage, 300);
+    const afterFilter = await cloudPage.evaluate(() => window.bench.models()[0].model.shown);
+    expect(afterFilter === false, "a filter change showed the hidden model again");
+    await tick(true);
+    await settle(cloudPage, 300);
+    const back = await cloudPage.evaluate(() => window.bench.models()[0].model.shown);
+    expect(back === true, "ticking did not show the model again");
+    return `listed ${listed.models[0]} and ${listed.clouds[0]}; hidden, fit on the scan alone, kept hidden by a filter reset, shown again`;
+  });
+
   await check("cloud-close", "close() takes the clouds away with the models", async () => {
     await cloudPage.evaluate(() => window.bench.receive({ type: "close" }));
     await settle(cloudPage, 300);
@@ -1253,6 +1298,32 @@ try {
     expect(opened.other === 0, "the other viewer got the cloud too");
     expect(opened.style.mode === "height", `style ${JSON.stringify(opened.style)}`);
     return `kinds ${opened.kinds.join(", ")}`;
+  });
+
+  await check("lib-layers-panel", "with two IFCs and a scan open, the layers panel lists all three, and unticking one IFC hides that model alone", async () => {
+    const state = await libPage.evaluate(async () => {
+      const v = window.lib.viewers.b;
+      const root = document.getElementById("b");
+      const cloud = await v.openPointCloud({ url: "/fixtures/canary-cloud.mvpc", name: "canary-cloud.mvpc", keepView: true });
+      const ifcs = v.getModels().filter((m) => m.kind === "ifc");
+      const names = (list) => [...root.querySelectorAll(`[data-mv='${list}'] .mv-filter-name`)].map((e) => e.textContent);
+      const listed = { models: names("layer-model-list"), clouds: names("cloud-list"), toggle: !root.querySelector("[data-mv='cloud-toggle']").hidden };
+      root.querySelector("[data-mv='layer-model-list'] input").click();
+      const after = v.getModels().filter((m) => m.kind === "ifc").map((m) => m.shown);
+      root.querySelector("[data-mv='layer-model-list'] input").click();
+      const again = v.getModels().every((m) => m.shown);
+      v.setModelVisible(cloud.id, false);
+      const cloudUnticked = root.querySelector("[data-mv='cloud-list'] input").checked === false;
+      v.setModelVisible(cloud.id, true);
+      return { ifcs: ifcs.length, listed, after, again, cloudUnticked };
+    });
+    expect(state.ifcs >= 2, `${state.ifcs} IFCs open in viewer b`);
+    expect(state.listed.toggle, "the layers button is hidden");
+    expect(state.listed.models.length === state.ifcs && state.listed.clouds.length === 1, `listed ${state.listed.models.join(", ")} | ${state.listed.clouds.join(", ")}`);
+    expect(state.after[0] === false && state.after.slice(1).every(Boolean), `shown after unticking the first: ${state.after.join(", ")}`);
+    expect(state.again, "ticking it again did not show everything");
+    expect(state.cloudUnticked, "setModelVisible on the cloud left its box ticked");
+    return `${state.listed.models.length} models + ${state.listed.clouds.length} cloud listed; one unticked hid that one alone`;
   });
 
   await check("lib-destroy", "destroy() takes one viewer away and leaves the other working", async () => {
