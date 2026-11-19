@@ -519,8 +519,12 @@ plain JavaScript like the rest of the viewer:
   never told the viewer what its Box was to go around. Now every pick - a row, a group of the table, an element
   on the sheet - is the Box's target (`setBoxTarget`). *Isolera* stands beside it in the viewer's own bar, so
   the Modell tab and every host of the library have it too (`isolate(guids)`, the `isolate` event): it draws
-  only that, on top of `showOnlyGuids` and the filter, and holds what was lit when it was pressed until it is
-  pressed again - a click inside what is isolated does not change it.
+  only that, on top of `showOnlyGuids` and the filter, until it is pressed again.
+  **While it is on it follows the pick** (user, 2026-11-19, from 1.0.54: "when i then press a new row and i got
+  isolera pressed i want it to then isolate that table row"): a new non-empty target - another row or group of the
+  table, an element on the sheet - is isolated instead (`setBoxTarget`, `isolationFor` in `section.js`). The pick
+  cleared (Esc, nothing lit) leaves the isolation as it is, and so does a click in the model (`follow: false`): it
+  can only hit what is isolated, and must not narrow a group to the one element clicked.
 - **A Box around a room is the room's own** (user, 2026-11-11: "Jag vill att box-verktyget för IfcSpaces ska
   funka lite annorlunda än för de andra objekten ... det med streckade linjer och de ej påverkas av section.
   Endast för spaces", pointing at how the Operan portal's Rumsdata does it). A room is a solid that fills the

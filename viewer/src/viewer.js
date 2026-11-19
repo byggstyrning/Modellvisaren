@@ -38,7 +38,7 @@
 
 import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
-import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
+import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, isolationFor, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createBoxHandles, createBoxOutline, createGizmo } from "./gizmo.js";
 import { createUncut, mergeParts } from "./uncut.js";
 import { readSlices } from "./slices.js";
@@ -852,8 +852,9 @@ export function createViewer(container, options = {}) {
     /**
      * Isolera, beside the Box: only what the Box would go around is drawn - the selected element, or what
      * the host named (setBoxTarget: in the Ritning tab what is lit, a group of the table say) - until it is
-     * pressed again. What is isolated is what was there when it was pressed: a click on something else
-     * inside it does not change it.
+     * pressed again. While it is on, a new target the host names is isolated instead (another row of the
+     * table); a target cleared leaves it as it is, and so does a click in the 3D view (`follow: false`), which
+     * can only hit what is isolated: one click does not narrow it to one element (isolationFor).
      */
     const isolateButton = $("section-isolate");
     let isolated = null;
@@ -1310,11 +1311,13 @@ export function createViewer(container, options = {}) {
       isolate,
       /** The elements that alone are drawn (Isolera), by GlobalId, or null. */
       get isolated() { return isolated; },
-      /** What the box goes around from now on; a box that is on moves there. */
-      setBoxTarget(guids) {
+      /** What the box goes around from now on; a box that is on moves there, and Isolera, if on, follows (isolationFor). */
+      setBoxTarget(guids, { follow = true } = {}) {
         boxTarget = guids ? [...guids] : null;
+        const next = isolationFor(isolated, boxTarget, follow);
         refreshBox();
-        return boxOn && target().length > 0 ? boxAround(target()) : Promise.resolve(false);
+        const box = boxOn && target().length > 0 ? boxAround(target()) : Promise.resolve(false);
+        return next ? Promise.all([box, isolate(next)]).then(([moved]) => moved) : box;
       },
       /** The element selected now, by GlobalId, or null. */
       selected(guid) {
@@ -1867,10 +1870,12 @@ export function createViewer(container, options = {}) {
     /**
      * What the section tool's Box goes around, by GlobalId; null: the selected
      * element. A box that is on moves there. With nothing to go around the button
-     * is off.
+     * is off. While Isolera is on, a new non-empty target is isolated instead of
+     * what was; null or [] leaves the isolation alone, and so does `follow: false`
+     * (a pick that came from a click in the 3D view).
      */
-    setBoxTarget(guids) {
-      return section.setBoxTarget(guids);
+    setBoxTarget(guids, options) {
+      return section.setBoxTarget(guids, options);
     },
     /** Puts the section box around the elements `guids`. False when no model holds any. */
     sectionBox(guids) {

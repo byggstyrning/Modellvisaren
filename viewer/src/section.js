@@ -16,6 +16,21 @@
  */
 
 /**
+ * Isolera while the host names a new target (setBoxTarget): what is isolated from now on, or null to keep the
+ * isolation as it is. Nothing isolated, no target (the pick was cleared) or the same elements: kept. `follow` false
+ * (a click in the 3D view, which can only hit what is isolated) keeps it too, so one click does not narrow it to one
+ * element. Otherwise the isolation is the new target - a row picked in the table, say.
+ */
+export function isolationFor(isolated, target, follow = true) {
+  if (!follow || !isolated || !target || target.length === 0) {
+    return null;
+  }
+  const now = new Set(isolated);
+  const next = new Set(target);
+  return next.size === now.size && [...next].every((guid) => now.has(guid)) ? null : [...target];
+}
+
+/**
  * The six planes of a section box, as { normal, constant } with what a plane
  * KEEPS being normal·p + constant >= 0, as three.js clips: the box
  * ({min:[x,y,z], max:[x,y,z]}) grown by `margin` on every side.

@@ -201,8 +201,12 @@ export interface Viewer {
   setGuidColours(groups: readonly { guids: readonly string[]; colour: string; opacity?: number }[] | null, options?: { models?: readonly (string | number)[] }): Promise<void>;
   /** Draws elements whole, whatever is cut: see-through with dashed edges, behind what is in front of them. Null takes them away. Hide the element itself with showOnlyGuids. */
   setUncutGuids(groups: readonly { guids: readonly string[]; colour: string; edge?: string; opacity?: number }[] | null): Promise<void>;
-  /** What the section tool's Box goes around, by GlobalId; null: the selected element. A box that is on moves there. */
-  setBoxTarget(guids: readonly string[] | null): Promise<boolean>;
+  /**
+   * What the section tool's Box goes around, by GlobalId; null: the selected element. A box that is on moves there.
+   * While Isolera is on, a new non-empty target is isolated instead of what was; null or [] leaves the isolation alone,
+   * and so does `follow: false` (a pick clicked in the 3D view, which is already inside what is isolated).
+   */
+  setBoxTarget(guids: readonly string[] | null, options?: { follow?: boolean }): Promise<boolean>;
   /** Puts the section box around these elements. False when no model holds any. */
   sectionBox(guids: readonly string[]): Promise<boolean>;
   clearSectionBox(): void;

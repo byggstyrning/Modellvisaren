@@ -73,6 +73,7 @@ async function models() {
   await viewer.showOnlyGuids([item?.guid ?? ""], { models: ["a"] });
   await viewer.setGuidColours([{ guids: [], colour: "red", opacity: 0.3 }], { models: ["a"] });
   await viewer.setBoxTarget(null);
+  await viewer.setBoxTarget(["2O2Fr$t4X7Zf8NOew3FLOH"], { follow: false });
   const boxed: boolean = await viewer.sectionBox([item?.guid ?? ""]);
   viewer.clearSectionBox();
   await viewer.setUncutGuids([{ guids: [item?.guid ?? ""], colour: "#f59e0b", edge: "#b45309", opacity: 0.2 }]);

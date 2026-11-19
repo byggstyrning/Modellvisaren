@@ -229,6 +229,8 @@ let current = NOTHING();
 let reading = 0;
 /** What is lit: `{ column, value, guids, guid }`, or null. */
 let pick = null;
+/** Where it was picked: "table", "sheet" or "model". Isolera follows a pick, but not one clicked in the model (applyStates). */
+let pickFrom = null;
 /** The views the app has open (`panes`). The sheet's also needs a sheet to show. */
 let shown = { sheet: true, model: true, table: true };
 
@@ -639,7 +641,8 @@ function applyStates({ model = true } = {}) {
   sheet.setStates({ lit, checked });
   table.setStates({ lit, checked, hidden, selected: pick?.guid ?? null });
   // The section tool's Box and Isolera are of what is lit: a row, a group of the table, what was clicked on the sheet.
-  viewer.setBoxTarget(pick ? pick.guids : null).catch(report);
+  // Isolera, while on, moves to a new pick - but not to one clicked in the model, which is already inside what is isolated.
+  viewer.setBoxTarget(pick ? pick.guids : null, { follow: pickFrom !== "model" }).catch(report);
   if (model && boxed) {
     showModel().catch(report);
   }
@@ -855,6 +858,7 @@ function setPanes(next) {
  */
 function setPick(next, from) {
   pick = next && next.guids.length > 0 ? next : null;
+  pickFrom = pick ? from : null;
   applyStates();
   if (!pick) {
     return;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, keeps, plane, range } from "../src/section.js";
+import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, isolationFor, keeps, plane, range } from "../src/section.js";
 
 const box = { min: [-20, -2, -5], max: [22, 6, 30] };
 
@@ -160,4 +160,19 @@ test("a scan's point with no surface around it is cut plumb, square to the view,
   // And the face cut from it removes the viewer's side, as for a model's face.
   const face = fromFace(n, [0, 0, 0], [0.6, -0.2, -0.8]);
   assert.ok(face.direction[0] < 0 && face.direction[2] > 0);
+});
+
+test("Isolera follows a new target, and nothing else", () => {
+  const a = ["a1", "a2"];
+  // Another row of the table: isolated instead.
+  assert.deepEqual(isolationFor(a, ["b1"]), ["b1"]);
+  assert.deepEqual(isolationFor(a, ["a1"]), ["a1"]);
+  // The same elements, in any order: nothing to do.
+  assert.equal(isolationFor(a, ["a2", "a1"]), null);
+  // The pick cleared, or nothing isolated: kept as it is.
+  assert.equal(isolationFor(a, null), null);
+  assert.equal(isolationFor(a, []), null);
+  assert.equal(isolationFor(null, ["b1"]), null);
+  // A click in the 3D view: kept, not narrowed to the one element.
+  assert.equal(isolationFor(a, ["a1"], false), null);
 });

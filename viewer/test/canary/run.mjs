@@ -1674,7 +1674,7 @@ try {
     return `${seen.count}; ${Object.entries(seen.tally).map(([name, n]) => `${name} ${n}`).join(", ")}; walls on Plan 1`;
   });
 
-  await check("sheet-box-and-isolate", "nothing of a dependency's: the section tool's Box and Isolera are of what is lit in the Ritning tab - off with nothing lit, and Isolera draws that alone in the model until it is pressed again", async () => {
+  await check("sheet-box-and-isolate", "nothing of a dependency's: the section tool's Box and Isolera are of what is lit in the Ritning tab - off with nothing lit, and Isolera draws that alone in the model, following another row picked (not a click in the model), until it is pressed again", async () => {
     const tools = () => sheetPage.evaluate(async () => {
       const button = (name) => document.querySelector(`#viewer [data-mv="section-${name}"]`);
       let drawn = 0;
@@ -1702,15 +1702,32 @@ try {
     await press();
     const alone = await tools();
     expect(alone.on && alone.alone === 1 && alone.drawn === 1, `isolated: ${JSON.stringify(alone)}, of ${lit.drawn} drawn before`);
-    // Lit off, the isolation stays until its button is pressed again.
+    // Another row picked while it is on: that row is isolated instead of the first (reported from 1.0.54).
+    const first = await sheetPage.evaluate(() => window.bench.viewer.isolated?.[0]);
+    await sheetPage.locator(`.tb-row[data-guid]:not([data-guid="${first}"]) .tb-cell`).first().click({ modifiers: ["Alt"] });
+    await sheetPage.waitForFunction((was) => window.bench.page().pick && window.bench.page().pick.guid !== was, first, { timeout: 10000 });
+    await sheetPage.waitForTimeout(600);
+    const moved = await tools();
+    const follows = await sheetPage.evaluate(() => ({ now: window.bench.viewer.isolated?.[0], lit: window.bench.page().pick?.guid }));
+    expect(moved.on && moved.alone === 1 && moved.drawn === 1 && follows.now === follows.lit && follows.now !== first,
+      `another row while isolated: ${JSON.stringify({ ...moved, ...follows, first })}`);
+    // A click in the model, which can only hit what is isolated, does not narrow it to the one element clicked.
+    await sheetPage.evaluate(([a, b]) => window.bench.viewer.isolate([a, b]), [follows.now, first]);
+    await sheetPage.evaluate((guid) => window.bench.viewer.selectGuid(guid), first);
+    await sheetPage.waitForFunction((guid) => window.bench.page().pick?.guid === guid, first, { timeout: 10000 });
+    await sheetPage.waitForTimeout(600);
+    const clicked = await tools();
+    expect(clicked.on && clicked.alone === 2 && clicked.drawn === 2 && clicked.lit === 1, `a click in the model while isolated: ${JSON.stringify(clicked)}`);
+    // Lit off, the isolation stays until its button is pressed again (the model's selection let go too, so nothing is left to isolate).
+    await sheetPage.evaluate(() => window.bench.viewer.clearSelection());
     await sheetPage.keyboard.press("Escape");
     await sheetPage.waitForTimeout(300);
     const kept = await tools();
-    expect(kept.on && kept.isolate && kept.drawn === 1 && kept.lit === 0, `after Esc: ${JSON.stringify(kept)}`);
+    expect(kept.on && kept.isolate && kept.drawn === 2 && kept.alone === 2 && kept.lit === 0, `after Esc: ${JSON.stringify(kept)}`);
     await press();
     const after = await tools();
     expect(!after.on && !after.isolate && after.drawn === lit.drawn && after.alone === 0, `pressed again: ${JSON.stringify(after)}`);
-    return `1 of ${lit.drawn} drawn while isolated, all back after`;
+    return `1 of ${lit.drawn} drawn while isolated, followed to another row, all back after`;
   });
 
   await check("sheet-room-box", "nothing of a dependency's: a Box around rooms is the rooms' own - they are drawn whole, see-through and dashed (setUncutGuids) and not as elements, with the building around them cut to the Box, held with nothing lit until the Box is off; a Box around a wall draws nothing whole", async () => {
