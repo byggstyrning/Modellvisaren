@@ -1,7 +1,7 @@
 # @byggstyrning/viewer
 
 The IFC viewer every Byggstyrning app embeds. It is Modellvisaren's view: open one or several IFC models,
-orbit, pan and zoom, cut sections, filter on class or property, see IfcAnnotations, and click an element for
+orbit, pan and zoom or look around inside them, cut sections, filter on class or property, see IfcAnnotations, and click an element for
 its properties. It is built from [`byggstyrning/Modellvisaren`](https://github.com/byggstyrning/Modellvisaren)
 (`viewer/`) and released with every Modellvisaren release, at the same version.
 
@@ -192,6 +192,7 @@ viewer.open({ file, cacheKey: `${FORMAT}|${file.name}|${file.size}|${file.lastMo
 | `select` | `{ item }` - the picked element's attributes, property sets, quantities and type sets, or `null` |
 | `cached` | `{ key, bytes }` - a conversion handed to the cache |
 | `cache-bad` | `{ key }` - a cached entry that would not load |
+| `navigation` | `{ mode }` - `"orbit"` or `"look"`: the rail's button, `G`, `setNavigationMode`, or a fit going back to orbit |
 
 `on(type, listener)` returns the function that stops listening. `index.d.ts` has the shapes.
 
@@ -248,6 +249,27 @@ The file, little-endian (`src/pointcloud/format.js` reads it, `CloudFile.cs` wri
 | hierarchy | 24 B per node, breadth first: payload offset (u64), points (u32), child mask (u8, bit 0 = +x, 1 = +y, 2 = +z), level (u8), first child's index (u32) |
 
 Each node samples one point per cell of a 64³ grid across it; a point is in exactly one node.
+
+## Orbit and look around
+
+The viewer starts in **orbit**: left drag turns about a point, middle or right drag pans, the wheel zooms.
+**Look around** (*Titta runt* in Swedish) is for looking around inside a room: a left drag turns the camera
+where it stands (no roll, the pitch kept within 85° of level), the wheel moves it toward the point under the
+cursor and back (a metre a notch in an ordinary building, between half a metre and five), and middle or right
+drag pans, as in orbit. No key moves the camera. Picking, the section tool, the filter, the layers and the point
+clouds work the same.
+
+```js
+await viewer.setNavigationMode("look");   // resolves to the mode now
+viewer.navigationMode;                     // "orbit" | "look"
+viewer.on("navigation", ({ mode }) => setLookButton(mode === "look"));
+```
+
+The viewer's own rail has an eye button for it, and `G` switches while the focus is in the view (typed into an
+input or a list it is a letter). Switching moves nothing: into look around the camera stays where it is,
+looking the same way (a plan, looking straight down, is tipped back to 85°); back to orbit, the orbit point
+goes onto what is straight ahead, or a room's depth ahead. A `fit()`, `F` and `frameGuids()` are orbit views:
+they go back to orbit, and the `navigation` event says so.
 
 ## Drawing your own things in the view
 

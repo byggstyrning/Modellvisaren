@@ -45,6 +45,7 @@ after an upgrade, this table says where to look.
 | `load-keeps-bytes` | `fragments.core.load` TRANSFERS the buffer it is given, emptying it; the engine hands it a copy so the cache gets the bytes | `engine/index.js` (`load`) |
 | `annotations-from-dispose` | fragments drops IfcAnnotation (no triangles); web-ifc's `IfcAPI.Dispose` and `StreamMeshes` are wrapped to read them from the importer's own model before it goes (BESLUT 16) | `engine/convert.js` (`withAnnotations`) |
 | `camera-fits` | `fitToSphere` frames the model | `engine/index.js` (`fit`) |
+| `look-mode` | camera-controls turns in place when its orbit point is held a millimetre in front of the camera (distance limits at the camera, infinityDolly off, positive rotate speeds turn the way the mouse goes); `truck` pans; fragments' `raycast` takes any camera, so a narrow one at the camera finds what is straight ahead | `engine/index.js` (`enterLook`, `leaveLook`, `pan`, `step`), `engine/model.js` (`raycastAlong`) |
 | `zoom-out-bounded` | components turns on camera-controls' infinityDolly, so `maxDistance` alone does not stop the zoom; `setBoundary` fences the orbit point | `engine/index.js` (`fit`) |
 | `spaces-hidden-by-class` | `getItemsOfCategories` lists categories in two spellings (IfcSpace, IFCSPACE); `setVisible(false)` also keeps an item from being picked (BESLUT 11, 15) | `engine/model.js` (`classes`, `setHidden`), `filter.js` (`classKey`) |
 | `properties-walk` | `getItemsData` with `ITEM_QUERY`: `IsDefinedBy` holds BOTH the property sets and the type object | `engine/props.js` |

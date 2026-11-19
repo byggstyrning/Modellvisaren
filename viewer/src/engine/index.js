@@ -20,6 +20,7 @@ import { LodMode } from "@thatopen/fragments";
 import CameraControls from "camera-controls";
 import { capMaterial } from "./caps.js";
 import { wrapModel } from "./model.js";
+import { LOOK_DISTANCE, polarRange } from "../look.js";
 
 /**
  * Sets up the scene, camera, renderer and fragments in `container`.
@@ -256,6 +257,8 @@ export function createEngine(container, { assets }) {
     if (box.isEmpty()) {
       return;
     }
+    // A fit is an orbit view: it ends a look around (and must, or its distance limits would hold the orbit point at the camera).
+    leaveLook(1);
     if (canvas.clientWidth === 0 || canvas.clientHeight === 0 || !Number.isFinite(world.camera.three.aspect)) {
       pendingFit = box.clone();
       return;
@@ -266,6 +269,117 @@ export function createEngine(container, { assets }) {
     controls.setBoundary(box.clone().expandByScalar(sphere.radius * 2));
     controls.fitToSphere(sphere, smooth).catch((error) => console.warn("fit", error));
     update();
+  }
+
+  /**
+   * LOOKING AROUND (the viewer's "Titta runt", src/look.js), in camera-controls
+   * itself rather than beside it: the orbit point is held LOOK_DISTANCE in
+   * front of the camera, so a drag turns the view in place, and everything that
+   * follows the camera's "update" and "rest" events (fragments streaming, the
+   * key light, the cut's arrow, the point clouds, a frame on demand) works as in
+   * Orbit.
+   *
+   * What the mode changes, and puts back on leaving it: the distance limits
+   * (held at the camera), infinityDolly OFF - with it, a dolly at the limit
+   * pushes the orbit point instead (library thatopen.md, "Camera limits") -
+   * turning slower, the pitch kept short of straight up and down, and the wheel
+   * and the pan buttons switched off in camera-controls: at a millimetre's
+   * distance its own pan and dolly would barely move, so the viewer moves the
+   * camera itself (pan, step). The orbit fence (setBoundary) stays: it holds the
+   * camera within two model radii of the models.
+   *
+   * `looking` holds the orbit's settings while looking around, else null.
+   */
+  let looking = null;
+  const navigationListeners = new Set();
+  const navigationChanged = () => {
+    for (const listener of navigationListeners) {
+      try {
+        listener(looking ? "look" : "orbit");
+      } catch (error) {
+        console.error("navigation", error);
+      }
+    }
+  };
+  const SETTINGS = ["minDistance", "maxDistance", "infinityDolly", "azimuthRotateSpeed", "polarRotateSpeed", "minPolarAngle", "maxPolarAngle"];
+
+  /** Looks around from `eye` along `direction` (unit): the camera at `eye` stays where it is. */
+  function enterLook(eye, direction) {
+    if (looking) {
+      return;
+    }
+    looking = Object.fromEntries(SETTINGS.map((name) => [name, controls[name]]));
+    looking.mouseButtons = { ...controls.mouseButtons };
+    looking.touches = { ...controls.touches };
+    const pitch = polarRange();
+    Object.assign(controls, {
+      minDistance: LOOK_DISTANCE / 2,
+      maxDistance: LOOK_DISTANCE * 2,
+      infinityDolly: false,
+      // Positive, as in Orbit: with the orbit point in front of the camera that
+      // already turns the view the way the mouse goes, a drag right looking
+      // right and a drag up looking up (canary look-mode; negative, the way
+      // camera-controls' first-person example has it, turned it the other way).
+      azimuthRotateSpeed: 0.5,
+      polarRotateSpeed: 0.5,
+      minPolarAngle: pitch.min,
+      maxPolarAngle: pitch.max,
+    });
+    Object.assign(controls.mouseButtons, {
+      left: CameraControls.ACTION.ROTATE,
+      middle: CameraControls.ACTION.NONE,
+      right: CameraControls.ACTION.NONE,
+      wheel: CameraControls.ACTION.NONE,
+    });
+    Object.assign(controls.touches, {
+      one: CameraControls.ACTION.TOUCH_ROTATE,
+      two: CameraControls.ACTION.NONE,
+      three: CameraControls.ACTION.NONE,
+    });
+    const [x, y, z] = eye;
+    const [dx, dy, dz] = direction;
+    // At once: the camera does not move, only the orbit point comes up to it.
+    controls.setLookAt(x, y, z, x + dx * LOOK_DISTANCE, y + dy * LOOK_DISTANCE, z + dz * LOOK_DISTANCE, false)
+      .catch((error) => console.warn("look", error));
+    update();
+    navigationChanged();
+  }
+
+  /** Back to Orbit where the camera is, the orbit point `distance` ahead of it. Nothing when not looking around. */
+  function leaveLook(distance) {
+    if (!looking) {
+      return;
+    }
+    const { position, direction } = view();
+    const saved = looking;
+    looking = null;
+    for (const name of SETTINGS) {
+      controls[name] = saved[name];
+    }
+    Object.assign(controls.mouseButtons, saved.mouseButtons);
+    Object.assign(controls.touches, saved.touches);
+    const at = position.clone().addScaledVector(direction, distance);
+    controls.setLookAt(position.x, position.y, position.z, at.x, at.y, at.z, false);
+    update();
+    navigationChanged();
+  }
+
+  /**
+   * Where the camera is headed, as the last move asked: `{ position, target,
+   * direction, up }` (THREE.Vector3): the eye, the orbit point, the unit
+   * direction from one to the other.
+   */
+  function view() {
+    const position = controls.getPosition(new THREE.Vector3(), true);
+    const target = controls.getTarget(new THREE.Vector3(), true);
+    const direction = target.clone().sub(position);
+    if (direction.lengthSq() < 1e-18) {
+      world.camera.three.getWorldDirection(direction);
+    }
+    direction.normalize();
+    // The screen's up in the scene, for a view straight down that has no heading.
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(world.camera.three.quaternion);
+    return { position, target, direction, up };
   }
 
   // The renderer hears of a new size before the camera does (each has a
@@ -345,6 +459,7 @@ export function createEngine(container, { assets }) {
       if (box.isEmpty()) {
         return;
       }
+      leaveLook(1);
       const sphere = box.getBoundingSphere(new THREE.Sphere());
       // A single bolt is a sphere of centimetres: give it room on screen.
       sphere.radius = Math.max(sphere.radius, 1);
@@ -364,7 +479,43 @@ export function createEngine(container, { assets }) {
     fit,
     /** Puts the camera at `eye` looking at `target`, at once. */
     lookAt(eye, target) {
+      leaveLook(1);
       controls.setLookAt(...eye, ...target, false);
+    },
+
+    /** "orbit" or "look". */
+    get navigation() {
+      return looking ? "look" : "orbit";
+    },
+    /** Calls `listener("orbit" | "look")` when the navigation changes; a fit or a frame ends a look around too. */
+    onNavigation(listener) {
+      navigationListeners.add(listener);
+      return () => navigationListeners.delete(listener);
+    },
+    enterLook,
+    leaveLook,
+    view,
+    /** Pans while looking around, at once: `right` and `up` metres in the screen's plane (camera-controls' truck). */
+    pan(right, up) {
+      if (!looking || (!right && !up)) {
+        return;
+      }
+      controls.truck(right, -up, false);
+    },
+    /**
+     * Moves the camera `distance` metres along `along` (unit; the line of sight
+     * when omitted) while looking around, smoothly, still looking the same way.
+     * The wheel, toward the point under the cursor.
+     */
+    step(distance, along) {
+      if (!looking || !distance) {
+        return;
+      }
+      const { position, direction } = view();
+      const way = along ?? direction;
+      const eye = position.addScaledVector(way, distance);
+      const ahead = eye.clone().addScaledVector(direction, LOOK_DISTANCE);
+      controls.setLookAt(eye.x, eye.y, eye.z, ahead.x, ahead.y, ahead.z, true).catch((error) => console.warn("step", error));
     },
 
     /** Cuts the view with `plane` (a THREE.Plane, kept and followed as it moves), or stops cutting (null). */
@@ -403,6 +554,7 @@ export function createEngine(container, { assets }) {
       position: world.camera.three.position.toArray(),
       distance: controls.distance,
       maxDistance: controls.maxDistance,
+      infinityDolly: controls.infinityDolly,
     }),
 
     /** How many fragments materials have a section cap, for the bench. */

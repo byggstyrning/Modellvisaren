@@ -1,7 +1,7 @@
 // How an app uses @byggstyrning/viewer, checked against lib/index.d.ts by
 // `npm run typecheck`. It is never run: it only has to compile.
 
-import { FORMAT, THREE, createViewer, type Item, type ModelCache } from "@byggstyrning/viewer";
+import { FORMAT, THREE, createViewer, type Item, type ModelCache, type NavigationMode } from "@byggstyrning/viewer";
 
 const memory = new Map<string, Uint8Array>();
 const cache: ModelCache = {
@@ -33,6 +33,10 @@ async function run(file: File) {
   viewer.setTheme("dark");
   viewer.setShowSpaces(true);
   viewer.fit();
+  const looking: NavigationMode = await viewer.setNavigationMode("look");
+  viewer.on("navigation", ({ mode }) => console.log(mode === viewer.navigationMode, looking));
+  // @ts-expect-error only "orbit" and "look"
+  void viewer.setNavigationMode("walk");
   await viewer.clearSelection();
   await viewer.close();
   await viewer.destroy();

@@ -26,6 +26,7 @@
  *   select     {item}                   the picked item's properties, or item null
  *   cached     {key, bytes}             a conversion handed to the cache
  *   cache-bad  {key}                    a cached model that would not load (the IFC was read instead)
+ *   navigation {mode}                   "orbit" or "look" (Titta runt): the button, G, setNavigationMode, or a fit
  *
  * The viewer draws two pieces of UI itself, inside its container: the section
  * tool bottom left and the filter behind the gear top right
@@ -51,6 +52,7 @@ import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
 import { Z_UP, createPointClouds } from "./pointcloud/clouds.js";
 import { createCloudPanel } from "./pointcloud/panel.js";
+import { isTyping, lookDirection, orbitDistance, panMetres, wheelStep } from "./look.js";
 
 /**
  * The fragments format the viewer reads and writes, stamped in by build.mjs.
@@ -1582,19 +1584,179 @@ export function createViewer(container, options = {}) {
     pressed = null;
   }, { capture: true, signal });
 
+  // ------------------------------------------------------------- looking around
+
+  /**
+   * Orbit or Titta runt (look around, src/look.js): the rail's eye button and
+   * G switch. Looking around, a drag turns the camera where it stands, the way
+   * one looks around a room; the wheel moves it toward the cursor and back; the
+   * right and middle buttons pan, as in Orbit. No key moves it. Switching moves
+   * nothing: into the mode the camera stays put, and back to Orbit the orbit
+   * point goes onto what is straight ahead. The camera is still
+   * camera-controls' (engine.enterLook), so picking, the cut, the filter and the
+   * point clouds work the same in both. A fit or a frame (F, frameGuids, the
+   * section box) goes back to Orbit.
+   */
+  const lookButton = $("look");
+  lookButton.title = t(
+    "Titta runt: dra för att vända blicken där kameran står, hjulet går framåt och bakåt, höger- eller mittknappen panorerar (G)",
+    "Look around: drag to turn the view where the camera stands, the wheel moves forward and back, the right or middle button pans (G)");
+  lookButton.addEventListener("click", () => {
+    setNavigationMode(engine.navigation === "look" ? "orbit" : "look").catch(report);
+  });
+
+  /** The bounding-sphere radius of what is shown, for the wheel's step; 10 m with nothing open. */
+  const radiusOfAll = () => {
+    const box = boxOfAll();
+    return box.isEmpty() ? 10 : box.getBoundingSphere(new THREE.Sphere()).radius;
+  };
+
+  /** The nearest surface of the shown models along a ray (engine raycastAlong), or null. */
+  async function castAlong(origin, direction) {
+    let best = null;
+    for (const entry of models.values()) {
+      if (!entry.model.shown) {
+        continue;
+      }
+      try {
+        const hit = await entry.model.raycastAlong(origin, direction);
+        if (hit && (!best || hit.distance < best.distance)) {
+          best = hit;
+        }
+      } catch (error) {
+        console.warn("look raycast", error);
+      }
+    }
+    return best;
+  }
+
+  /** The switches run one after another: each waits for the raycast of the one before. */
+  let switching = Promise.resolve();
+  function setNavigationMode(mode) {
+    const task = switching.then(() => switchNavigation(mode));
+    switching = task.catch(() => {});
+    return task;
+  }
+
+  /**
+   * Into Titta runt the camera stays where it is, looking the way it looked (a
+   * view steeper than 85°, a plan, is tipped back to 85°). Back to Orbit the
+   * orbit point goes onto what is straight ahead, or a room's depth ahead
+   * (look.orbitDistance); the camera does not move.
+   */
+  async function switchNavigation(mode) {
+    if (mode !== "look" && mode !== "orbit") {
+      throw new Error(`no navigation mode "${mode}": "orbit" or "look"`);
+    }
+    if (mode === engine.navigation) {
+      return mode;
+    }
+    const { position, direction, up } = engine.view();
+    if (mode === "look") {
+      engine.enterLook(position.toArray(), lookDirection(direction.toArray(), up.toArray()));
+    } else {
+      const ahead = await castAlong(position, direction);
+      engine.leaveLook(orbitDistance(ahead?.distance ?? null, radiusOfAll()));
+    }
+    return engine.navigation;
+  }
+
+  /** The point under the pointer as normalised device coordinates. */
+  const ndcAt = (event) => {
+    const rect = engine.canvas.getBoundingClientRect();
+    return new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+  };
+
+  // The wheel: a step toward the point under the cursor, or back from it.
+  stage.addEventListener("wheel", (event) => {
+    if (engine.navigation !== "look") {
+      return;
+    }
+    event.preventDefault();
+    const { x, y } = ndcAt(event);
+    const camera = engine.camera;
+    const toward = new THREE.Vector3(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
+    engine.step(wheelStep(event.deltaY, radiusOfAll()), toward);
+  }, { passive: false, signal });
+
+  /**
+   * Panning with the right or middle button: what is under the pointer
+   * follows it. Its depth is the model's surface under the press, a room's
+   * depth until that raycast answers or when it hits nothing.
+   */
+  let panning = null;
+  stage.addEventListener("pointerdown", (event) => {
+    if (engine.navigation !== "look" || (event.button !== 1 && event.button !== 2)) {
+      return;
+    }
+    const drag = { x: event.clientX, y: event.clientY, depth: orbitDistance(null, radiusOfAll()) };
+    panning = drag;
+    const eye = engine.camera.position.clone();
+    (async () => {
+      let nearest = Infinity;
+      for (const entry of models.values()) {
+        const hit = entry.model.shown ? await entry.model.raycast(event.clientX, event.clientY) : null;
+        if (hit) {
+          nearest = Math.min(nearest, hit.point.distanceTo(eye));
+        }
+      }
+      if (Number.isFinite(nearest) && nearest > 0.05) {
+        drag.depth = nearest;
+      }
+    })().catch((error) => console.warn("pan depth", error));
+  }, { signal });
+  window.addEventListener("pointermove", (event) => {
+    if (!panning) {
+      return;
+    }
+    const camera = engine.camera;
+    const height = engine.canvas.clientHeight;
+    const dx = event.clientX - panning.x;
+    const dy = event.clientY - panning.y;
+    panning.x = event.clientX;
+    panning.y = event.clientY;
+    // The camera goes the other way from the pointer, so the scene follows it.
+    engine.pan(-panMetres(dx, panning.depth, height, camera.fov), panMetres(dy, panning.depth, height, camera.fov));
+  }, { signal });
+  const endPan = () => {
+    panning = null;
+  };
+  window.addEventListener("pointerup", endPan, { signal });
+  window.addEventListener("pointercancel", endPan, { signal });
+  window.addEventListener("blur", endPan, { signal });
+
+  engine.onNavigation((mode) => {
+    const on = mode === "look";
+    lookButton.classList.toggle("on", on);
+    lookButton.setAttribute("aria-pressed", String(on));
+    stage.classList.toggle("looking", on);
+    if (!on) {
+      panning = null;
+    }
+    emit("navigation", { mode });
+  });
+  debug.look = { castAlong, get panning() { return panning; } };
+
   /**
    * The keys, while the focus is in the viewer (a click on the model puts it
    * there): Esc first cancels a "pick face" that is waiting for its click, then
    * closes the filter panel, then clears the SELECTION - a cut that is on
-   * stays, as does the filter; F frames every model. Keys pressed elsewhere on
-   * the host's page are the host's: it calls clearSelection() or fit().
+   * stays, as does the filter; F frames every model; G switches Orbit and
+   * Titta runt. No other key moves the camera. Keys pressed elsewhere on the
+   * host's page are the host's: it calls clearSelection(), fit() or
+   * setNavigationMode().
    */
   root.addEventListener("keydown", (event) => {
-    // Typing in the filter panel's lists is not a shortcut.
-    if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) {
+    // Typing in the filter panel's lists, or in an input a host put in the view, is not a shortcut.
+    if (isTyping(event.target)) {
       if (event.key === "Escape") {
         event.target.blur();
       }
+      return;
+    }
+    const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (plain && !event.repeat && (event.key === "g" || event.key === "G")) {
+      setNavigationMode(engine.navigation === "look" ? "orbit" : "look").catch(report);
       return;
     }
     if (event.key === "Escape") {
@@ -1699,8 +1861,21 @@ export function createViewer(container, options = {}) {
       debug.stage = "closed";
     },
 
-    /** Frames every model. */
+    /** Frames every model (and goes back to Orbit from Titta runt). */
     fit,
+
+    /**
+     * "orbit" (the default) or "look" (Titta runt: a drag turns the camera
+     * where it stands, the wheel moves toward the cursor, right or middle drag
+     * pans; the rail's eye button and G do the same). Switching does not move
+     * the camera. Resolves to the mode now. A fit or frameGuids goes back to
+     * Orbit; a "navigation" event says so.
+     */
+    setNavigationMode,
+    /** "orbit" or "look". */
+    get navigationMode() {
+      return engine.navigation;
+    },
 
     /**
      * The models and point clouds in the view: `[{ id, name, shown, kind }]`,

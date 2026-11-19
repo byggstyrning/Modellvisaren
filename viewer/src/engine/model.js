@@ -219,6 +219,37 @@ export function wrapModel(model, engine) {
       return hit?.point ? { point: hit.point, normal: hit.normal ?? null, localId: hit.localId } : null;
     },
 
+    /**
+     * The first surface along a ray from `origin` in `direction` (THREE.Vector3,
+     * unit): `{ point, distance }`, or null. For Titta runt: what is straight
+     * ahead of the camera, for the orbit point on going back to Orbit.
+     * Fragments raycasts only from a camera through a point on the canvas,
+     * so a narrow camera is put at `origin` looking along the ray, and its
+     * middle is the point asked about.
+     */
+    async raycastAlong(origin, direction) {
+      const rect = engine.canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) {
+        return null;
+      }
+      const camera = new THREE.PerspectiveCamera(1, rect.width / rect.height, 0.01, 1e7);
+      camera.position.copy(origin);
+      // Straight up or down, the scene's up is along the ray and lookAt has no roll to go by.
+      camera.up.set(0, 1, 0);
+      if (Math.abs(direction.y) > 0.999) {
+        camera.up.set(0, 0, -1);
+      }
+      camera.lookAt(origin.clone().add(direction));
+      camera.updateMatrixWorld(true);
+      camera.updateProjectionMatrix();
+      const hit = await model.raycast({
+        camera,
+        mouse: new THREE.Vector2(rect.left + rect.width / 2, rect.top + rect.height / 2),
+        dom: engine.canvas,
+      });
+      return hit?.point ? { point: hit.point, distance: hit.point.distanceTo(origin) } : null;
+    },
+
     /** Draws the item `localId` as selected: in `color`, solid and from both sides. */
     async select(localId, color) {
       // A highlight does not replace what is already on the item (lib-guid-colours); unselect puts that back.

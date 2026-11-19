@@ -20,6 +20,9 @@ const FLIP = icon(`<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5"/><path d="M16 4v16M12.5
 /** Fit: the corners of a frame. */
 const FIT = icon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>`);
 
+/** Titta runt (look around): an eye. */
+const LOOK = icon(`<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>`);
+
 /** The models and point clouds shown or hidden: sheets stacked. */
 const LAYERS = icon(`<path d="M12 4 3 8.5 12 13l9-4.5z"/><path d="M3 12.5 12 17l9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>`);
 
@@ -48,6 +51,7 @@ export const MARKUP = `
 <div class="mv-rail" data-mv="rail" hidden>
   <button type="button" class="mv-rail-button" data-mv="filter-toggle" hidden>${GEAR}</button>
   <button type="button" class="mv-rail-button" data-mv="fit">${FIT}</button>
+  <button type="button" class="mv-rail-button" data-mv="look" aria-pressed="false">${LOOK}</button>
   <button type="button" class="mv-rail-button" data-mv="cloud-toggle" hidden>${LAYERS}</button>
 </div>
 <div class="mv-panel mv-cloud-panel" data-mv="cloud" hidden>

@@ -432,6 +432,128 @@ try {
     return `${after - before} overlay frame(s)`;
   });
 
+  await check("look-mode", "Titta runt in camera-controls: the orbit point held at the camera, infinityDolly off, pan and wheel the viewer's own (src/look.js, engine enterLook)", async () => {
+    const canvas = page.locator(".mv-stage canvas");
+    const box = await canvas.boundingBox();
+    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const state = () => page.evaluate(() => {
+      const { position, direction } = window.bench.engine.view();
+      return {
+        mode: window.bench.engine.navigation,
+        position: position.toArray(),
+        direction: direction.toArray(),
+        ...window.bench.camera(),
+        on: document.querySelector("[data-mv='look']").classList.contains("on"),
+      };
+    });
+    const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+    // Standing in the room, looking at wall B (the slab's top is y 0; wall B is at x 0..0.2).
+    await page.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.4, -3]));
+    await settle(page);
+    const before = await state();
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page, 600);
+    const looking = await state();
+    expect(looking.on, "the rail's Titta runt button is not on");
+    expect(apart(looking.position, before.position) < 1e-3, `entering moved the camera ${apart(looking.position, before.position).toFixed(4)} m`);
+    expect(apart(looking.direction, before.direction) < 1e-3, "entering turned the view");
+    expect(looking.maxDistance < 0.01 && looking.distance < 0.01, `the orbit point is ${looking.distance} m ahead (at most ${looking.maxDistance}), not at the camera`);
+    expect(looking.infinityDolly === false, "infinityDolly is still on while looking around");
+
+    // No key but G moves the camera: not the old walk keys, nor anything else.
+    for (const key of ["w", "a", "s", "d", "q", "e", "ArrowUp", "ArrowLeft", "PageUp", "PageDown", "Shift", "x"]) {
+      await page.keyboard.down(key);
+      await page.waitForTimeout(80);
+      await page.keyboard.up(key);
+    }
+    await settle(page);
+    const keyed = await state();
+    expect(apart(keyed.position, looking.position) < 1e-6 && apart(keyed.direction, looking.direction) < 1e-6,
+      `a key moved the camera ${apart(keyed.position, looking.position).toFixed(4)} m`);
+
+    // A drag turns the camera where it stands: right looks right, up looks up, and never past 85°.
+    const drag = async (dx, dy, button = "left") => {
+      await page.mouse.move(centre.x, centre.y);
+      await page.mouse.down({ button });
+      await page.mouse.move(centre.x + dx, centre.y + dy, { steps: 10 });
+      await page.mouse.up({ button });
+      await settle(page, 700);
+      return state();
+    };
+    const turned = await drag(150, 0);
+    expect(apart(turned.position, keyed.position) < 0.005, `turning moved the camera ${apart(turned.position, keyed.position).toFixed(4)} m`);
+    // Looking -X, right is -Z.
+    expect(turned.direction[2] < -0.1, `a drag right did not look right (direction ${turned.direction.map((v) => v.toFixed(2))})`);
+    const raised = await drag(0, -600);
+    const pitch = Math.asin(raised.direction[1]) * (180 / Math.PI);
+    expect(pitch > 30 && pitch < 86, `a long drag up pitched the view to ${pitch.toFixed(1)}° (at most 85°)`);
+    expect(apart(raised.position, keyed.position) < 0.005, "turning up moved the camera");
+
+    // Look back at wall B, level, for the wheel and the pan.
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 10000 });
+    await page.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.6, -3]));
+    await settle(page);
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page);
+    const facing = await state();
+
+    // The wheel steps toward the cursor (here the middle: along the line of sight) and back, still looking the same way.
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.wheel(0, -100);
+    await settle(page, 800);
+    const stepped = await state();
+    const forward = facing.position[0] - stepped.position[0];
+    expect(forward > 0.3 && forward < 6, `the wheel stepped ${forward.toFixed(2)} m toward the wall`);
+    expect(apart(stepped.direction, facing.direction) < 1e-3, "the wheel turned the view");
+    await page.mouse.wheel(0, 100);
+    await settle(page, 800);
+    const back = await state();
+    expect(apart(back.position, facing.position) < 0.05, `the wheel back did not return (${apart(back.position, facing.position).toFixed(3)} m off)`);
+
+    // Right drag pans: the camera moves across, the view keeps its direction. Dragging right moves the camera left (+Z here).
+    const panned = await drag(120, 0, "right");
+    expect(apart(panned.direction, back.direction) < 1e-3, "the pan turned the view");
+    const across = panned.position[2] - back.position[2];
+    expect(across > 0.1, `a right drag panned ${across.toFixed(3)} m across`);
+    const middle = await drag(0, 120, "middle");
+    expect(middle.position[1] > panned.position[1] + 0.1, "a middle drag down did not pan the camera up");
+
+    // A click still picks while looking around.
+    const sentBefore = await page.evaluate(() => window.bench.sent.length);
+    await page.mouse.click(centre.x, centre.y);
+    await page.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), sentBefore, { timeout: 10000 });
+    const picked = await page.evaluate((n) => window.bench.sent.slice(n).filter((m) => m.type === "select").pop().item?.name, sentBefore);
+    expect(picked === "Wall B", `a click while looking around picked ${picked}`);
+
+    // Back to Orbit with the button: no jump, the orbit point on the wall ahead, the limits back.
+    const last = await state();
+    await page.locator("[data-mv='look']").click();
+    await page.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 10000 });
+    await settle(page, 600);
+    const orbit = await state();
+    expect(apart(orbit.position, last.position) < 0.01, `going back to Orbit moved the camera ${apart(orbit.position, last.position).toFixed(3)} m`);
+    const toWall = last.position[0] - 0.2;
+    expect(Math.abs(orbit.distance - toWall) < 0.1, `the orbit point is ${orbit.distance.toFixed(2)} m ahead, the wall ${toWall.toFixed(2)}`);
+    expect(orbit.maxDistance === before.maxDistance, `maxDistance ${orbit.maxDistance}, was ${before.maxDistance}`);
+    expect(orbit.infinityDolly === true, "infinityDolly did not come back");
+    expect(!orbit.on, "the Titta runt button is still on");
+
+    // F from Titta runt is a fit, in Orbit.
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await page.keyboard.press("f");
+    await settle(page, 900);
+    const fitted = await state();
+    expect(fitted.mode === "orbit" && fitted.distance > 5, `after F: ${fitted.mode}, ${fitted.distance} m out`);
+    return `entered in place, keys moved nothing, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead`;
+  });
+
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
     expect(record.offsite.length === 0, `asked outside the app: ${record.offsite.join(", ")}`);
     return "nothing fetched from outside";

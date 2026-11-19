@@ -148,7 +148,12 @@ export interface ViewerEvents {
   select: { item: Item | null };
   cached: { key: string; bytes: number };
   "cache-bad": { key: string };
+  /** Orbit or Titta runt (look): the rail's eye button, G, setNavigationMode(), or a fit / frameGuids going back to Orbit. */
+  navigation: { mode: NavigationMode };
 }
+
+/** "orbit": turn about a point, pan, zoom. "look" (Titta runt): a drag turns the camera where it stands, the wheel moves toward the cursor and back, right or middle drag pans; no key moves it. */
+export type NavigationMode = "orbit" | "look";
 
 export interface Viewer {
   /** Settles when models can be opened (opens before that are queued). */
@@ -158,7 +163,14 @@ export interface Viewer {
   open(source: ModelSource): Promise<{ id: string | number; name: string; from: "ifc" | "cache" | "fragments" } | null>;
   /** Empties the view, cancelling opens on their way. */
   close(): Promise<void>;
+  /** Frames every model; from Titta runt, back to Orbit. */
   fit(): void;
+  /**
+   * Orbit or look around. Switching does not move the camera: into "look" it stays where it is, looking the same way
+   * (tipped back to 85° from a plan); back to Orbit the orbit point goes onto what is straight ahead. Resolves to the mode now.
+   */
+  setNavigationMode(mode: NavigationMode): Promise<NavigationMode>;
+  readonly navigationMode: NavigationMode;
   /**
    * Adds a point cloud (in a queue of its own: it never waits for an IFC's conversion). It is placed
    * by its project coordinates (metres, Z up): on the first IFC's own coordinates when one is open,
