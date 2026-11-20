@@ -515,6 +515,10 @@ export function createEngine(container, { assets }) {
       const eye = position.addScaledVector(way, distance);
       const ahead = eye.clone().addScaledVector(direction, LOOK_DISTANCE);
       controls.setLookAt(eye.x, eye.y, eye.z, ahead.x, ahead.y, ahead.z, true).catch((error) => console.warn("step", error));
+      // setLookAt aims the heading at -180°..180° while turning keeps adding to it, whole
+      // turns and all: without this the smooth step spun back through every turn made
+      // (canary look-mode). It brings the current heading to within half a turn of the end.
+      controls.normalizeRotations();
     },
 
     /** Cuts the view with `plane` (a THREE.Plane, kept and followed as it moves), or stops cutting (null). */
@@ -554,6 +558,8 @@ export function createEngine(container, { assets }) {
       distance: controls.distance,
       maxDistance: controls.maxDistance,
       infinityDolly: controls.infinityDolly,
+      // camera-controls' heading, unwrapped: turning adds to it, whole turns and all.
+      azimuth: controls.azimuthAngle,
     }),
 
     /** How many fragments materials have a section cap, for the bench. */

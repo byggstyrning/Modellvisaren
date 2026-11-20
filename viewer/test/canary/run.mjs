@@ -552,7 +552,57 @@ try {
     await settle(page, 900);
     const fitted = await state();
     expect(fitted.mode === "orbit" && fitted.distance > 5, `after F: ${fitted.mode}, ${fitted.distance} m out`);
-    return `entered in place, keys moved nothing, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead`;
+
+    // After more than a full turn, a wheel step only moves: it never turns the view, not even
+    // mid-step. camera-controls' heading grows with every turn while a smooth setLookAt aims
+    // for -180°..180°, so without engine.step's normalizeRotations the step spun back through
+    // every turn (the user's report, 2026-11-19).
+    await page.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.6, -3]));
+    await settle(page);
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page);
+    const startAzimuth = (await state()).azimuth;
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(box.x + 10, centre.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 10, centre.y, { steps: 20 });
+      await page.mouse.up();
+      await settle(page, 300);
+    }
+    await settle(page, 700);
+    const spun = await state();
+    const turns = Math.abs(spun.azimuth - startAzimuth) / (2 * Math.PI);
+    expect(turns > 1, `three drags turned only ${turns.toFixed(2)} turn(s)`);
+    // Every frame of the step: the camera's heading against where it looked before the wheel.
+    await page.evaluate(() => {
+      const camera = () => window.bench.engine.camera;
+      const ahead = camera().getWorldDirection(camera().position.clone());
+      const record = { frames: [], stop: false };
+      const sample = () => {
+        record.frames.push(camera().getWorldDirection(ahead.clone()).angleTo(ahead));
+        if (!record.stop) {
+          requestAnimationFrame(sample);
+        }
+      };
+      requestAnimationFrame(sample);
+      window.__swing = record;
+    });
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(1500);
+    const swing = await page.evaluate(() => {
+      const record = window.__swing;
+      record.stop = true;
+      return { frames: record.frames.length, most: Math.max(...record.frames) };
+    });
+    const stepped2 = await state();
+    expect(apart(stepped2.position, spun.position) > 0.3, `after ${turns.toFixed(2)} turns the wheel moved ${apart(stepped2.position, spun.position).toFixed(2)} m`);
+    expect(swing.most < 1e-3, `after ${turns.toFixed(2)} turns a wheel step swung the view ${swing.most.toFixed(4)} rad off its heading (${swing.frames} frames)`);
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 10000 });
+    return `entered in place, keys moved nothing, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead; after ${turns.toFixed(2)} turns a step swung ${swing.most.toFixed(4)} rad`;
   });
 
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
