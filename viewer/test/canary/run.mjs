@@ -219,8 +219,22 @@ async function faceCutAtCentre(page, { eye, target }) {
     constant: window.bench.section.plane.constant,
     fit: window.bench.lastScanFit,
     hit: window.bench.lastHit,
-    planes: [...window.bench.pointClouds.clouds.values()][0].material.uniforms.planeCount.value,
   }));
+}
+
+/**
+ * How many of the cut's planes reach the first point cloud's shader, once a frame has
+ * brought them there. The uniform is set only in the frame's onBeforeFrame (viewer.js,
+ * clouds.frame), and frames are drawn on demand, so right after a cut changes the
+ * uniform still holds the last frame's count: read at once it said "0 planes" or
+ * "1 planes" now and then (a release stopped on it, 2026-11-20). Waits up to 5 s for
+ * `expected`, then gives whatever is there, so a cut that never reaches the shader
+ * still fails the check.
+ */
+async function planesInShader(page, expected) {
+  const count = () => [...window.bench.pointClouds.clouds.values()][0].material.uniforms.planeCount.value;
+  await page.waitForFunction(`(${count})() === ${expected}`, null, { timeout: 5000 }).catch(() => {});
+  return page.evaluate(count);
 }
 
 /** Moves the section's slider to `value` (0..1000 along the cut's range); the cut's offset then. */
@@ -751,9 +765,9 @@ try {
     await cloudPage.evaluate(() => window.bench.section.choose("plan"));
     await settle(cloudPage, 400);
     const state = await cloudPage.evaluate(() => {
-      const cloud = [...window.bench.pointClouds.clouds.values()][0];
-      return { planes: cloud.material.uniforms.planeCount.value, offset: window.bench.section.offset };
+      return { offset: window.bench.section.offset };
     });
+    state.planes = await planesInShader(cloudPage, 1);
     expect(state.planes === 1, `${state.planes} planes reach the points`);
     // The view from the front at 1.5 m: above a cut lower than that, no point of the wall is there to pick.
     const lowered = await cloudPage.evaluate(() => {
@@ -787,7 +801,8 @@ try {
     expect(Math.abs(cut.normal[2] + 1) < 1e-6 && cut.normal[1] === 0, `cut normal ${cut.normal}`);
     // The plane keeps z <= constant: just in front of the scan's points (z 0.01), not in them.
     expect(cut.constant > 0.01 && cut.constant < 0.03, `cut at z ${cut.constant}, the scan is at 0.01`);
-    expect(cut.planes === 1, `${cut.planes} planes reach the points`);
+    const planes = await planesInShader(cloudPage, 1);
+    expect(planes === 1, `${planes} planes reach the points`);
     // Behind wall A (z 0..-0.2): the scan's points and the wall are both cut away; a click goes through to what is behind.
     const at = await slide(cloudPage, 300);
     expect(at < -0.3, `the slider's 30 % is at z ${at.toFixed(2)}, not behind wall A`);
@@ -947,9 +962,9 @@ try {
       const two = await page.evaluate(() => ({
         normal: window.bench.section.plane.normal.toArray(),
         kept: window.bench.section.kept,
-        planes: [...window.bench.pointClouds.clouds.values()][0].material.uniforms.planeCount.value,
         hit: window.bench.lastHit,
       }));
+      two.planes = await planesInShader(page, 2);
       expect(two.hit?.cloud, `the "+" click did not hit the scan's floor: ${JSON.stringify(two.hit)}`);
       expect(Math.abs(two.normal[1] + 1) < 1e-6, `the floor's cut normal ${two.normal}, not level`);
       expect(Math.abs(two.kept[0].normal[2]) > 0.999, `the wall's cut was not kept: ${JSON.stringify(two.kept)}`);
