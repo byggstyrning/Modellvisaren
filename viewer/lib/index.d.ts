@@ -148,7 +148,7 @@ export interface ViewerEvents {
   select: { item: Item | null };
   cached: { key: string; bytes: number };
   "cache-bad": { key: string };
-  /** Orbit or Titta runt (look): the rail's globe button, G, setNavigationMode(), or a fit / frameGuids going back to Orbit. */
+  /** Orbit or Titta runt (look): the rail's globe button (lit in Orbit, off in Titta runt), G, setNavigationMode(), or a fit / frameGuids going back to Orbit. */
   navigation: { mode: NavigationMode };
 }
 

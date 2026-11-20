@@ -1588,7 +1588,8 @@ export function createViewer(container, options = {}) {
 
   /**
    * Orbit or Titta runt (look around, src/look.js): the rail's globe button and
-   * G switch. Looking around, a drag turns the camera where it stands, the way
+   * G switch. The globe stands for Orbit: lit by default, off in Titta runt.
+   * Looking around, a drag turns the camera where it stands, the way
    * one looks around a room; the wheel moves it toward the cursor and back; the
    * right and middle buttons pan, as in Orbit. No key moves it. Switching moves
    * nothing: into the mode the camera stays put, and back to Orbit the orbit
@@ -1597,10 +1598,12 @@ export function createViewer(container, options = {}) {
    * point clouds work the same in both. A fit or a frame (F, frameGuids, the
    * section box) goes back to Orbit.
    */
+  // The globe is Orbit: lit (pressed) in Orbit, the default, and off in Titta runt.
+  // Its data-mv stays "look", the handle hosts and the canary know it by.
   const lookButton = $("look");
   lookButton.title = t(
-    "Titta runt: dra för att vända blicken där kameran står, hjulet går framåt och bakåt, höger- eller mittknappen panorerar (G)",
-    "Look around: drag to turn the view where the camera stands, the wheel moves forward and back, the right or middle button pans (G)");
+    "Orbit (på): dra för att snurra runt modellen. Stäng av för Titta runt: dra för att vända blicken där kameran står, hjulet går framåt och bakåt, höger- eller mittknappen panorerar (G)",
+    "Orbit (on): drag to turn about the model. Switch off for Look around: drag to turn the view where the camera stands, the wheel moves forward and back, the right or middle button pans (G)");
   lookButton.addEventListener("click", () => {
     setNavigationMode(engine.navigation === "look" ? "orbit" : "look").catch(report);
   });
@@ -1727,8 +1730,9 @@ export function createViewer(container, options = {}) {
 
   engine.onNavigation((mode) => {
     const on = mode === "look";
-    lookButton.classList.toggle("on", on);
-    lookButton.setAttribute("aria-pressed", String(on));
+    // The globe is lit in Orbit, off in Titta runt.
+    lookButton.classList.toggle("on", !on);
+    lookButton.setAttribute("aria-pressed", String(!on));
     stage.classList.toggle("looking", on);
     if (!on) {
       panning = null;

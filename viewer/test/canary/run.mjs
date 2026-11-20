@@ -443,7 +443,9 @@ try {
         position: position.toArray(),
         direction: direction.toArray(),
         ...window.bench.camera(),
-        on: document.querySelector("[data-mv='look']").classList.contains("on"),
+        // The globe stands for Orbit: lit (and pressed) in Orbit, off in Titta runt.
+        lit: document.querySelector("[data-mv='look']").classList.contains("on"),
+        pressed: document.querySelector("[data-mv='look']").getAttribute("aria-pressed"),
       };
     });
     const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
@@ -451,12 +453,15 @@ try {
     await page.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.4, -3]));
     await settle(page);
     const before = await state();
+    // At load the camera is Orbit and the globe is lit.
+    expect(before.mode === "orbit", `the camera starts in ${before.mode}, not orbit`);
+    expect(before.lit && before.pressed === "true", `the globe is not lit at load (on ${before.lit}, aria-pressed ${before.pressed})`);
     await canvas.focus();
     await page.keyboard.press("g");
     await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
     await settle(page, 600);
     const looking = await state();
-    expect(looking.on, "the rail's Titta runt button is not on");
+    expect(!looking.lit && looking.pressed === "false", "the globe is still lit in Titta runt");
     expect(apart(looking.position, before.position) < 1e-3, `entering moved the camera ${apart(looking.position, before.position).toFixed(4)} m`);
     expect(apart(looking.direction, before.direction) < 1e-3, "entering turned the view");
     expect(looking.maxDistance < 0.01 && looking.distance < 0.01, `the orbit point is ${looking.distance} m ahead (at most ${looking.maxDistance}), not at the camera`);
@@ -542,7 +547,7 @@ try {
     expect(Math.abs(orbit.distance - toWall) < 0.1, `the orbit point is ${orbit.distance.toFixed(2)} m ahead, the wall ${toWall.toFixed(2)}`);
     expect(orbit.maxDistance === before.maxDistance, `maxDistance ${orbit.maxDistance}, was ${before.maxDistance}`);
     expect(orbit.infinityDolly === true, "infinityDolly did not come back");
-    expect(!orbit.on, "the Titta runt button is still on");
+    expect(orbit.lit && orbit.pressed === "true", "the globe is not lit back in Orbit");
 
     // F from Titta runt is a fit, in Orbit.
     await canvas.focus();

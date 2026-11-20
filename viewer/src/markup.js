@@ -20,7 +20,7 @@ const FLIP = icon(`<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5"/><path d="M16 4v16M12.5
 /** Fit: the corners of a frame. */
 const FIT = icon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>`);
 
-/** Titta runt (look around): a globe. */
+/** Orbit, lit by default; off is Titta runt (look around): a globe. */
 const LOOK = icon(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M4.5 7.5h15M4.5 16.5h15"/>`);
 
 /** The models and point clouds shown or hidden: sheets stacked. */
@@ -51,7 +51,7 @@ export const MARKUP = `
 <div class="mv-rail" data-mv="rail" hidden>
   <button type="button" class="mv-rail-button" data-mv="filter-toggle" hidden>${GEAR}</button>
   <button type="button" class="mv-rail-button" data-mv="fit">${FIT}</button>
-  <button type="button" class="mv-rail-button" data-mv="look" aria-pressed="false">${LOOK}</button>
+  <button type="button" class="mv-rail-button on" data-mv="look" aria-pressed="true">${LOOK}</button>
   <button type="button" class="mv-rail-button" data-mv="cloud-toggle" hidden>${LAYERS}</button>
 </div>
 <div class="mv-panel mv-cloud-panel" data-mv="cloud" hidden>
