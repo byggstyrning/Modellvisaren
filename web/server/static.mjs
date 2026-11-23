@@ -29,6 +29,7 @@ export const TYPES = {
   ".txt": "text/plain; charset=utf-8",
   ".ifc": "application/octet-stream",
   ".pack": "application/octet-stream",
+  ".zip": "application/zip",
 };
 
 /** Where `path` (the URL's, decoded) lies in `root`, or null when it would leave it. */

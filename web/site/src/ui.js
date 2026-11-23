@@ -108,3 +108,30 @@ export function toast(text, { kind = "info", sticky = false, action = null } = {
   }
   return close;
 }
+
+/**
+ * Offers a few actions in the page's own dialog: `options` are { value, label, danger? }.
+ * Resolves to the chosen value, or null for Avbryt / a tap outside.
+ */
+export function chooseDialog({ title, text, options, cancel }) {
+  return new Promise((resolve) => {
+    const dialog = h("dialog", { class: "mv-dialog choose" },
+      h("form", { method: "dialog" },
+        h("h2", {}, title),
+        text ? h("p", { class: "muted" }, text) : null,
+        h("div", { class: "choose-buttons" },
+          options.map((option) => h("button", { value: option.value, type: "submit", class: option.danger ? "danger" : "" }, option.label)),
+          h("button", { value: "", type: "submit" }, cancel))));
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) {
+        dialog.close("");
+      }
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(dialog.returnValue || null);
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}

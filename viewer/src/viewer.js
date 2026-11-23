@@ -52,7 +52,8 @@ import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
 import { Z_UP, createPointClouds } from "./pointcloud/clouds.js";
 import { createCloudPanel } from "./pointcloud/panel.js";
-import { isTyping, lookDirection, orbitDistance, panMetres, wheelStep } from "./look.js";
+import { isTyping, lookDirection, orbitDistance, panMetres, pinchStep, twoFingers, wheelStep } from "./look.js";
+import { createTaps } from "./taps.js";
 
 /**
  * The fragments format the viewer reads and writes, stamped in by build.mjs.
@@ -1204,12 +1205,17 @@ export function createViewer(container, options = {}) {
       return caster.ray;
     };
 
+    // A drag keeps to the pointer that started it: a second finger never moves the cut.
     window.addEventListener("pointerdown", (event) => {
-      const arrow = event.button === 0 && stage.contains(event.target) ? boxHandles.hit(ndcOf(event), engine.camera) : null;
+      if (boxDrag || dragging) {
+        return;
+      }
+      const touch = event.pointerType === "touch";
+      const arrow = event.button === 0 && stage.contains(event.target) ? boxHandles.hit(ndcOf(event), engine.camera, touch) : null;
       if (arrow) {
         event.stopImmediatePropagation();
         event.preventDefault();
-        boxDrag = { ...arrow, y: event.clientY, from: (arrow.side === 0 ? boxExtent.min : boxExtent.max).getComponent(arrow.axis) };
+        boxDrag = { ...arrow, id: event.pointerId, y: event.clientY, from: (arrow.side === 0 ? boxExtent.min : boxExtent.max).getComponent(arrow.axis) };
         engine.setCameraEnabled(false);
         boxHandles.hot(arrow.axis);
         engine.requestRender();
@@ -1217,18 +1223,23 @@ export function createViewer(container, options = {}) {
         return;
       }
       if (event.button !== 0 || !direction || !stage.contains(event.target)
-          || !gizmo.onArrow(ndcOf(event), engine.camera)) {
+          || !gizmo.onArrow(ndcOf(event), engine.camera, touch)) {
         return;
       }
       event.stopImmediatePropagation();
       event.preventDefault();
-      dragging = { y: event.clientY, from: offset };
+      dragging = { id: event.pointerId, y: event.clientY, from: offset };
       engine.setCameraEnabled(false);
       hot(true);
       stage.classList.add("dragging-cut");
     }, { capture: true, signal });
 
     window.addEventListener("pointermove", (event) => {
+      if ((boxDrag && event.pointerId !== boxDrag.id) || (dragging && event.pointerId !== dragging.id)) {
+        // Another finger, while one drags the cut: neither the cut nor the camera follows it.
+        event.stopImmediatePropagation();
+        return;
+      }
       if (boxDrag) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
@@ -1265,6 +1276,9 @@ export function createViewer(container, options = {}) {
     }, { capture: true, signal });
 
     const endDrag = (event) => {
+      if ((boxDrag && event.pointerId !== boxDrag.id) || (dragging && event.pointerId !== dragging.id)) {
+        return;
+      }
       if (boxDrag) {
         event.stopImmediatePropagation();
         boxDrag = null;
@@ -1567,7 +1581,9 @@ export function createViewer(container, options = {}) {
    * the stage in a test passes either way, which is how it got through the
    * bench once.
    */
-  let pressed = null;
+  // Which presses are taps (src/taps.js): with fingers, one finger only, so a pinch or a
+  // two-finger pan never ends in a selection.
+  const taps = createTaps();
   const onStage = (event) => stage.contains(event.target);
   // The canvas takes keyboard focus on a press, so Esc and F reach the viewer after a click.
   engine.canvas.tabIndex = -1;
@@ -1575,14 +1591,14 @@ export function createViewer(container, options = {}) {
     if (onStage(event)) {
       engine.canvas.focus({ preventScroll: true });
     }
-    pressed = event.button === 0 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
+    taps.down(event, onStage(event));
   }, { capture: true, signal });
   window.addEventListener("pointerup", (event) => {
-    if (pressed && event.button === 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
+    if (taps.up(event)) {
       pick(event).catch(report);
     }
-    pressed = null;
   }, { capture: true, signal });
+  window.addEventListener("pointercancel", (event) => taps.cancel(event), { capture: true, signal });
 
   // ------------------------------------------------------------- looking around
 
@@ -1688,25 +1704,33 @@ export function createViewer(container, options = {}) {
    * depth until that raycast answers or when it hits nothing.
    */
   let panning = null;
-  stage.addEventListener("pointerdown", (event) => {
-    if (engine.navigation !== "look" || (event.button !== 1 && event.button !== 2)) {
-      return;
-    }
-    const drag = { x: event.clientX, y: event.clientY, depth: orbitDistance(null, radiusOfAll()) };
-    panning = drag;
+  /**
+   * Sets `into.depth` to how far the model's surface is under the screen point (x, y): a
+   * room's depth at once, the surface's distance when the raycast answers.
+   */
+  function probeDepth(x, y, into) {
+    into.depth = orbitDistance(null, radiusOfAll());
     const eye = engine.camera.position.clone();
     (async () => {
       let nearest = Infinity;
       for (const entry of models.values()) {
-        const hit = entry.model.shown ? await entry.model.raycast(event.clientX, event.clientY) : null;
+        const hit = entry.model.shown ? await entry.model.raycast(x, y) : null;
         if (hit) {
           nearest = Math.min(nearest, hit.point.distanceTo(eye));
         }
       }
       if (Number.isFinite(nearest) && nearest > 0.05) {
-        drag.depth = nearest;
+        into.depth = nearest;
       }
     })().catch((error) => console.warn("pan depth", error));
+  }
+  stage.addEventListener("pointerdown", (event) => {
+    if (engine.navigation !== "look" || (event.button !== 1 && event.button !== 2)) {
+      return;
+    }
+    const drag = { x: event.clientX, y: event.clientY, depth: 0 };
+    panning = drag;
+    probeDepth(event.clientX, event.clientY, drag);
   }, { signal });
   window.addEventListener("pointermove", (event) => {
     if (!panning) {
@@ -1727,6 +1751,64 @@ export function createViewer(container, options = {}) {
   window.addEventListener("pointerup", endPan, { signal });
   window.addEventListener("pointercancel", endPan, { signal });
   window.addEventListener("blur", endPan, { signal });
+
+  /**
+   * Two fingers while looking around, the touch form of the right button and the wheel:
+   * moved together they pan (what is between them follows them), spread or pinched they
+   * step toward what is between them or back. One finger turns the view (camera-controls'
+   * TOUCH_ROTATE, set in engine.enterLook, which leaves two fingers to this).
+   */
+  const fingers = new Map();
+  let pair = null;
+  stage.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch" || engine.navigation !== "look") {
+      return;
+    }
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    pair = null;
+    if (fingers.size === 2) {
+      const [a, b] = [...fingers.values()];
+      const { mid, spread } = twoFingers(a, b);
+      pair = { mid, spread, depth: 0 };
+      probeDepth(mid[0], mid[1], pair);
+    }
+  }, { signal });
+  window.addEventListener("pointermove", (event) => {
+    if (!fingers.has(event.pointerId)) {
+      return;
+    }
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (!pair || fingers.size !== 2 || engine.navigation !== "look") {
+      return;
+    }
+    const [a, b] = [...fingers.values()];
+    const { mid, spread } = twoFingers(a, b);
+    const camera = engine.camera;
+    const height = engine.canvas.clientHeight;
+    const dx = mid[0] - pair.mid[0];
+    const dy = mid[1] - pair.mid[1];
+    if (dx !== 0 || dy !== 0) {
+      engine.pan(-panMetres(dx, pair.depth, height, camera.fov), panMetres(dy, pair.depth, height, camera.fov));
+    }
+    const step = pinchStep(pair.depth, pair.spread, spread);
+    if (step !== 0) {
+      const { x, y } = ndcAt({ clientX: mid[0], clientY: mid[1] });
+      const toward = new THREE.Vector3(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
+      engine.step(step, toward);
+      pair.depth = Math.max(0.3, pair.depth - step);
+    }
+    pair.mid = mid;
+    pair.spread = spread;
+  }, { signal });
+  const lift = (event) => {
+    fingers.delete(event.pointerId);
+    if (fingers.size < 2) {
+      pair = null;
+    }
+  };
+  window.addEventListener("pointerup", lift, { signal });
+  window.addEventListener("pointercancel", lift, { signal });
+  debug.lookTouch = { get fingers() { return fingers.size; }, get pair() { return pair; } };
 
   engine.onNavigation((mode) => {
     const on = mode === "look";

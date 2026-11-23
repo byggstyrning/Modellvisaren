@@ -67,9 +67,17 @@ export function inkOf(rgb, theme) {
 
 const css = (rgb) => `rgb(${rgb.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(",")})`;
 
+/**
+ * One text as a mesh with its own canvas, or null when the browser gives no canvas to draw
+ * it on: iOS refuses new canvases once all of a page's together pass its limit (a model of
+ * thousands of texts), and that text is then left out rather than the whole model failing.
+ */
 function label(t, material, theme) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
+  if (!context) {
+    return null;
+  }
   const family = t.font ? `"${String(t.font).replace(/"/g, "")}", "Segoe UI", sans-serif` : `"Segoe UI", sans-serif`;
   const font = `${t.italic ? "italic " : ""}${t.bold ? "bold " : ""}${PIXELS * 0.8}px ${family}`;
   context.font = font;
@@ -246,6 +254,10 @@ export function drawAnnotations(data, model, { theme = "dark" } = {}) {
         continue;
       }
       const mesh = label(t, textMaterial, theme);
+      if (!mesh) {
+        left++;
+        continue;
+      }
       mesh.matrixAutoUpdate = false;
       mesh.matrix.fromArray(t.matrix);
       mesh.userData.annotation = annotation;

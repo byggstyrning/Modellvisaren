@@ -34,7 +34,10 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   outline: none;
 }
 
@@ -72,12 +75,12 @@
 
 .mv-tool {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
+  left: calc(12px + var(--mv-inset-left, 0px));
+  bottom: calc(12px + var(--mv-inset-bottom, 0px));
   display: flex;
   /* In a narrow view the tool goes onto more rows rather than squeeze its buttons. */
   flex-wrap: wrap;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 24px - var(--mv-inset-left, 0px) - var(--mv-inset-right, 0px));
   box-sizing: border-box;
   align-items: center;
   gap: 4px;
@@ -123,8 +126,10 @@
   display: none;
 }
 
-.mv-tool button:hover {
-  background: var(--_mv-hover);
+@media (hover: hover) {
+  .mv-tool button:hover {
+    background: var(--_mv-hover);
+  }
 }
 
 .mv-tool button.on {
@@ -165,7 +170,8 @@
    section tool's. */
 .mv-root [data-thatopen-logo] {
   left: auto !important;
-  right: 0.75rem;
+  right: calc(0.75rem + var(--mv-inset-right, 0px));
+  bottom: calc(0.75rem + var(--mv-inset-bottom, 0px)) !important;
 }
 
 /* "Pick face": between pressing it and clicking a face, the button pulses
@@ -275,8 +281,8 @@
 /* The rail, top right: the filter and fit, one above the other. */
 .mv-rail {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: calc(12px + var(--mv-inset-top, 0px));
+  right: calc(12px + var(--mv-inset-right, 0px));
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -303,8 +309,10 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.mv-rail-button:hover {
-  background: var(--_mv-hover);
+@media (hover: hover) {
+  .mv-rail-button:hover {
+    background: var(--_mv-hover);
+  }
 }
 
 /* The filter panel open. */
@@ -322,11 +330,11 @@
 
 .mv-panel {
   position: absolute;
-  top: 12px;
-  right: 60px;
+  top: calc(12px + var(--mv-inset-top, 0px));
+  right: calc(60px + var(--mv-inset-right, 0px));
   width: 320px;
-  max-width: calc(100% - 72px);
-  max-height: calc(100% - 24px);
+  max-width: calc(100% - 72px - var(--mv-inset-left, 0px) - var(--mv-inset-right, 0px));
+  max-height: calc(100% - 24px - var(--mv-inset-top, 0px) - var(--mv-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -352,8 +360,10 @@
   cursor: pointer;
 }
 
-.mv-panel button:hover {
-  background: var(--_mv-hover);
+@media (hover: hover) {
+  .mv-panel button:hover {
+    background: var(--_mv-hover);
+  }
 }
 
 .mv-panel-head,
@@ -432,8 +442,10 @@
   cursor: pointer;
 }
 
-.mv-filter-row:hover {
-  background: var(--_mv-hover);
+@media (hover: hover) {
+  .mv-filter-row:hover {
+    background: var(--_mv-hover);
+  }
 }
 
 .mv-filter-row input {
@@ -495,7 +507,7 @@
 
 .mv-progress {
   position: absolute;
-  top: 12px;
+  top: calc(12px + var(--mv-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -535,4 +547,66 @@
   border-radius: 2px;
   background: var(--_mv-accent);
   transition: width 200ms ease;
+}
+
+/* ----------------------------------------------------------------- fingers
+   A touch screen: every control at least 44 px, as Apple asks, and selects at 16 px
+   (smaller ones make iOS zoom the page). The insets above (--mv-inset-*) let a host keep
+   the tools clear of a phone's notch, its rounded corners and a sheet of its own; unset,
+   they are 0 and nothing moves. */
+
+@media (pointer: coarse) {
+  .mv-rail-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .mv-tool {
+    gap: 6px;
+    /* Never under the rail: it keeps its own column on the right. */
+    max-width: calc(100% - 24px - 56px - var(--mv-inset-left, 0px) - var(--mv-inset-right, 0px));
+  }
+
+  .mv-tool button,
+  .mv-tool-boxaxes button,
+  .mv-tool button.mv-tool-icon,
+  .mv-tool button.mv-tool-add {
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .mv-tool-sweep input[type="range"] {
+    height: 44px;
+  }
+
+  .mv-panel {
+    right: calc(72px + var(--mv-inset-right, 0px));
+    max-width: calc(100% - 84px - var(--mv-inset-left, 0px) - var(--mv-inset-right, 0px));
+  }
+
+  .mv-panel button {
+    height: 44px;
+  }
+
+  .mv-panel select {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .mv-filter-row {
+    min-height: 44px;
+  }
+
+  .mv-filter-row input {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* A phone: an open panel (filter, layers) and the section tool would cover each other, so
+   the tool steps aside while one is open. The cut stays as it is. */
+@media (pointer: coarse) and (max-width: 699px), (pointer: coarse) and (max-height: 499px) {
+  .mv-root:has(.mv-panel:not([hidden])) .mv-tool {
+    visibility: hidden;
+  }
 }

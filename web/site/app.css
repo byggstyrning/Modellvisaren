@@ -504,10 +504,11 @@ body.app {
 
 /* ------------------------------------------------------------- toasts, dialogs */
 
+/* At the top, under the bar: the foot of the view holds the Snitt tool and the properties sheet. */
 #toasts {
   position: fixed;
   left: 50%;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  top: calc(var(--bar) + env(safe-area-inset-top) + 8px);
   transform: translateX(-50%);
   z-index: 20;
   display: flex;
@@ -660,4 +661,285 @@ body.page {
 #server-model select {
   width: 100%;
   margin: 8px 0;
+}
+
+/* ------------------------------------------------------------ the library, more */
+
+@media (max-width: 420px) {
+  .bar-label {
+    display: none;
+  }
+}
+
+.panel.dropping {
+  outline: 3px dashed var(--accent);
+  outline-offset: -6px;
+}
+
+.upload {
+  margin: 8px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.upload h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.upload > p {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upload-row input {
+  flex: 1;
+  min-width: 140px;
+}
+
+.jobs {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.job-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.job-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-state {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.job.done .job-state,
+.job.exists .job-state {
+  color: var(--ok);
+}
+
+.job.failed .job-state,
+.job-error {
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.job-bar {
+  flex-basis: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.job-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+
+.job-clear {
+  list-style: none;
+  padding-top: 6px;
+}
+
+.notice {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.notice.warning {
+  border-color: #c19c00;
+}
+
+.notice.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.project-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.project-head .project {
+  flex: 1;
+}
+
+.project-open {
+  min-height: 32px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.model-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.model-row .model {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 0;
+}
+
+.model-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.model-more {
+  flex: none;
+  align-self: center;
+  margin-right: 4px;
+  color: var(--muted);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.badge.open {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.badge.device {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.badge.warning {
+  color: #b3870a;
+  border-color: #c19c00;
+}
+
+.library-foot {
+  margin-top: 18px;
+  font-size: 13px;
+}
+
+.empty-box .hint {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+.settings-body h3 {
+  margin: 22px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.setting-label {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 160px;
+}
+
+.setting-note {
+  font-size: 13px;
+}
+
+.setting-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+
+.danger-text {
+  color: var(--danger);
+}
+
+.link {
+  color: var(--accent);
+}
+
+.about {
+  font-size: 13px;
+}
+
+.choose-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.choose-buttons button {
+  width: 100%;
 }

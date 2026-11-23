@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PITCH_LIMIT, isTyping, lookDirection, orbitDistance, panMetres, polarRange, unit, wheelStep } from "../src/look.js";
+import { PITCH_LIMIT, isTyping, lookDirection, orbitDistance, panMetres, pinchStep, polarRange, twoFingers, unit, wheelStep } from "../src/look.js";
 
 const close = (a, b, within = 1e-9) => assert.ok(Math.abs(a - b) <= within, `${a} is not within ${within} of ${b}`);
 const closeAll = (a, b, within = 1e-9) => a.forEach((x, i) => close(x, b[i], within));
@@ -67,4 +67,15 @@ test("keys typed into an input, a list, a text area or editable text are not sho
   assert.equal(isTyping({ tagName: "DIV", isContentEditable: true }), true);
   assert.equal(isTyping({ tagName: "CANVAS" }), false);
   assert.equal(isTyping(null), false);
+});
+
+
+test("a pinch while looking around: spread is forward, pinched is back, never through what is ahead", () => {
+  assert.equal(pinchStep(10, 100, 200), 5, "twice as far apart: what is 10 m ahead looks twice as big, 5 m ahead");
+  assert.equal(pinchStep(10, 200, 100), -10, "half as far apart: twice the distance");
+  assert.equal(pinchStep(10, 100, 100), 0);
+  assert.equal(pinchStep(10, 10, 1000), 9, "at most 90 % of the way");
+  assert.equal(pinchStep(0, 100, 200), 0);
+  assert.equal(pinchStep(10, 0, 200), 0);
+  assert.deepEqual(twoFingers({ x: 0, y: 0 }, { x: 30, y: 40 }), { mid: [15, 20], spread: 50 });
 });

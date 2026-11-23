@@ -1,0 +1,36 @@
+# The app's compile check on a Mac, against the real iOS SDK, before a package goes to the
+# iPad. This file lives in ios/ of byggstyrning/Modellvisaren (where GitHub never runs it)
+# and at the root of the private mirror ios/mirror.sh pushes ios/ to, where it runs.
+name: check
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Xcode and SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          swift --version
+      - name: Type-check every Swift file of the app against the iOS SDK
+        working-directory: Modellvisaren.swiftpm
+        run: |
+          find . -name '*.swift' ! -name Package.swift -print0 | xargs -0 \
+            xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
+            -target arm64-apple-ios17.0-simulator
+      - name: Build the app playground as Xcode builds it
+        working-directory: Modellvisaren.swiftpm
+        run: |
+          set -o pipefail
+          xcodebuild -scheme Modellvisaren -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -n 60
+      - name: What is in the app
+        run: |
+          app="$(find "$RUNNER_TEMP/dd" -name '*.app' -type d | head -1)"
+          echo "$app"
+          ls -la "$app"
+          plutil -p "$app/Info.plist"

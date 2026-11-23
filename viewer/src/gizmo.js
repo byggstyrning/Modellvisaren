@@ -50,7 +50,22 @@ function flat(colour, opacity, { depthTest = true } = {}) {
   });
 }
 
-/** A double arrow along local +Z, with an invisible, wider volume to catch the mouse. */
+/** The layer of the arrows' finger-sized grab volumes: hit by a touch only. */
+const TOUCH_LAYER = 1;
+
+/** A raycaster that reaches the finger grab volumes for a touch, and only then. */
+function reach(raycaster, touch) {
+  raycaster.layers.set(0);
+  if (touch) {
+    raycaster.layers.enable(TOUCH_LAYER);
+  }
+}
+
+/**
+ * A double arrow along local +Z, with an invisible, wider volume to catch the mouse, and a
+ * wider one still for a finger: on layer 1, which only a touch's raycast includes
+ * (TOUCH_LAYER), so the mouse grabs exactly as before. A fingertip covers about 44 px.
+ */
 function buildArrow(material) {
   const arrow = new THREE.Object3D();
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.4, 12), material);
@@ -66,10 +81,16 @@ function buildArrow(material) {
     new THREE.MeshBasicMaterial({ visible: false }),
   );
   grab.rotation.x = Math.PI / 2;
+  const fingerGrab = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.5, 0.5, 2.4, 8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  fingerGrab.rotation.x = Math.PI / 2;
+  fingerGrab.layers.set(TOUCH_LAYER);
   for (const part of [shaft, headUp, headDown]) {
     part.renderOrder = 12;
   }
-  arrow.add(shaft, headUp, headDown, grab);
+  arrow.add(shaft, headUp, headDown, grab, fingerGrab);
   return arrow;
 }
 
@@ -122,9 +143,10 @@ export function createBoxHandles(scene) {
         arrow.scale.setScalar((SCREEN_PIXELS / 2) * metresPerPixel);
       }
     },
-    /** The nearest arrow the pointer is on, as `{ axis, side }`, or null. */
-    hit(ndc, camera) {
+    /** The nearest arrow the pointer is on, as `{ axis, side }`, or null; `touch`: a finger's wider reach. */
+    hit(ndc, camera, touch = false) {
       raycaster.setFromCamera(ndc, camera);
+      reach(raycaster, touch);
       let nearest = null;
       let distance = Infinity;
       for (const { arrow, axis, side } of shown()) {
@@ -291,12 +313,13 @@ export function createGizmo(scene, accent = "#e8735a") {
       return root.visible;
     },
 
-    /** Whether the pointer at normalised device coordinates `ndc` is on the arrow. */
-    onArrow(ndc, camera) {
+    /** Whether the pointer at normalised device coordinates `ndc` is on the arrow; `touch`: a finger's wider reach. */
+    onArrow(ndc, camera, touch = false) {
       if (!root.visible) {
         return false;
       }
       raycaster.setFromCamera(ndc, camera);
+      reach(raycaster, touch);
       return raycaster.intersectObject(arrow, true).length > 0;
     },
 

@@ -40,3 +40,7 @@ update-token.txt
 
 # web/: what its tests and the self-test probes leave behind
 web/test-results/
+
+# ios/: the Linux build of the app's core
+ios/.build/
+ios/.swiftpm/

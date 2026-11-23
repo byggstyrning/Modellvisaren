@@ -97,3 +97,22 @@ export function isTyping(target) {
   const tag = String(target.tagName ?? "").toUpperCase();
   return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || Boolean(target.isContentEditable);
 }
+
+/**
+ * The step for a pinch while looking around, metres forward (negative: back): what is
+ * `depth` metres ahead grows on screen as the fingers spread from `before` to `after`
+ * pixels apart - an object's size on screen goes as one over its distance, so the camera
+ * goes from `depth` to `depth * before / after`. At most 90 % of the way to that depth,
+ * so a wide spread never steps through it.
+ */
+export function pinchStep(depth, before, after) {
+  if (!(depth > 0) || !(before > 0) || !(after > 0)) {
+    return 0;
+  }
+  return Math.min(depth * (1 - before / after), 0.9 * depth);
+}
+
+/** Where two fingers are: their midpoint `[x, y]` and their distance, pixels. */
+export function twoFingers(a, b) {
+  return { mid: [(a.x + b.x) / 2, (a.y + b.y) / 2], spread: Math.hypot(a.x - b.x, a.y - b.y) };
+}

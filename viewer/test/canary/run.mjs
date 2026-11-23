@@ -37,6 +37,9 @@ const SHEET = join(here, "..", "fixtures", "canary-sheet.pdf");
 const CLOUD = join(here, "..", "fixtures", "canary-cloud.mvpc");
 const NAME = "canary.ifc";
 const headed = process.argv.includes("--headed");
+/** `--only <pattern>`: run only the checks whose names match it (while working on them; a release runs all). */
+const onlyAt = process.argv.indexOf("--only");
+const only = onlyAt > 0 ? new RegExp(process.argv[onlyAt + 1]) : null;
 
 // The fixture in the viewer's frame (metres, Y up, IFC Y -> -Z): wall A runs
 // along X at z 0..-0.2, 3 m high; the slab's top is y 0; the room is 2.8 m
@@ -51,6 +54,9 @@ const results = [];
 const CHECK_LIMIT_MS = 120000;
 
 async function check(name, guards, body) {
+  if (only && !only.test(name)) {
+    return;
+  }
   const started = Date.now();
   let timer;
   try {
@@ -89,8 +95,8 @@ const browser = await chromium.launch({
 });
 
 /** A fresh page on the bench, with what it says and fetches recorded. */
-async function newPage({ url = bench.url(NAME), before } = {}) {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+async function newPage({ url = bench.url(NAME), before, options = {} } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, ...options });
   const record = { errors: [], offsite: [] };
   // With where it came from: an error after a destroy() is otherwise a riddle.
   page.on("pageerror", (error) => {
@@ -116,6 +122,33 @@ async function newPage({ url = bench.url(NAME), before } = {}) {
   }
   await page.goto(url);
   return { page, record };
+}
+
+/**
+ * Fingers on `page` (a page made with hasTouch), through the DevTools protocol: the browser
+ * turns its touches into pointer events of pointerType "touch", as a phone's are. Each
+ * finger is an [x, y] in the page; a gesture moves them all from `from` to `to`.
+ */
+async function fingersOn(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, points) => cdp.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  return {
+    async tap(x, y) {
+      await send("touchStart", [[x, y]]);
+      await send("touchEnd", []);
+    },
+    async gesture(from, to, steps = 8) {
+      await send("touchStart", from);
+      for (let step = 1; step <= steps; step++) {
+        await send("touchMove", from.map(([x, y], i) => [x + ((to[i][0] - x) * step) / steps, y + ((to[i][1] - y) * step) / steps]));
+        await new Promise((done) => setTimeout(done, 16));
+      }
+      await send("touchEnd", []);
+    },
+  };
 }
 
 /** Waits for `stage` (or a failure), at most `ms`. */
@@ -975,6 +1008,160 @@ try {
       await page.close();
     }
   });
+
+  // ------------------------------------------------------------ fingers
+  // A phone's way in: touches, not a mouse. What the iPhone app (web/) leans on.
+  {
+    const touchView = await newPage({ options: { viewport: { width: 420, height: 760 }, hasTouch: true } });
+    const tp = touchView.page;
+    await until(tp, "opened");
+    const fingers = await fingersOn(tp);
+    const canvasBox = async () => tp.locator(".mv-stage canvas").boundingBox();
+    const selects = () => tp.evaluate(() => window.bench.sent.filter((m) => m.type === "select").length);
+
+    await check("touch-targets-and-insets", "on a touch screen every tool is 44 px; --mv-inset-* move the tools in by that much, and the section tool keeps clear of the rail", async () => {
+      const boxes = () => tp.evaluate(() => {
+        const of = (selector) => {
+          const r = document.querySelector(selector).getBoundingClientRect();
+          return { top: r.top, right: r.right, bottom: r.bottom, left: r.left, width: r.width, height: r.height };
+        };
+        return { coarse: matchMedia("(pointer: coarse)").matches, rail: of(".mv-rail"), button: of(".mv-rail-button[data-mv='fit']"), tool: of(".mv-section"), plan: of(".mv-section [data-axis='plan']"), root: of(".mv-root") };
+      });
+      const plain = await boxes();
+      expect(plain.coarse, "a touch screen does not match (pointer: coarse)");
+      expect(plain.button.width >= 44 && plain.button.height >= 44, `a rail button is ${plain.button.width} x ${plain.button.height}`);
+      expect(plain.plan.height >= 44, `the section tool's buttons are ${plain.plan.height} px high`);
+      const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      expect(!overlap(plain.tool, plain.rail), "the section tool lies under the rail");
+      await tp.evaluate(() => {
+        const host = document.getElementById("viewer");
+        host.style.setProperty("--mv-inset-top", "20px");
+        host.style.setProperty("--mv-inset-right", "30px");
+        host.style.setProperty("--mv-inset-bottom", "120px");
+        host.style.setProperty("--mv-inset-left", "10px");
+      });
+      const inset = await boxes();
+      const moved = {
+        toolUp: plain.tool.bottom - inset.tool.bottom,
+        toolRight: inset.tool.left - plain.tool.left,
+        railDown: inset.rail.top - plain.rail.top,
+        railLeft: plain.rail.right - inset.rail.right,
+      };
+      expect(moved.toolUp === 120 && moved.toolRight === 10 && moved.railDown === 20 && moved.railLeft === 30, `moved ${JSON.stringify(moved)}`);
+      await tp.evaluate(() => document.getElementById("viewer").removeAttribute("style"));
+      // Held on its side: the rail and the tool still apart.
+      await tp.setViewportSize({ width: 760, height: 420 });
+      await settle(tp);
+      const wide = await boxes();
+      expect(!overlap(wide.tool, wide.rail), "on its side the section tool lies under the rail");
+      await tp.setViewportSize({ width: 420, height: 760 });
+      await settle(tp);
+      return `44 px targets; insets moved the tool ${moved.toolUp} up, ${moved.toolRight} right, the rail ${moved.railDown} down, ${moved.railLeft} left; no overlap upright or on its side`;
+    });
+
+    await check("touch-tap-picks", "one finger's tap selects what is under it", async () => {
+      await tp.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+      await settle(tp);
+      const before = await tp.evaluate(() => window.bench.sent.length);
+      const box = await canvasBox();
+      await fingers.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await tp.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), before, { timeout: 10000 });
+      const item = await tp.evaluate((n) => window.bench.sent.slice(n).filter((m) => m.type === "select").pop().item, before);
+      expect(item?.name === "Wall A", `the tap picked ${item?.name}`);
+      await tp.evaluate(() => window.bench.receive({ type: "clear" }));
+      return "Wall A";
+    });
+
+    await check("touch-pinch-does-not-pick", "a pinch zooms and never selects, however little the fingers moved", async () => {
+      await tp.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+      await settle(tp);
+      const picked = await selects();
+      // The distance to the wall's middle, which the view looks at.
+      const distance = () => tp.evaluate(() => window.bench.engine.view().position.distanceTo({ x: 5, y: 1.5, z: 0 }));
+      const far = await distance();
+      const box = await canvasBox();
+      const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+      await fingers.gesture([[cx - 40, cy], [cx + 40, cy]], [[cx - 110, cy], [cx + 110, cy]]);
+      await fingers.gesture([[cx - 30, cy], [cx + 30, cy]], [[cx - 31, cy], [cx + 31, cy]], 2);
+      await settle(tp, 600);
+      const near = await distance();
+      expect((await selects()) === picked, "a pinch selected");
+      expect(near < far - 0.1, `the spread did not zoom in: ${far.toFixed(2)} m, then ${near.toFixed(2)} m`);
+      return `zoomed from ${far.toFixed(1)} m to ${near.toFixed(1)} m, nothing selected`;
+    });
+
+    await check("touch-look-two-fingers", "Titta runt: two fingers moved together pan, spread they step forward; one finger turns", async () => {
+      await tp.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.4, -3]));
+      await settle(tp);
+      await tp.locator("[data-mv='look']").tap();
+      await tp.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 5000 });
+      const view = () => tp.evaluate(() => {
+        const { position, direction } = window.bench.engine.view();
+        return { position: position.toArray(), direction: direction.toArray() };
+      });
+      const box = await canvasBox();
+      const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+      const start = await view();
+      await fingers.gesture([[cx - 50, cy], [cx + 50, cy]], [[cx - 50 + 80, cy], [cx + 50 + 80, cy]]);
+      await settle(tp);
+      const panned = await view();
+      const d = start.direction;
+      const shift = panned.position.map((v, i) => v - start.position[i]);
+      const along = shift.reduce((sum, v, i) => sum + v * d[i], 0);
+      const turned = Math.acos(Math.min(1, panned.direction.reduce((sum, v, i) => sum + v * d[i], 0)));
+      expect(Math.hypot(...shift) > 0.05 && Math.abs(along) < 0.05 && turned < 0.01, `a two-finger move: shifted ${shift.map((v) => v.toFixed(2))}, ${along.toFixed(2)} along the view, turned ${turned.toFixed(3)} rad`);
+      await fingers.gesture([[cx - 40, cy], [cx + 40, cy]], [[cx - 120, cy], [cx + 120, cy]]);
+      await settle(tp);
+      const stepped = await view();
+      const forward = stepped.position.map((v, i) => v - panned.position[i]).reduce((sum, v, i) => sum + v * panned.direction[i], 0);
+      expect(forward > 0.2, `a spread moved ${forward.toFixed(2)} m along the view`);
+      const left = await tp.evaluate(() => window.bench.lookTouch.fingers);
+      expect(left === 0, `${left} fingers still counted after they all lifted`);
+      await tp.locator("[data-mv='look']").tap();
+      await tp.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 5000 });
+      return `panned ${Math.hypot(...shift).toFixed(2)} m across, stepped ${forward.toFixed(2)} m forward`;
+    });
+
+    await check("touch-section-arrow", "the cut's arrow: a finger grabs it a little off its line, where the mouse does not, and drags the cut without turning the view", async () => {
+      await tp.evaluate(([e, t]) => window.bench.lookAt(e, t), [[16, 6, 12], [5, 1, -3]]);
+      await settle(tp);
+      await tp.evaluate(() => window.bench.section.choose("plan"));
+      await settle(tp, 500);
+      const probe = await tp.evaluate(() => {
+        const { gizmo } = window.bench.section;
+        const camera = window.bench.engine.camera;
+        const centre = gizmo.centre.clone();
+        // Beside the arrow's line, sideways on screen (the camera's own right): past the
+        // mouse's grab volume (0.22 of the arrow), inside a finger's (0.5).
+        const side = camera.matrixWorld.elements.slice(0, 3);
+        const off = 0.35 * gizmo.arrowScale;
+        const at = [centre.x + side[0] * off, centre.y + side[1] * off, centre.z + side[2] * off];
+        const [x, y] = window.bench.onScreen(at);
+        const ndc = { x, y };
+        return { mouse: gizmo.onArrow(ndc, camera, false), finger: gizmo.onArrow(ndc, camera, true), centre: window.bench.onScreen(centre.toArray()), offset: window.bench.section.offset };
+      });
+      expect(!probe.mouse && probe.finger, `beside the arrow: mouse ${probe.mouse}, finger ${probe.finger}`);
+      const box = await canvasBox();
+      const x = box.x + ((probe.centre[0] + 1) / 2) * box.width;
+      const y = box.y + ((1 - probe.centre[1]) / 2) * box.height;
+      const camera = await tp.evaluate(() => window.bench.engine.view().position.toArray());
+      const picked = await selects();
+      await fingers.gesture([[x, y]], [[x, y + 60]]);
+      await settle(tp);
+      const after = await tp.evaluate(() => ({ offset: window.bench.section.offset, camera: window.bench.engine.view().position.toArray() }));
+      expect(after.offset !== probe.offset, "the drag left the cut where it was");
+      expect(after.camera.every((v, i) => Math.abs(v - camera[i]) < 1e-6), "the drag moved the camera");
+      expect((await selects()) === picked, "the drag selected");
+      await tp.evaluate(() => window.bench.section.off());
+      return `the cut from ${probe.offset.toFixed(2)} to ${after.offset.toFixed(2)}`;
+    });
+
+    await check("touch-no-page-errors", "the touches above ran without an error on the page", async () => {
+      expect(touchView.record.errors.length === 0, touchView.record.errors.slice(0, 5).join("; "));
+      return "";
+    });
+    await tp.close();
+  }
 
   // ------------------------------------------------------------ the library
   // What another app gets from npm: two viewers on one host page.
