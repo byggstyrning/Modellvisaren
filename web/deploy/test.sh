@@ -19,6 +19,10 @@ canary() {
   "$here/pw.sh" viewer node --import ../web/test/canary-chromium.mjs test/canary/run.mjs
 }
 e2e() {
+  # The app's core as a plain HTTP host for the app checks: static, so it runs in the Playwright image.
+  . "$here/images.env"
+  docker run --rm -v "$here/../../ios:/ios" -w /ios "$SWIFT_IMAGE" \
+    swift build -c release --static-swift-stdlib --product core-host --quiet
   "$here/pw.sh" web node test/e2e/run.mjs
 }
 
