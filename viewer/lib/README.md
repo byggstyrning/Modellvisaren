@@ -271,6 +271,21 @@ looking the same way (a plan, looking straight down, is tipped back to 85°); ba
 goes onto what is straight ahead, or a room's depth ahead. A `fit()`, `F` and `frameGuids()` are orbit views:
 they go back to orbit, and the `navigation` event says so.
 
+## Touch, and room for a phone's notch
+
+With fingers: one orbits, two pan and a pinch zooms; a tap selects, and only a one-finger tap (a pinch
+never ends in a selection). In look around one finger turns, two pan, and a pinch steps forward or back.
+The section's arrows take a finger a little beside them. On a touch screen (`pointer: coarse`) every
+control is 44 px.
+
+A host that lays something over the view, or shows it on a phone edge to edge, keeps the viewer's tools
+clear of it with `--mv-inset-top`, `--mv-inset-right`, `--mv-inset-bottom` and `--mv-inset-left` on the
+container (any CSS length, `env(safe-area-inset-bottom)` included); unset, they are 0:
+
+```css
+#model { --mv-inset-bottom: max(env(safe-area-inset-bottom), var(--my-sheet-height, 0px)); }
+```
+
 ## Drawing your own things in the view
 
 `viewer.scene`, `viewer.camera` and `viewer.canvas` are the three.js scene, camera and canvas. Use the `THREE`

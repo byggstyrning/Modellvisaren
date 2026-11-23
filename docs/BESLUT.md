@@ -906,3 +906,50 @@ format (MVPC v1) is documented in `viewer/src/pointcloud/format.js` and `viewer/
 
 **Not built:** measuring, and colouring the scan by its distance to the model; eye-dome lighting; LAS/LAZ; scans on
 the Ritning page; a setting for the cache's folder; compressing the cache; a first-person (walk) mode.
+
+## 28 · The web version: converted in the uploading browser, kept on a server, opened anywhere
+
+A phone cannot convert a large IFC: web-ifc wants up to 4 GB of WebAssembly memory, and iOS stops a page
+at about 2 GB on an iPhone. So the conversion stays where the memory is. The web version (`web/`) is the
+viewer library in a page: on a computer, an IFC is opened with a cache key, the viewer converts it in its
+worker as it always has, and the cache's `put` - here an upload - sends the packed result (.frag plus
+annotations, BESLUT 13 and 16) to the server in 8 MiB slices. There is no conversion code of the page's
+own. A phone opens the stored bundle as `fragments` (BESLUT 20) and never sees the IFC.
+
+The server (`web/server/`, Node, no dependencies) keeps one revision per project and file name; a
+revision's bytes are never changed in place and a reader names the revision it reads, so a model replaced
+mid-read fails cleanly (412) instead of mixing two. Uploads are sliced, in order, to a `.part` renamed when
+complete, as the app's FragCache.cs does; an IFC, or anything not ending in the viewer's `MVANNOT1`, is
+refused. It runs on the home server (CT 100) and is reached only through the tailnet; there is no login.
+It never answers `app/...`, which is the iPhone app's own.
+
+The viewer gained touch (taps, the section handles, Titta runt with two fingers), safe-area insets for
+its tools (`--mv-inset-*`) and finger-sized targets, with the mouse's behaviour unchanged: the canary
+holds that, and runs on Linux Chromium as well through a preload.
+
+Not taken: converting on the phone; a service worker and offline browser copies (the app keeps models
+instead, BESLUT 29); a login.
+
+## 29 · The iPhone app: a web view, a native stand-in for the server on the device, built on an iPad
+
+The app (`ios/`) is the web version's page in a WKWebView, on the app's own scheme (`mv://localhost/`),
+answered by a native layer (`Core/Router.swift`) that stands in for the server: the page asks the same
+`api/...` addresses as in a browser. The site is kept on the device as one pack per version, fetched whole
+and checked before it is used, so the pages - nearly all of the app - are updated from the server with no
+new build; models are fetched to the device in 8 MiB slices to a part file that survives the app being
+stopped, and served to the page from there, also with no server. What is native is what a page cannot
+do: keep gigabytes, outlive a reload, and run without the network.
+
+There is no Mac. The app is a Swift Playgrounds App Playground, authored as text, uploaded to TestFlight
+from an iPad. Its Foundation-only core is built and tested on Linux (`ios/check.sh`, the same files); the
+whole app is compiled against the real iOS SDK by GitHub Actions on a private mirror of `ios/` under the
+personal account (`ios/mirror.sh`), since the organisation's Actions are refused for billing. The
+package for the iPad gets its team, bundle id, server and build number from a file outside the
+repository (`ios/package.py`); nothing is set on the iPad, where Playground may rewrite `Package.swift`.
+The native code avoids the APIs App Store Connect wants a declared reason for (UserDefaults, file dates,
+free space), so the app needs no privacy manifest.
+
+Not taken: a native viewer (everything would be built twice); Capacitor or another framework (a
+dependency Swift Playgrounds cannot take); a rented Mac or Xcode Cloud (Xcode Cloud cannot be set up
+without Xcode); building on Linux with Apple's SDK (its licence allows Apple hardware only).
+

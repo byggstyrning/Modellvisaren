@@ -454,6 +454,60 @@ Where it parts from IfcOpenShell, and why:
 - **A list of values in one property** (a choice of several) is one text to the table, its values joined by ", ";
   IfcOpenShell compares each.
 
+## The iPhone and iPad app, and the web version
+
+The same viewer on a phone or a tablet, as an app installed through TestFlight. The phone does not
+convert an IFC (a large one needs more memory than iOS gives a page): a computer does, and the
+phone fetches the result.
+
+1. **Upload, on a computer.** Open the web version (the server below, in Edge or Chrome), *Modeller*,
+   type the project, *Välj IFC-filer…* or drop the files. The browser converts each one, exactly as the
+   Windows app does, shows it, and uploads the converted model (the .frag with its annotations, about a
+   sixth of the IFC). The IFC itself never leaves the computer. A file the server already has, the same
+   name, size and date in the same project, is loaded from there instead of being converted again; a new
+   revision of a file replaces the old one.
+2. **Open, on the phone.** The app lists the server's models by project. A tap fetches the model to the
+   device and opens it; *Öppna alla* opens a whole project. A fetched model opens again with no
+   connection, and the app's ⋯ on a model removes the device's copy or deletes the server's.
+
+The same page runs in a browser and in the app. Touch: one finger orbits, two pan and pinch zoom, a tap
+selects; in *Titta runt* one finger turns, two pan, a pinch steps forward or back. The properties are a
+sheet from the bottom on a phone held upright, a panel beside the view on anything wider. *Inställningar*
+has the language, light or dark, *Visa rum*, and in the app the server's address and the space used.
+
+**The server** is on the home server's CT 100 (`web/server/`, Node, no dependencies), reached only over
+the tailnet: `http://10.10.10.10:8080`, and with HTTPS (which the app needs) at
+`https://<the hypervisor's tailnet name>:8444` through `tailscale serve` on the hypervisor:
+
+```bash
+ssh pve "tailscale serve --bg --https=8444 http://10.10.10.10:8080"
+```
+
+There is no login: anyone on the tailnet can upload and delete. Models live in `/srv/modellvisaren/data`
+(1 GiB a model, 10 GiB in all, 3 GiB kept free on the disk), never in the repository.
+
+**The app** (`ios/Modellvisaren.swiftpm`) is a Swift Playgrounds app: a web view, and a small native layer
+that answers the page's requests from the device (`ios/Modellvisaren.swiftpm/Core/`): the site, kept as one
+pack and replaced only by a whole newer one, so a change to the pages reaches the app from the server
+with no new build; and the models fetched to the device in slices, resumed where a cut-off fetch stopped.
+It is built and uploaded to TestFlight on an iPad: there is no Mac.
+
+| To | Run (on CT 100, from the repository) |
+|---|---|
+| Build and test the web version | `web/deploy/build.sh`, `web/deploy/test.sh all` (unit, canary on Chromium, end to end) |
+| Put the web version live | `web/deploy/deploy.sh` (build, unit tests, site, server, `check.sh`) |
+| Test the app's core on Linux | `ios/check.sh` |
+| Compile the app on a Mac | `ios/mirror.sh`: pushes `ios/` to the private `VilhelmH-git/Modellvisaren-ios`, whose workflow builds it with Xcode, and waits |
+| Make the package for the iPad | `python3 ios/package.py`: the team, bundle id, server and a new build number from `/srv/modellvisaren/config/ios.env`, zipped to `https://<server>/ipad/Modellvisaren.zip` |
+
+On the iPad: download the zip in Safari, open the `.swiftpm` in Swift Playground (delete the old copy
+first), *Run App*, then App Settings → *Upload to App Store Connect* - changing nothing in App Settings,
+which Playground may write back into `Package.swift`. TestFlight installs it on the phone. A TestFlight
+build runs 90 days. `diag.html` on the server (or *Inställningar → Självtest*) tests what a device can do
+and sends the result to the server (`/srv/modellvisaren/data/diag/`).
+
+The decisions: docs/BESLUT.md 28 and 29.
+
 ## Building
 
 Requires the .NET SDK (8 or 10) and Node on PATH.

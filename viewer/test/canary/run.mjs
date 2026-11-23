@@ -7,7 +7,7 @@
  * named after the one it guards, so after an upgrade a failure says which
  * assumption broke rather than "the viewer is broken".
  *
- *   npm run build && npm run canary            (or: npm run canary -- --headed)
+ *   npm run build && npm run canary            (or: npm run canary -- --headed, or -- --only <pattern>)
  *
  * Runs the installed Microsoft Edge through playwright-core (no browser is
  * downloaded) against the bench (harness.mjs) serving test/fixtures/canary.ifc,

@@ -50,3 +50,18 @@ channel, so a change that is pushed but not released has not reached anyone.
   2026-10-23).
 - **Report** the version released, that the update channel got it and that the library was published — or
   exactly why not.
+
+## web/ and ios/: the web version and the iPhone app (docs/BESLUT.md 28, 29)
+
+- **They do not cut a Windows release.** A push that touches only `web/` or `ios/` does not release. A
+  change under `viewer/` still does: the web version and the app carry the viewer, so touch work there
+  reaches `main` only with a Windows release (from MSI or DATOR).
+- **Everything runs on CT 100 (pve-docker), in Docker:** `web/deploy/build.sh`, `test.sh all`,
+  `deploy.sh`; `ios/check.sh`. Deploy after a change to `web/` or the viewer is pushed; `check.sh`
+  must be all `ok`.
+- **The app's native code changes rarely, and each change is a build by the user on the iPad.** Put
+  what can be in the pages there. Before handing over a package: `ios/check.sh`, then `ios/mirror.sh`
+  (the Mac must compile it), then `python3 ios/package.py`, and tell the user the build number.
+- **Never put the team id, the server's address or a key in the repository**: they are in
+  `/srv/modellvisaren/config/` on CT 100.
+
