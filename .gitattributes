@@ -13,3 +13,8 @@ packaging/delivery/README.txt   text eol=crlf
 # A point cloud's octree file is bytes too (viewer/src/pointcloud/format.js).
 *.mvpc                          -text
 *.e57                           -text
+
+# The web version's scripts run on Linux (web/deploy/, ios/): LF whatever the machine.
+*.sh                            text eol=lf
+Dockerfile                      text eol=lf
+*.swift                         text eol=lf

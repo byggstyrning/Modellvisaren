@@ -1,0 +1,33 @@
+# Modellvisaren's server on this machine (CT 100). Run through deploy.sh, which builds the
+# image and fills MV_TAG.
+#
+# Reached at http://10.10.10.10:8080 from the tailnet (the hypervisor routes 10.10.10.0/24 to
+# it, as for n8n), and with HTTPS at https://<pve's tailnet name>:8444 once the hypervisor
+# serves it (README, "The iPhone app"). The port is bound to that address only: nothing on
+# the laptop's own Wi-Fi network reaches it.
+name: modellvisaren
+services:
+  web:
+    image: modellvisaren-web:${MV_TAG:?run web/deploy/deploy.sh}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 512m
+    environment:
+      MV_VERSION: ${MV_VERSION:-}
+      MV_COMMIT: ${MV_COMMIT:-}
+    ports:
+      - "10.10.10.10:8080:8080"
+    volumes:
+      - /srv/modellvisaren/data:/data
+      - /srv/modellvisaren/site:/site:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

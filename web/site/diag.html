@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="sv" data-version="%VERSION%">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<!-- The same policy as index.html: nothing outside this site, WebAssembly for web-ifc. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'" />
+<title>Modellvisaren · Självtest</title>
+<link rel="stylesheet" href="%ASSETS%/lib/viewer.css" />
+<link rel="stylesheet" href="%ASSETS%/app.css" />
+</head>
+<body class="page diag">
+  <header class="page-head">
+    <a class="back" href="./">‹ Modellvisaren</a>
+    <h1>Självtest</h1>
+    <button id="again" type="button">Kör igen</button>
+  </header>
+  <p class="intro">Vad den här enheten klarar av med visaren. Resultatet skickas till servern.</p>
+  <ol id="results" class="results"></ol>
+  <p id="status" class="status"></p>
+  <div class="diag-view"><div id="view"></div><div id="picture"></div></div>
+  <section id="server-model"></section>
+  <script type="module" src="%ASSETS%/src/diag.js"></script>
+</body>
+</html>

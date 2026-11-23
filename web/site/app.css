@@ -1,0 +1,663 @@
+/*
+ * The web version's own look, around the viewer's (viewer.css, its tokens --mv-*). The
+ * colours follow the Windows app's Fluent tones: light and dark from the system, or as
+ * chosen in Inställningar (data-theme on <html>).
+ */
+
+:root {
+  --bg: #f3f3f3;
+  --surface: #fbfbfb;
+  --surface-2: #ffffff;
+  --border: rgba(0, 0, 0, 0.1);
+  --text: #1b1b1b;
+  --muted: #5d5d5d;
+  --accent: #005fb8;
+  --on-accent: #ffffff;
+  --danger: #c42b1c;
+  --ok: #0f7b0f;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  --radius: 8px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --bar: 48px;
+  --touch: 36px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1b1b1b;
+    --surface: #202020;
+    --surface-2: #2b2b2b;
+    --border: rgba(255, 255, 255, 0.09);
+    --text: #ffffff;
+    --muted: #a8a8a8;
+    --accent: #60cdff;
+    --on-accent: #000000;
+    --danger: #ff99a4;
+    --ok: #6ccb5f;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #1b1b1b;
+  --surface: #202020;
+  --surface-2: #2b2b2b;
+  --border: rgba(255, 255, 255, 0.09);
+  --text: #ffffff;
+  --muted: #a8a8a8;
+  --accent: #60cdff;
+  --on-accent: #000000;
+  --danger: #ff99a4;
+  --ok: #6ccb5f;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+/* Fingers: every control at least 44 points, as Apple asks. */
+@media (pointer: coarse) {
+  :root {
+    --touch: 44px;
+    --bar: 52px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.4 var(--font);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.button {
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+/* A select or text box under 16 px makes iOS zoom the page when it takes the focus. */
+select,
+input[type="text"],
+input[type="url"] {
+  min-height: var(--touch);
+  font-size: 16px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  max-width: 100%;
+}
+
+.icon {
+  display: inline-flex;
+  line-height: 0;
+}
+
+.icon-button {
+  width: var(--touch);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------------ the app page */
+
+body.app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* The page itself never zooms or scrolls: the view takes the gestures. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(var(--bar) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  z-index: 5;
+}
+
+.bar-button {
+  flex: none;
+  border-color: transparent;
+  background: transparent;
+  padding: 0 10px;
+}
+
+.bar-button.icon-only {
+  width: var(--touch);
+  padding: 0;
+}
+
+.bar-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.bar-title-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.bar-progress {
+  width: min(160px, 60%);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.bar-progress > span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
+.view {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  /* The viewer keeps its tools clear of the notch, the rounded corners and the sheet. */
+  --mv-inset-left: env(safe-area-inset-left);
+  --mv-inset-right: env(safe-area-inset-right);
+  --mv-inset-bottom: max(env(safe-area-inset-bottom), var(--sheet, 0px));
+}
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.empty[hidden] {
+  display: none;
+}
+
+.empty-box {
+  pointer-events: auto;
+  text-align: center;
+  padding: 24px;
+  color: var(--muted);
+}
+
+.empty-box p {
+  margin: 0 0 12px;
+}
+
+/* ------------------------------------------------------------- the properties */
+
+.properties {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: clamp(300px, 34vw, 400px);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: pan-y;
+}
+
+.properties[hidden] {
+  display: none;
+}
+
+.properties-grip {
+  display: none;
+}
+
+.properties-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 8px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.properties-titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.properties-title {
+  margin: 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.properties-subtitle {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.properties-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 4px 0 calc(12px + env(safe-area-inset-bottom));
+}
+
+.property-group summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+  padding: 0 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.property-group summary::-webkit-details-marker {
+  display: none;
+}
+
+.property-group summary::before {
+  content: "›";
+  display: inline-block;
+  width: 10px;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.property-group[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.group-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.property-rows {
+  display: grid;
+  grid-template-columns: minmax(90px, 40%) 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 2px 16px 12px 34px;
+  font-size: 14px;
+}
+
+.property-rows dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.property-rows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A phone held upright: the properties are a sheet from the bottom over the view. */
+@media (max-width: 699px) {
+  .properties {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: min(45%, 360px);
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
+    box-shadow: var(--shadow);
+    z-index: 4;
+  }
+
+  .properties.expanded {
+    max-height: 85%;
+  }
+
+  .properties-grip {
+    display: block;
+    width: 36px;
+    height: 5px;
+    margin: 6px auto 0;
+    border-radius: 3px;
+    background: var(--border);
+  }
+}
+
+/* ------------------------------------------------------------------ the panels */
+
+.panel {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  touch-action: pan-y;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+@media (min-width: 700px) {
+  .panel {
+    right: auto;
+    width: 440px;
+    border-right: 1px solid var(--border);
+    box-shadow: var(--shadow);
+  }
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--bar);
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 8px 16px calc(24px + env(safe-area-inset-bottom));
+}
+
+.project {
+  margin: 18px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.models {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.models li + li {
+  border-top: 1px solid var(--border);
+}
+
+.model {
+  width: 100%;
+  min-height: 52px;
+  justify-content: space-between;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-meta {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- toasts, dialogs */
+
+#toasts {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(560px, calc(100% - 24px));
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.toast.error {
+  border-color: var(--danger);
+}
+
+.toast-text {
+  flex: 1;
+}
+
+.toast-close {
+  width: var(--touch);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.mv-dialog {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  width: min(420px, calc(100% - 32px));
+  padding: 20px;
+}
+
+.mv-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.mv-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* -------------------------------------------------------------- the self-test */
+
+body.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--bar);
+}
+
+.page-head h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 20px;
+}
+
+.page-head .back {
+  color: var(--accent);
+  text-decoration: none;
+  min-height: var(--touch);
+  display: inline-flex;
+  align-items: center;
+}
+
+.results {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.results li {
+  display: grid;
+  grid-template-columns: 22px minmax(120px, 38%) 1fr;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+.results li + li {
+  border-top: 1px solid var(--border);
+}
+
+.results .ok .mark {
+  color: var(--ok);
+}
+
+.results .failed .mark,
+.results .failed .detail {
+  color: var(--danger);
+}
+
+.results .detail {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.status {
+  font-weight: 600;
+}
+
+.diag-view {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.diag-view #view {
+  position: relative;
+  width: 320px;
+  height: 320px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.diag-view img {
+  max-width: 100%;
+  border-radius: var(--radius);
+}
+
+#server-model select {
+  width: 100%;
+  margin: 8px 0;
+}

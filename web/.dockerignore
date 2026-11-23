@@ -1,0 +1,4 @@
+# The image takes the server and nothing else (web/deploy/Dockerfile).
+*
+!server/
+server/*.test.mjs
