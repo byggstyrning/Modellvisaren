@@ -19,7 +19,7 @@ async function call(path, options = {}) {
 }
 
 export const device = {
-  /** { models: [{ id, project, name, bytes, rev, state, received, error }], bytes } */
+  /** { models: [{ id, project, name, stored, storedBytes, fetching, received, bytes, error }], bytes } */
   models: () => call("app/models"),
   /** Starts fetching a model from the server to the device (the app keeps the list it last read). */
   download: (id) => call(`app/models/${id}/download`, { method: "POST" }),
@@ -35,24 +35,25 @@ export const device = {
 };
 
 /**
- * Waits until the device holds model `id` at revision `rev` (or the fetch fails), calling
- * `progress(share)` as it arrives. Polls app/models twice a second: the state lives in the
- * app, so it survives the page being reloaded or stopped.
+ * Waits until the device holds model `id` at revision `rev`, calling `progress(share)` as it
+ * arrives; throws when the fetch stops. Polls app/models twice a second: the fetch is the
+ * app's, so it goes on and is found again after the page is reloaded or stopped.
+ *
+ * A row of app/models: { id, project, name, stored, storedBytes, fetching, received, bytes, error }
+ * - `stored` the revision kept on the device (or null), `fetching` the one on its way.
  */
 export async function untilStored(id, rev, { progress, signal } = {}) {
   for (;;) {
     signal?.throwIfAborted();
     const { models } = await device.models();
     const model = models.find((m) => m.id === id);
-    if (!model) {
-      throw new Error("the app is not fetching this model");
-    }
-    if (model.state === "stored" && (!rev || model.rev === rev)) {
+    if (model?.stored && (!rev || model.stored === rev) && !model.fetching) {
       progress?.(1);
       return model;
     }
-    if (model.state === "failed") {
-      throw new Error(model.error || "the model could not be fetched");
+    // An error means the fetch stopped (its part is kept, so asking again goes on from there).
+    if (!model || model.error) {
+      throw new Error(model?.error || "the app is not fetching this model");
     }
     progress?.(model.bytes > 0 ? model.received / model.bytes : 0);
     await new Promise((resolve) => setTimeout(resolve, 500));

@@ -24,6 +24,8 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let bridge: SchemeBridge
     private weak var webView: WKWebView?
     private var watchdog: DispatchWorkItem?
+    /// The site's page was loaded and has not yet said it started.
+    private var awaitingPage = false
     private var stops: [Date] = []
 
     override init() {
@@ -38,8 +40,16 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate {
         super.init()
         core.router.onAlive = { [weak self] in
             DispatchQueue.main.async {
+                self?.awaitingPage = false
                 self?.watchdog?.cancel()
                 self?.watchdog = nil
+            }
+        }
+        // The page has ten seconds to say it started, counted from when it was handed to the
+        // web view: on the very first start the whole site is fetched before that.
+        core.router.onPageServed = { [weak self] in
+            DispatchQueue.main.async {
+                self?.armWatchdog()
             }
         }
     }
@@ -69,23 +79,30 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate {
         return webView
     }
 
-    /// Loads `url`; for the site itself, the page has ten seconds to say it started.
     private func load(_ url: URL) {
         guard let webView = webView else {
             return
         }
         watchdog?.cancel()
         watchdog = nil
-        if url == Shell.home {
-            let check = DispatchWorkItem { [weak self] in
-                self?.core.log.write("shell: the page did not start in 10 s")
-                self?.load(URL(string: "mv://localhost/app/start?reason=" + Pages.text("Sidan startade inte.", "The page did not start.")
-                    .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!)!)
-            }
-            watchdog = check
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: check)
-        }
+        awaitingPage = url == Shell.home
         webView.load(URLRequest(url: url))
+    }
+
+    private func armWatchdog() {
+        guard awaitingPage, watchdog == nil else {
+            return
+        }
+        let check = DispatchWorkItem { [weak self] in
+            guard let self = self, self.awaitingPage else {
+                return
+            }
+            self.core.log.write("shell: the page did not start in 10 s")
+            self.load(URL(string: "mv://localhost/app/start?reason=" + Pages.text("Sidan startade inte.", "The page did not start.")
+                .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!)!)
+        }
+        watchdog = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: check)
     }
 
     // MARK: WKNavigationDelegate

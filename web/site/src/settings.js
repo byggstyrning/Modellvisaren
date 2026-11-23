@@ -89,7 +89,7 @@ export function renderSettings(panel, { app, viewer, close, beforeReload, siteVe
     const server = h("input", { type: "url", value: app.server?.address ?? "", inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: false });
     const used = h("span", { class: "muted" }, "…");
     device.models().then(({ bytes, models }) => {
-      used.textContent = `${models.filter((m) => m.state === "stored").length} ${t("modeller", "models")}, ${formatBytes(bytes)}`;
+      used.textContent = `${models.filter((m) => m.stored).length} ${t("modeller", "models")}, ${formatBytes(bytes)}`;
     }).catch((error) => {
       used.textContent = error.message;
     });

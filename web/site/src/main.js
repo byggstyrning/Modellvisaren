@@ -194,9 +194,9 @@ async function openEntry(entry) {
   let rev = entry.rev;
   if (app) {
     const kept = entry.device;
-    const usable = kept?.state === "stored" && (kept.rev === entry.rev || state.source === "device" || !entry.rev);
+    const usable = kept?.stored && (kept.stored === entry.rev || state.source === "device");
     if (usable) {
-      rev = kept.rev;
+      rev = kept.stored;
     } else if (state.source === "device") {
       toast(t(`${entry.name} finns inte på enheten, och servern nås inte.`, `${entry.name} is not on the device, and the server cannot be reached.`), { kind: "error" });
       return false;
@@ -268,13 +268,15 @@ async function more(entry) {
   const kept = entry.device;
   const online = state.source === "server";
   const options = [];
-  if (online && !entry.onlyOnDevice && !(kept?.state === "stored" && kept.rev === entry.rev)) {
-    options.push({ value: "keep", label: kept?.state === "stored" ? t("Hämta den nya versionen", "Fetch the new version") : t("Hämta till enheten", "Fetch to the device") });
+  // A fetch with an error has stopped; asked again, it goes on from where it stopped.
+  const busy = Boolean(kept?.fetching && !kept?.error);
+  if (online && !entry.onlyOnDevice && !busy && kept?.stored !== entry.rev) {
+    options.push({ value: "keep", label: kept?.stored ? t("Hämta den nya versionen", "Fetch the new version") : t("Hämta till enheten", "Fetch to the device") });
   }
-  if (kept?.state === "downloading") {
+  if (busy) {
     options.push({ value: "cancel", label: t("Avbryt hämtningen", "Stop fetching") });
   }
-  if (kept?.state === "stored" || kept?.state === "failed") {
+  if (kept?.stored || kept?.error) {
     options.push({ value: "forget", label: t("Ta bort från enheten", "Remove from the device") });
   }
   if (online && !entry.onlyOnDevice) {
@@ -470,6 +472,36 @@ async function start() {
 }
 
 start().catch((error) => toast(error.message, { kind: "error" }));
+
+// Inside the app: a newer web version the app has fetched in the background is offered once
+// (it is used anyway at the next start). Coming back to the app asks the server again.
+let newSiteOffered = false;
+async function checkSiteVersion() {
+  const status = await device.status().catch(() => null);
+  const active = status?.site?.active;
+  if (active && active !== siteVersion && !newSiteOffered) {
+    newSiteOffered = true;
+    toast(t("En ny version av Modellvisaren finns.", "A new version of Modellvisaren is here."), {
+      sticky: true,
+      action: {
+        label: t("Ladda om", "Reload"),
+        run: () => {
+          session.restoreNext();
+          location.reload();
+        },
+      },
+    });
+  }
+}
+if (app) {
+  setTimeout(checkSiteVersion, 8000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      device.checkSite().catch(() => {});
+      setTimeout(checkSiteVersion, 8000);
+    }
+  });
+}
 
 // For the end-to-end checks (web/test/e2e) and for looking around in a browser's console.
 window.modellvisaren = { viewer, state, uploads, session };

@@ -139,14 +139,15 @@ export function createLibrary(panel, { inApp, canUpload, format, actions }) {
     }
     const kept = entry.device;
     if (inApp && kept) {
-      if (kept.state === "downloading") {
+      if (kept.fetching && !kept.error) {
         out.push(h("span", { class: "badge" }, `${t("Hämtar", "Fetching")} ${Math.round((kept.received / Math.max(kept.bytes, 1)) * 100)} %`));
-      } else if (kept.state === "failed") {
-        out.push(h("span", { class: "badge warning", title: kept.error ?? "" }, t("Hämtningen misslyckades", "Fetch failed")));
-      } else if (kept.state === "stored" && entry.rev && kept.rev !== entry.rev) {
-        out.push(h("span", { class: "badge" }, t("Ny version på servern", "Newer on the server")));
-      } else if (kept.state === "stored") {
+      } else if (kept.error) {
+        out.push(h("span", { class: "badge warning", title: kept.error }, t("Hämtningen misslyckades", "Fetch failed")));
+      }
+      if (kept.stored && (kept.stored === entry.rev || state.source === "device")) {
         out.push(h("span", { class: "badge device" }, icon(ICONS.device, 14), t("På enheten", "On the device")));
+      } else if (kept.stored && !kept.fetching) {
+        out.push(h("span", { class: "badge" }, t("Ny version på servern", "Newer on the server")));
       }
     }
     if (inApp && entry.onlyOnDevice && state.source === "server") {
@@ -156,7 +157,7 @@ export function createLibrary(panel, { inApp, canUpload, format, actions }) {
   }
 
   function modelRow(entry, state) {
-    const offlineMissing = inApp && state.source === "device" && entry.device?.state !== "stored";
+    const offlineMissing = inApp && state.source === "device" && !entry.device?.stored;
     const meta = [formatBytes(entry.bytes), entry.ifcModified ? formatDate(entry.ifcModified) : ""].filter(Boolean).join(" · ");
     return h("li", { class: "model-row" },
       h("button", {

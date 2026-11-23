@@ -3,28 +3,59 @@ import Foundation
 @testable import Core
 import TestHTTP
 
-/// The router as the app's web view meets it, against a stand-in for the server.
+/// The app's core as the web view meets it, against a stand-in for the server.
 final class RouterTests: XCTestCase {
     var folder: URL!
+    var server: FakeServer!
 
-    override func setUp() {
+    override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("mv-core-\(UUID().uuidString)")
+        server = try FakeServer()
+        server.siteFiles = [
+            "index.html": Data("<title>site 1</title>".utf8),
+            "a/1.0.0-a/src/main.js": Data("console.log(1)".utf8),
+            "a/1.0.0-a/lib/assets/web-ifc.wasm": Data([0, 97, 115, 109]),
+        ]
     }
 
     override func tearDown() {
+        server.stop()
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func ask(_ core: AppCore, _ method: String, _ path: String, body: Data? = nil) -> HTTPResponse {
+    func core(server address: String? = nil) -> AppCore {
+        let core = AppCore(folder: folder, info: ["version": "t", "build": "42"], defaultServer: address ?? server.base)
+        core.router.downloads.backoff = { _ in 0.01 }
+        return core
+    }
+
+    func ask(_ core: AppCore, _ method: String, _ path: String, body: Data? = nil, headers: [String: String] = [:]) -> HTTPResponse {
         let done = expectation(description: path)
         var answer: HTTPResponse?
-        core.router.handle(HTTPRequest(method: method, url: URL(string: "mv://localhost/\(path)")!, body: body)) {
+        core.router.handle(HTTPRequest(method: method, url: URL(string: "mv://localhost/\(path)")!, headers: headers, body: body)) {
             answer = $0
             done.fulfill()
         }
-        wait(for: [done], timeout: 20)
+        wait(for: [done], timeout: 30)
         return answer!
     }
+
+    func text(_ response: HTTPResponse) -> String {
+        return String(data: response.body, encoding: .utf8) ?? ""
+    }
+
+    func until(_ what: String, timeout: TimeInterval = 20, _ condition: () -> Bool) {
+        let end = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() > end {
+                XCTFail("waited \(timeout) s for \(what)")
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+    }
+
+    // MARK: requests and settings
 
     func testRequestKeepsTheEncodedTargetAndDecodesThePath() {
         let request = HTTPRequest(method: "get", url: URL(string: "mv://localhost/a/1.0-x/src/m%C3%A5l.js?x=a%20b&y=2")!)
@@ -44,90 +75,211 @@ final class RouterTests: XCTestCase {
         XCTAssertNil(SettingsStore.normalise("https://x/?a=1"))
     }
 
-    func testThePageIsPassedThroughToTheServer() throws {
-        let server = try TestServer { request, answer in
-            switch request.target {
-            case "/":
-                answer(.init(status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: Data("<title>site</title>".utf8)))
-            case "/api/models?x=1":
-                answer(.init(status: 200, headers: ["Content-Type": "application/json; charset=utf-8", "X-MV-Rev": "abc", "Set-Cookie": "no"],
-                             body: Data("{\"models\":[]}".utf8)))
-            case "/api/diag":
-                answer(.init(status: 201, headers: ["Content-Type": "application/json"], body: Data("{\"id\":\"\(request.method) \(request.body.count)\"}".utf8)))
-            default:
-                answer(.init(status: 404))
-            }
-        }
-        defer { server.stop() }
-        let core = AppCore(folder: folder, info: ["version": "t"], defaultServer: server.base.absoluteString)
-        let root = ask(core, "GET", "")
-        XCTAssertEqual(String(data: root.body, encoding: .utf8), "<title>site</title>", "the root is the server's own")
-        let list = ask(core, "GET", "api/models?x=1")
-        XCTAssertEqual(list.status, 200)
-        XCTAssertEqual(String(data: list.body, encoding: .utf8), "{\"models\":[]}")
-        XCTAssertEqual(list.headers["X-MV-Rev"] ?? list.headers["x-mv-rev"], "abc")
-        XCTAssertNil(list.headers["Set-Cookie"] ?? list.headers["set-cookie"], "only the headers the page needs")
-        let posted = ask(core, "POST", "api/diag", body: Data(repeating: 7, count: 1000))
-        XCTAssertEqual(posted.status, 201)
-        XCTAssertEqual((posted.jsonObject() as? [String: Any])?["id"] as? String, "POST 1000")
-        XCTAssertEqual(ask(core, "GET", "nothing.js").status, 404)
-    }
-
-    func testWithoutTheServerThePageGetsTheStartPageAndTheApiSaysOffline() {
-        // Nothing listens on port 9 of this machine.
-        let core = AppCore(folder: folder, info: [:], defaultServer: "http://127.0.0.1:9/")
-        let page = ask(core, "GET", "")
-        XCTAssertEqual(page.status, 200)
-        XCTAssertEqual(page.headers["Content-Type"], "text/html; charset=utf-8")
-        let html = String(data: page.body, encoding: .utf8) ?? ""
-        XCTAssertTrue(html.contains("http://127.0.0.1:9/"), "the start page names the address it tried")
-        let api = ask(core, "GET", "api/models")
-        XCTAssertEqual(api.status, 503)
-        XCTAssertEqual(api.headers["X-MV-Offline"], "1")
-        let status = ask(core, "GET", "app/status").jsonObject() as? [String: Any]
-        XCTAssertNotNil((status?["server"] as? [String: Any])?["lastError"] as? String)
-        XCTAssertTrue(core.log.text().contains("server: GET api/models"))
-    }
-
-    func testNoAddressYetAsksForOne() {
-        let core = AppCore(folder: folder, info: [:], defaultServer: "")
-        let page = String(data: ask(core, "GET", "").body, encoding: .utf8) ?? ""
-        XCTAssertTrue(page.contains("name=\"server\""))
-        XCTAssertEqual(ask(core, "GET", "api/models").status, 503)
-    }
-
-    func testTheAddressIsSetFromTheStartPageAndKept() {
-        let core = AppCore(folder: folder, info: [:], defaultServer: "")
-        let saved = ask(core, "GET", "app/settings?server=pve.example.ts.net%3A8444")
-        XCTAssertEqual(saved.status, 200)
-        XCTAssertTrue(String(data: saved.body, encoding: .utf8)!.contains("refresh"))
-        XCTAssertEqual(core.settings.server, "https://pve.example.ts.net:8444/")
-        let again = AppCore(folder: folder, info: [:], defaultServer: "https://other.example.ts.net/")
-        XCTAssertEqual(again.settings.server, "https://pve.example.ts.net:8444/", "a kept address wins over the default")
-        XCTAssertEqual(ask(core, "GET", "app/settings?server=ftp%3A%2F%2Fx").status, 400)
-        XCTAssertEqual((ask(core, "GET", "app/settings").jsonObject() as? [String: Any])?["server"] as? String, "https://pve.example.ts.net:8444/")
+    func testTheAddressIsSetFromTheStartPageOrThePageAndKept() {
+        let app = core(server: "")
+        XCTAssertTrue(text(ask(app, "GET", "")).contains("name=\"server\""), "no address yet: the start page asks for one")
+        let saved = ask(app, "GET", "app/settings?server=pve.example.ts.net%3A8444")
+        XCTAssertTrue(text(saved).contains("refresh"), "from the form: back to the site")
+        XCTAssertEqual(app.settings.server, "https://pve.example.ts.net:8444/")
+        let fromPage = ask(app, "GET", "app/settings?server=other.example.ts.net", headers: ["Accept": "application/json"])
+        XCTAssertEqual((fromPage.jsonObject() as? [String: Any])?["server"] as? String, "https://other.example.ts.net/")
+        let again = AppCore(folder: folder, info: [:], defaultServer: "https://third.example.ts.net/")
+        XCTAssertEqual(again.settings.server, "https://other.example.ts.net/", "a kept address wins over the default")
+        XCTAssertEqual(ask(app, "GET", "app/settings?server=ftp%3A%2F%2Fx", headers: ["Accept": "application/json"]).status, 400)
     }
 
     func testStatusLogAndAlive() {
-        let core = AppCore(folder: folder, info: ["version": "9.9", "build": "42"], defaultServer: "https://x.example.ts.net/")
-        let status = ask(core, "GET", "app/status").jsonObject() as? [String: Any]
+        let app = core()
+        let status = ask(app, "GET", "app/status").jsonObject() as? [String: Any]
         XCTAssertEqual((status?["app"] as? [String: Any])?["build"] as? String, "42")
-        XCTAssertEqual((status?["server"] as? [String: Any])?["address"] as? String, "https://x.example.ts.net/")
-        XCTAssertEqual(ask(core, "POST", "app/log", body: Data("TypeError: x is undefined".utf8)).status, 204)
-        let log = String(data: ask(core, "GET", "app/log").body, encoding: .utf8) ?? ""
-        XCTAssertTrue(log.contains("page: TypeError: x is undefined"))
+        XCTAssertEqual((status?["server"] as? [String: Any])?["address"] as? String, server.base)
+        XCTAssertEqual(ask(app, "POST", "app/log", body: Data("TypeError: x is undefined".utf8)).status, 204)
+        XCTAssertTrue(text(ask(app, "GET", "app/log")).contains("page: TypeError: x is undefined"))
         var alive = false
-        core.router.onAlive = { alive = true }
-        XCTAssertEqual(ask(core, "POST", "app/alive").status, 204)
+        app.router.onAlive = { alive = true }
+        XCTAssertEqual(ask(app, "POST", "app/alive").status, 204)
         XCTAssertTrue(alive)
-        XCTAssertEqual(ask(core, "GET", "app/nothing").status, 404)
+        XCTAssertEqual(ask(app, "GET", "app/nothing").status, 404)
+        let second = AppCore(folder: folder, info: [:], defaultServer: "")
+        XCTAssertTrue(second.log.text().contains("page: TypeError"), "the log is kept between launches")
     }
 
-    func testTheLogIsKeptBetweenLaunches() {
-        let first = AppCore(folder: folder, info: [:], defaultServer: "")
-        first.log.write("one line to keep")
-        _ = first.log.text()  // waits for the write
-        let second = AppCore(folder: folder, info: [:], defaultServer: "")
-        XCTAssertTrue(second.log.text().contains("one line to keep"))
+    // MARK: the site
+
+    func testTheFirstStartFetchesTheSiteAndThenNeedsNoServer() {
+        let app = core()
+        var served = false
+        app.router.onPageServed = { served = true }
+        let index = ask(app, "GET", "")
+        XCTAssertEqual(text(index), "<title>site 1</title>")
+        XCTAssertEqual(index.headers["Content-Type"], "text/html; charset=utf-8")
+        XCTAssertEqual(index.headers["Cache-Control"], "no-cache")
+        XCTAssertTrue(served)
+        let module = ask(app, "GET", "a/1.0.0-a/src/main.js")
+        XCTAssertEqual(module.headers["Content-Type"], "text/javascript; charset=utf-8")
+        XCTAssertEqual(module.headers["Cache-Control"], "public, max-age=31536000, immutable")
+        XCTAssertEqual(ask(app, "GET", "a/1.0.0-a/lib/assets/web-ifc.wasm").headers["Content-Type"], "application/wasm")
+        XCTAssertEqual(ask(app, "GET", "a/1.0.0-a/nothing.js").status, 404)
+        server.online = false
+        let restarted = core()
+        XCTAssertEqual(text(ask(restarted, "GET", "")), "<title>site 1</title>", "no server: the kept site")
+    }
+
+    func testANewerSiteIsTakenWholeAndThePreviousKeptForAPageStillOpen() {
+        let app = core()
+        _ = ask(app, "GET", "")
+        server.siteVersion = "1.0.1-b"
+        server.siteFiles = ["index.html": Data("<title>site 2</title>".utf8), "a/1.0.1-b/src/main.js": Data("console.log(2)".utf8)]
+        let done = expectation(description: "refresh")
+        app.router.site.refresh { _ in done.fulfill() }
+        wait(for: [done], timeout: 20)
+        XCTAssertEqual(app.router.site.activeVersion, "1.0.1-b")
+        XCTAssertEqual(text(ask(app, "GET", "")), "<title>site 2</title>")
+        XCTAssertEqual(text(ask(app, "GET", "a/1.0.0-a/src/main.js")), "console.log(1)", "the page still open loads its own version")
+        let folderItems = (try? FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("site").path)) ?? []
+        XCTAssertEqual(folderItems.filter { $0.hasSuffix(".pack") }.count, 2)
+    }
+
+    func testABrokenPackIsRefusedAndTheKeptSiteStays() {
+        let app = core()
+        _ = ask(app, "GET", "")
+        server.siteVersion = "1.0.2-c"
+        server.siteFiles = ["index.html": Data("<title>site 3</title>".utf8)]
+        var broken = FakeServer.pack(version: "1.0.2-c", files: server.siteFiles)
+        broken.replaceSubrange(0..<4, with: Data("XXXX".utf8))
+        server.packOverride = broken
+        let done = expectation(description: "refresh")
+        app.router.site.refresh { _ in done.fulfill() }
+        wait(for: [done], timeout: 20)
+        XCTAssertEqual(app.router.site.activeVersion, "1.0.0-a")
+        XCTAssertNotNil(app.router.site.status()["lastError"] as? String)
+        XCTAssertEqual(text(ask(app, "GET", "")), "<title>site 1</title>")
+    }
+
+    func testNoServerAndNoSiteGivesTheStartPage() {
+        let app = core(server: "http://127.0.0.1:9/")
+        let page = text(ask(app, "GET", ""))
+        XCTAssertTrue(page.contains("http://127.0.0.1:9/"), "the start page names the address it tried")
+        XCTAssertTrue(page.contains("name=\"server\""))
+    }
+
+    // MARK: models
+
+    func testTheListShowsWhatTheDeviceKeepsAndFallsBackToIt() {
+        let app = core()
+        let id = String(repeating: "a", count: 32)
+        server.addModel(id: id, rev: "rev0000000000001", project: "P", name: "A.ifc", bytes: FakeServer.bundle(1000))
+        let list = ask(app, "GET", "api/models")
+        XCTAssertEqual(list.headers["X-MV-Source"], "server")
+        let first = ((list.jsonObject() as? [String: Any])?["models"] as? [[String: Any]])?.first
+        XCTAssertEqual(first?["name"] as? String, "A.ifc")
+        XCTAssertNil(first?["device"], "nothing kept yet")
+        XCTAssertEqual(ask(app, "POST", "app/models/\(id)/download").status, 202)
+        until("the model on the device") { app.router.store.get(id)?.stored == "rev0000000000001" }
+        server.online = false
+        let offline = ask(app, "GET", "api/models")
+        XCTAssertEqual(offline.headers["X-MV-Source"], "device")
+        let kept = ((offline.jsonObject() as? [String: Any])?["models"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(kept.map { $0["name"] as? String }, ["A.ifc"])
+        XCTAssertEqual((kept.first?["device"] as? [String: Any])?["stored"] as? String, "rev0000000000001")
+        server.online = true
+        server.models = [:]
+        let gone = (ask(app, "GET", "api/models").jsonObject() as? [String: Any])?["models"] as? [[String: Any]]
+        XCTAssertEqual(gone?.first?["onlyOnDevice"] as? Bool, true, "kept here, gone from the server")
+    }
+
+    func testAModelIsFetchedInSlicesThroughFailuresAndServedFromTheDevice() {
+        let app = core()
+        let id = String(repeating: "b", count: 32)
+        let bytes = FakeServer.bundle(20 * 1024 * 1024 + 17)
+        server.addModel(id: id, rev: "rev0000000000002", project: "P", name: "B.ifc", bytes: bytes)
+        _ = ask(app, "GET", "api/models")
+        server.failSlices = 2
+        XCTAssertEqual(ask(app, "POST", "app/models/\(id)/download").status, 202)
+        until("the model on the device", timeout: 60) { app.router.store.get(id)?.stored == "rev0000000000002" }
+        let copy = app.router.store.get(id)
+        XCTAssertEqual(copy?.storedBytes, bytes.count)
+        XCTAssertNil(copy?.fetching)
+        XCTAssertNil(copy?.error)
+        let before = server.hits.count
+        server.online = false
+        var back = Data()
+        var offset = 0
+        while offset < bytes.count {
+            let slice = ask(app, "GET", "api/models/\(id)?offset=\(offset)&length=\(8 * 1024 * 1024)&rev=rev0000000000002")
+            XCTAssertEqual(slice.status, 200)
+            XCTAssertEqual(slice.headers["X-MV-Source"], "device")
+            back.append(slice.body)
+            offset += 8 * 1024 * 1024
+        }
+        XCTAssertEqual(back, bytes, "the same bytes, from the device")
+        XCTAssertEqual(server.hits.count, before, "the server was not asked")
+        let rows = (ask(app, "GET", "app/models").jsonObject() as? [String: Any])?["models"] as? [[String: Any]]
+        XCTAssertEqual(rows?.first?["stored"] as? String, "rev0000000000002")
+        XCTAssertTrue(app.log.text().contains("again in"), "the failed slices were asked for again")
+    }
+
+    func testAModelReplacedOnTheServerStopsItsFetch() {
+        let app = core()
+        let id = String(repeating: "c", count: 32)
+        server.addModel(id: id, rev: "rev0000000000003", project: "P", name: "C.ifc", bytes: FakeServer.bundle(4000))
+        _ = ask(app, "GET", "api/models")
+        server.replaced = true
+        _ = ask(app, "POST", "app/models/\(id)/download")
+        until("the fetch to stop") { app.router.store.get(id)?.error != nil }
+        XCTAssertNil(app.router.store.get(id)?.stored)
+        XCTAssertTrue(app.router.store.get(id)?.error?.contains("replaced") ?? false)
+    }
+
+    func testAFetchStoppedHalfWayGoesOnWhereItStopped() throws {
+        let id = String(repeating: "d", count: 32)
+        let bytes = FakeServer.bundle(20 * 1024 * 1024)
+        server.addModel(id: id, rev: "rev0000000000004", project: "P", name: "D.ifc", bytes: bytes)
+        let first = core()
+        _ = ask(first, "GET", "api/models")
+        let entry = first.router.store.serverList().first!
+        _ = first.router.store.prepareFetch(entry)
+        try first.router.store.appendPart(id, bytes.subdata(in: 0..<(8 * 1024 * 1024)), at: 0)
+        // The app stops here; the next start:
+        let second = core()
+        XCTAssertEqual(second.router.store.get(id)?.received, 8 * 1024 * 1024)
+        let asked = server.hits.count
+        _ = ask(second, "POST", "app/models/\(id)/download")
+        until("the model on the device") { second.router.store.get(id)?.stored == "rev0000000000004" }
+        let slices = server.hits.dropFirst(asked).filter { $0.contains("/api/models/\(id)?") }
+        XCTAssertEqual(slices.count, 2, "only the two slices still missing: \(slices)")
+        XCTAssertTrue(slices.first?.contains("offset=\(8 * 1024 * 1024)") ?? false)
+    }
+
+    func testRemovingCopiesKeepsTheServers() {
+        let app = core()
+        let ids = [String(repeating: "e", count: 32), String(repeating: "f", count: 32)]
+        for (i, id) in ids.enumerated() {
+            server.addModel(id: id, rev: "rev000000000000\(i)", project: "P", name: "\(i).ifc", bytes: FakeServer.bundle(500))
+        }
+        _ = ask(app, "GET", "api/models")
+        for id in ids {
+            _ = ask(app, "POST", "app/models/\(id)/download")
+        }
+        until("both on the device") { ids.allSatisfy { app.router.store.get($0)?.stored != nil } }
+        XCTAssertEqual(ask(app, "POST", "app/models/\(ids[0])/delete").status, 204)
+        XCTAssertNil(app.router.store.get(ids[0]))
+        XCTAssertNotNil(app.router.store.get(ids[1]))
+        XCTAssertEqual(ask(app, "POST", "app/models/delete-all").status, 204)
+        XCTAssertEqual(app.router.store.list().count, 0)
+        XCTAssertEqual(app.router.store.bytesUsed(), 0)
+        XCTAssertEqual(((ask(app, "GET", "api/models").jsonObject() as? [String: Any])?["models"] as? [Any])?.count, 2, "the server keeps them")
+    }
+
+    func testOtherApiRequestsGoToTheServerAndSayOfflineWithoutIt() {
+        let app = core()
+        let posted = ask(app, "POST", "api/diag", body: Data("{}".utf8), headers: ["Content-Type": "application/json"])
+        XCTAssertEqual(posted.status, 201)
+        server.online = false
+        XCTAssertEqual(ask(app, "POST", "api/diag", body: Data("{}".utf8)).status, 503)
+        let dead = core(server: "http://127.0.0.1:9/")
+        let api = ask(dead, "GET", "api/health")
+        XCTAssertEqual(api.status, 503)
+        XCTAssertEqual(api.headers["X-MV-Offline"], "1")
     }
 }

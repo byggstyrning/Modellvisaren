@@ -26,4 +26,6 @@ let server = try TestServer(host: "0.0.0.0", port: port) { request, answer in
     }
 }
 print("core-host on :\(server.port), server \(core.settings.server), folder \(arguments[3])")
+// Into a pipe stdout is buffered: the line above is what a test waits for.
+fflush(stdout)
 dispatchMain()

@@ -1,8 +1,13 @@
 import Foundation
 
 /// What the app is made of, apart from its web view: where it keeps its files, its log, its
-/// settings, the way to the server and the router answering the page. Plain Foundation, so it
-/// is built and tested on Linux as well (ios/Package.swift).
+/// settings, the way to the server, the site and the models kept on the device, and the
+/// router answering the page. Plain Foundation, so it is built and tested on Linux as well
+/// (ios/Package.swift).
+///
+///     <folder>/settings.json, log.txt
+///     <folder>/site/      the web version's site (SiteStore.swift)
+///     <folder>/models/    the models fetched from the server (ModelStore.swift)
 public final class AppCore {
     public let folder: URL
     public let log: Log
@@ -19,8 +24,14 @@ public final class AppCore {
         let settings = SettingsStore(file: folder.appendingPathComponent("settings.json"), defaultServer: defaultServer)
         self.settings = settings
         let way = upstream ?? SessionUpstream(base: { settings.serverURL })
-        router = Router(log: log, settings: settings, upstream: way, info: info)
-        log.write("start: \(info.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " ")) server=\(settings.server)")
+        let site = SiteStore(folder: folder.appendingPathComponent("site", isDirectory: true), upstream: way, log: log)
+        let store = ModelStore(folder: folder.appendingPathComponent("models", isDirectory: true))
+        router = Router(log: log, settings: settings, upstream: way, site: site, store: store, info: info)
+        log.write("start: \(info.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " ")) server=\(settings.server) site=\(site.activeVersion ?? "none")")
+        // A newer site, if the server has one, for the next time the page loads.
+        if site.activeVersion != nil {
+            site.refresh()
+        }
     }
 
     /// The models kept here can be fetched again from the server: they need not fill the
