@@ -136,7 +136,7 @@ and the arrow, and the arrow lights in the accent lightened.
 
 ## 13 · Conversions are cached as .frag; the next open skips the IFC
 
-The same idea as the Nobel Hub viewer and the CDE's fragmenter (convert once, load the fragments model after
+The same idea as the project hub viewer and the CDE's fragmenter (convert once, load the fragments model after
 that), without a server. After a model is on screen the page posts the converted model's bytes (the
 conversion worker's output, decision 14) to the app in slices; `Services/FragCache.cs` writes them to
 `LocalState\frag-cache\{key}.frag`. The key is a hash of the fragments format (stamped into the page by
@@ -906,3 +906,89 @@ format (MVPC v1) is documented in `viewer/src/pointcloud/format.js` and `viewer/
 
 **Not built:** measuring, and colouring the scan by its distance to the model; eye-dome lighting; LAS/LAZ; scans on
 the Ritning page; a setting for the cache's folder; compressing the cache; a first-person (walk) mode.
+
+## 28 · Navigation as StreamBIM's, a right-click menu, every cut with its arrow
+
+Decided 2026-11-24 by the project hub's user, who wants Modellvisaren's camera to behave like StreamBIM's (the hub's
+viewer is to move onto this library). Behaviour only: StreamBIM's code was read for its numbers, none of it is copied.
+
+- **Titta runt turns the way it is dragged.** A drag up looks up, a drag right looks right. This undoes the inverted
+  vertical of 2026-11-19 ("a drag up looks down"). The speed is StreamBIM's: a drag across the whole view turns
+  2.2 rad (about 126°), sideways for its width, up and down for its height (`look.js` `LOOK_TURN`, `lookSpeeds`).
+  Before, a drag the view's width turned about 320° on a wide screen.
+- **The wheel in Titta runt** goes a fifth of the way to what is under the cursor, and a notch back undoes it
+  (`wheelStepToward`). It slows down near a wall and never goes through it. With nothing under the cursor it
+  keeps the model-sized step.
+- **Orbit turns about the point under the press**, with a ring there while the drag lasts. camera-controls' own left
+  drag is off: its orbit point must not change during a drag. The viewer raycasts on the press, sets the point
+  with `setOrbitPoint` (a focal offset, the camera does not move), and turns with `rotate`. Once the camera is
+  still, the offset is folded back in (`engine.settleOrbit`) with the view unchanged, before anything sets the
+  camera by eye and target. Touch keeps camera-controls' one-finger orbit.
+- **A right click** (a press and release in one place; a right drag still pans) selects what is under it and
+  opens a menu: Snitt här, Snittbox runt, Isolera, Dölj, Zooma till, then Visa allt and Zooma till allt. Dölj is a
+  new hidden set by GlobalId, under the filter and Isolera (`hidden` event, `clearHidden()`, `hiddenGuids`).
+  `contextMenu: false` turns the menu off.
+- **A face cut's arrow stands where the face was clicked**, slid along the cut as it moves, not in the middle of
+  the outline. A plan cut keeps the middle.
+- **Every cut has its arrow.** The cuts kept by "+" keep their outline and arrow. A press on one of those arrows
+  makes that cut the active one (the slider and the flip follow it), and the cut that was active is kept in its place.
+- **The section box comes with arrows on all six sides.** X, Y and Z still take an axis's arrows off and back
+  (decision 21 otherwise stands).
+
+- **The keys move the camera, in either mode** (user, same day: "add keybindings"). This undoes "no key moves
+  it". `W` `A` `S` `D` and the arrows go forward, left, back and right. Up and down are `E` / `Page Up` and `Q` /
+  `Page Down`; StreamBIM has R and F there, but F stays "fit". All of these move in the camera's own frame. The
+  speed is StreamBIM's: the distance to what is straight ahead, a second, never under 0.3 m/s. `Shift` makes it
+  2.2 times as fast. `1` is Titta runt and `2` Orbit, as in StreamBIM; `G` still switches. Keys are read by
+  their place (`KeyboardEvent.code`), so a Swedish layout moves the same.
+
+- **A home view the host sets** (user, same day: "should be able to accept a set home position"). `setHome` /
+  the `home` option, `getView`, `setView`, `goHome`, a house on the rail (shown only with a home) and `H`. A fresh
+  open fits, then goes home. Views can be in the scene's frame or in the "model" frame: the IFC placement
+  turned Y up, which is scene minus the fragments base coordinates (the first model's own). That is the frame
+  of the project hub's saved `viewer_home`, so its homes work unchanged. Saving one stays the host's (who may save
+  is the host's rule).
+
+- **No camera smoothing on what the user does** (user, same day: "remove the camera smoothing, attempt to match
+  streambims smoothing"). StreamBIM moves the camera on the frame a drag, a wheel notch or a key comes in, and
+  only its fly-to glides (500 ms). camera-controls' `smoothTime` (0.2 s from components) and
+  `draggingSmoothTime` (0.125 s) are now 0; a fit, a frame, home and `setView` glide with a smooth time of 0.12 s
+  (about half a second to land), and the smoothing goes back to none once the camera is still.
+
+- **Annotations are drawn in front of what they lie on** (user, same day: only some fills showed, looking straight
+  at a sheet). The ostskivor exporter puts a sheet's drawing on its own body's face (body −3..−1 mm, fills at
+  −1 mm), and the fills were pushed BACK in depth, so the plate won in patches. They are pulled forward now:
+  fills a little, lines more, text most (`annotation-view.js` `DEPTH`).
+
+- **Annotations are drawn in chunks, cheaply, with a level of detail** (user, same day: model elements are fast,
+  annotations are not; then "needs to be faster still"). The 154 MB Ostskiva facade drawings (33,727 annotations,
+  3,958 texts, 855,000 line segments) drew 16,170 draw calls a frame against a model's 45. Now (`annotation-view.js`):
+  - annotations go into chunks by place and SIZE: the cell of their box's middle on a grid as coarse as they are
+    big (`CELL` 16 m, 32 m, ...), so a crop frame round a sheet no longer swells a detail's chunk and it is culled;
+  - a chunk draws in few calls: one mesh for its fills, one line object per line width, one mesh per atlas page of
+    text, colours in the vertices, materials shared;
+  - lines are plain GL lines until wider than `FAT_PIXELS` on screen; three's fat lines (a quad a segment) are built
+    only for chunks seen that close. All 855,000 fat was most of the cost;
+  - `LOD` by the drawing's scale on screen: lines from 8 px a metre, text once a line of it is 4 px high, nothing
+    for a chunk under 2 px. By the chunk's size, big chunks drew fine lines from far; by the size of what is in
+    it, a readable sheet lost its hatching.
+  Measured headless (SwiftShader), the published S2 model with three of the drawing files: 1.0 s and 417 draw calls a
+  frame at a fit (the model alone 0.6 s and 128), against 12.8 s at the start. Opening an IFC is the conversion.
+- **A sheet's drawing goes with the sheet.** The reader records each annotation's `host`, the element that
+  aggregates (or nests) it - an ostskiva's sheet - and the cache format is `annotations-3`. Isolera, the filter,
+  Dölj and showOnlyGuids hide the drawing of every element they hide: the chunks holding it are drawn again without it.
+- **Ink, as a PDF viewer replaces a document's colours** (user, same day: text black instead of white; white lines
+  too). `annotationInk` / `setAnnotationInk(colour)` draws every label and the black, white and grey lines in one
+  colour; coloured lines and fills keep theirs. "auto" (the default) is the file's colours on the theme.
+
+- **Line weights everywhere, right at any angle, and the drawings inside the view** (user, same day, as done in
+  thin-ifc's studio viewer):
+  - a line whose IfcCurveStyle gives no CurveWidth (a filled region's boundary and hatching), or that has no
+    style, is drawn `DEFAULT_WIDTH` = 0.018 m wide in the model, a 0.18 mm pen at 1:100 (the converter's
+    fallback pen), not as a 1-pixel hairline;
+  - a fat line's width on screen is worked out per vertex in the shader from its own depth, 1..24 px; one width
+    per object from its middle was only right looking straight at the drawing;
+  - the fit and the near and far planes take the drawings' box with the elements' (`annotations.box()`): with
+    few elements, text and lines beyond the elements' box were cut off.
+
+Not done: StreamBIM's third, aerial mode.

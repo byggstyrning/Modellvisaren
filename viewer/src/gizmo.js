@@ -224,9 +224,11 @@ export function createGizmo(scene, accent = "#e8735a") {
 
     /**
      * Places the gizmo for a cut along `direction` (unit array) at `offset`,
-     * sized from the model's box (THREE.Box3).
+     * sized from the model's box (THREE.Box3). The arrow stands where `anchor`
+     * (a THREE.Vector3: the clicked point of a face cut) meets the cut, or in the
+     * middle of the outline without one.
      */
-    place(direction, offset, box) {
+    place(direction, offset, box, anchor = null) {
       const d = new THREE.Vector3(...direction);
       root.quaternion.setFromUnitVectors(zAxis, d);
       // The plane is sized to the model's outline ACROSS the cut: the box's
@@ -249,10 +251,14 @@ export function createGizmo(scene, accent = "#e8735a") {
       const width = Math.max(uMax - uMin, 0.1);
       const height = Math.max(vMax - vMin, 0.1);
       // The outline's centre, on the cut.
-      centre.copy(u).multiplyScalar((uMin + uMax) / 2)
-        .addScaledVector(v, (vMin + vMax) / 2)
-        .addScaledVector(d, offset);
-      root.position.copy(centre);
+      const uMid = (uMin + uMax) / 2;
+      const vMid = (vMin + vMax) / 2;
+      root.position.copy(u).multiplyScalar(uMid).addScaledVector(v, vMid).addScaledVector(d, offset);
+      // The arrow: where the click was, slid along the cut's direction onto it.
+      const uAt = anchor ? anchor.dot(u) : uMid;
+      const vAt = anchor ? anchor.dot(v) : vMid;
+      arrow.position.set(uAt - uMid, vAt - vMid, 0);
+      centre.copy(u).multiplyScalar(uAt).addScaledVector(v, vAt).addScaledVector(d, offset);
       plane.scale.set(width * 1.06, height * 1.06, 1);
       arrowLength = Math.max(Math.max(width, height) * 0.1, 0.5);
       arrow.scale.setScalar(arrowLength);
@@ -280,6 +286,14 @@ export function createGizmo(scene, accent = "#e8735a") {
 
     hide() {
       root.visible = false;
+    },
+
+    /** Takes the gizmo out of the scene for good (a kept cut taken off). */
+    dispose() {
+      scene.remove(root);
+      root.traverse((part) => part.geometry?.dispose());
+      rim.dispose();
+      handle.dispose();
     },
 
     /** The arrow's current scale in the model (for the bench). */
@@ -315,6 +329,54 @@ export function createGizmo(scene, accent = "#e8735a") {
       accent = colour;
       rim.uniforms.colour.value.set(colour);
       this.hot(hovered);
+    },
+  };
+}
+
+/**
+ * The point an orbit turns about, while the drag lasts (StreamBIM shows one too):
+ * a ring and a dot facing the camera, drawn over the model, the same size on screen
+ * wherever it is.
+ */
+export function createPivot(scene, accent = "#e8735a") {
+  const material = flat(accent, 0.9, { depthTest: false });
+  const marker = new THREE.Object3D();
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 32), material);
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.22, 16), material);
+  for (const part of [ring, dot]) {
+    part.renderOrder = 13;
+    marker.add(part);
+  }
+  marker.visible = false;
+  scene.add(marker);
+  /** Its radius on screen, CSS pixels. */
+  const SCREEN_PIXELS = 11;
+  return {
+    show(point) {
+      marker.position.copy(point);
+      marker.visible = true;
+    },
+    hide() {
+      marker.visible = false;
+    },
+    get visible() {
+      return marker.visible;
+    },
+    /** Where it is, for the bench. */
+    get point() {
+      return marker.position.toArray();
+    },
+    fitToView(camera, viewportHeight) {
+      if (!marker.visible || !camera.isPerspectiveCamera || viewportHeight <= 0) {
+        return;
+      }
+      marker.quaternion.copy(camera.quaternion);
+      const distance = camera.position.distanceTo(marker.position);
+      const metresPerPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportHeight;
+      marker.scale.setScalar(SCREEN_PIXELS * metresPerPixel);
+    },
+    setAccent(colour) {
+      material.uniforms.colour.value.set(colour);
     },
   };
 }

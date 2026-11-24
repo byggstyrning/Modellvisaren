@@ -95,6 +95,34 @@ export interface ViewerOptions {
   drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
   progress?: boolean;
+  /**
+   * The home view: a fresh open goes there instead of staying fitted, and the house on the rail
+   * (shown only with a home) and H go back to it. See {@link CameraView}.
+   */
+  home?: CameraView | null;
+  /**
+   * The drawings' ink: every annotation label and the black, white and grey lines in this CSS colour
+   * ("#000000" for black), as a PDF viewer replaces a document's colours; coloured lines and fills keep
+   * theirs. "auto" (the default): the file's colours, black and white swapped on the dark theme.
+   */
+  annotationInk?: string;
+  /** A right click opens the viewer's menu: section here, box, isolate, hide, zoom, show all (default true). */
+  contextMenu?: boolean;
+}
+
+/** A point as `[x, y, z]`, or `{ x, y, z }` (the project hub's `viewer_home` form). Metres, Y up. */
+export type ViewPoint = readonly [number, number, number] | { x: number; y: number; z: number };
+
+/**
+ * A camera view: where the eye is and what it looks at. `frame` "scene" (the default) is the viewer's
+ * own scene, where the first model opened sits at the origin; "model" is the IFC placement frame turned
+ * Y up, N(X, Y, Z) = (X, Z, -Y), the same whatever opens first (the project hub's `viewer_home` with
+ * `frame: "model"`). Views come out with arrays.
+ */
+export interface CameraView {
+  position: ViewPoint;
+  target: ViewPoint;
+  frame?: "scene" | "model";
 }
 
 export interface Property {
@@ -140,6 +168,8 @@ export interface ViewerEvents {
   "section-box": { on: boolean; box: { min: [number, number, number]; max: [number, number, number] } | null };
   /** Isolera was pressed, or isolate() called: the elements that alone are drawn, or null. */
   isolate: { guids: string[] | null };
+  /** The right-click menu's Dölj hid elements, or "Visa allt" / clearHidden() drew them again: every element hidden so, by GlobalId. */
+  hidden: { guids: string[] };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   /** A point cloud is on screen (openPointCloud): its preview, or the cloud itself. */
@@ -152,7 +182,7 @@ export interface ViewerEvents {
   navigation: { mode: NavigationMode };
 }
 
-/** "orbit": turn about a point, pan, zoom. "look" (Titta runt): a drag turns the camera where it stands, the wheel moves toward the cursor and back, right or middle drag pans; no key moves it. */
+/** "orbit": turn about a point, pan, zoom. "look" (Titta runt): a drag turns the camera where it stands, the wheel moves toward the cursor and back, right or middle drag pans. In both, W A S D / the arrows, E / Q (Page Up / Down) move the camera, Shift faster; 1 and 2 switch to look and orbit. */
 export type NavigationMode = "orbit" | "look";
 
 export interface Viewer {
@@ -203,6 +233,22 @@ export interface Viewer {
   trianglesOfGuids(guids: readonly string[]): Promise<Map<string, Float32Array>>;
   /** Turns the camera onto these elements. False when no shown model holds any of them. */
   frameGuids(guids: string[]): Promise<boolean>;
+  /** The camera's view; null for `frame: "model"` with nothing open. */
+  getView(options?: { frame?: "scene" | "model" }): { position: [number, number, number]; target: [number, number, number]; frame: "scene" | "model" } | null;
+  /** Moves the camera to a view (smoothly unless `animate` is false), in orbit. False when it is not a view, or a model view with nothing open. */
+  setView(view: CameraView, options?: { animate?: boolean }): boolean;
+  /** The home view, or null for none. False (the old home kept) for something that is not a view. */
+  setHome(view: CameraView | null): boolean;
+  /** The home view, or null. */
+  readonly home: { position: [number, number, number]; target: [number, number, number]; frame: "scene" | "model" } | null;
+  /** Goes to the home view: false when there is none, or a model-frame home with nothing open. */
+  goHome(options?: { animate?: boolean }): boolean;
+  /** The drawings' ink (see `annotationInk`): a CSS colour, or null / "auto" for the file's colours on the theme. */
+  setAnnotationInk(colour: string | null): void;
+  /** Draws again what the right-click menu's Dölj hid. */
+  clearHidden(): Promise<void>;
+  /** What the right-click menu's Dölj hid, by GlobalId. A close() forgets it. */
+  readonly hiddenGuids: string[];
   /**
    * Draws only these elements, in every model and in models opened later; the rest are hidden and not picked.
    * An empty list draws nothing, null shows everything again. The filter and `showSpaces` still apply on top.

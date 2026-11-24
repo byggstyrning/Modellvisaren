@@ -1,0 +1,94 @@
+/**
+ * The right-click menu (src/viewer.js decides what is in it): a short list of
+ * commands at the pointer, in the viewer's own root so two viewers on one page
+ * keep theirs apart. It closes on a choice, Esc, a press outside it, the wheel,
+ * or the window losing focus. No three.js here.
+ *
+ * `items`: `{ label, run, disabled? }`, or "-" for a rule between groups.
+ */
+export function createContextMenu(root, element) {
+  let open = false;
+
+  function close() {
+    if (!open) {
+      return;
+    }
+    open = false;
+    element.hidden = true;
+    element.replaceChildren();
+  }
+
+  /** Opens at `x`, `y` (client pixels), kept inside the viewer. */
+  function show(x, y, items) {
+    element.replaceChildren();
+    for (const item of items) {
+      if (item === "-") {
+        const rule = document.createElement("div");
+        rule.className = "mv-menu-rule";
+        rule.setAttribute("role", "separator");
+        element.append(rule);
+        continue;
+      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("role", "menuitem");
+      button.textContent = item.label;
+      button.disabled = Boolean(item.disabled);
+      button.addEventListener("click", () => {
+        close();
+        item.run();
+      });
+      element.append(button);
+    }
+    element.hidden = false;
+    open = true;
+    const bounds = root.getBoundingClientRect();
+    const size = element.getBoundingClientRect();
+    const left = Math.min(x - bounds.left, bounds.width - size.width - 4);
+    const top = Math.min(y - bounds.top, bounds.height - size.height - 4);
+    element.style.left = `${Math.max(4, left)}px`;
+    element.style.top = `${Math.max(4, top)}px`;
+    element.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+  }
+
+  const outside = (event) => {
+    if (open && !element.contains(event.target)) {
+      close();
+    }
+  };
+  window.addEventListener("pointerdown", outside, { capture: true });
+  window.addEventListener("wheel", outside, { capture: true, passive: true });
+  window.addEventListener("blur", close);
+  element.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const buttons = [...element.querySelectorAll("button:not(:disabled)")];
+      const at = buttons.indexOf(document.activeElement);
+      const next = buttons[(at + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length];
+      next?.focus({ preventScroll: true });
+    }
+  });
+
+  return {
+    show,
+    close,
+    get open() {
+      return open;
+    },
+    /** The labels on show, for the bench. */
+    get labels() {
+      return [...element.querySelectorAll("button")].map((button) => button.textContent);
+    },
+    destroy() {
+      close();
+      window.removeEventListener("pointerdown", outside, { capture: true });
+      window.removeEventListener("wheel", outside, { capture: true });
+      window.removeEventListener("blur", close);
+    },
+  };
+}

@@ -20,7 +20,7 @@ import { LodMode } from "@thatopen/fragments";
 import CameraControls from "camera-controls";
 import { capMaterial } from "./caps.js";
 import { wrapModel } from "./model.js";
-import { LOOK_DISTANCE, polarRange } from "../look.js";
+import { LOOK_DISTANCE, lookSpeeds, polarRange } from "../look.js";
 
 /**
  * Sets up the scene, camera, renderer and fragments in `container`.
@@ -43,6 +43,32 @@ export function createEngine(container, { assets }) {
   components.init();
 
   const { controls } = world.camera;
+  /**
+   * NO SMOOTHING on what the user does (StreamBIM's, user 2026-11-24): a drag, the
+   * wheel and the keys move the camera on the frame they come in, with nothing
+   * coasting on after them. Components sets 0.2 s and camera-controls drags with
+   * 0.125 s. Only a jump the viewer makes itself - a fit, home, setView - glides
+   * there, as StreamBIM's fly-to does (FLY_TIME, glide()).
+   */
+  controls.smoothTime = 0;
+  controls.draggingSmoothTime = 0;
+  /** camera-controls' smooth time for a jump: about half a second to land, as StreamBIM's 500 ms fly-to. */
+  const FLY_TIME = 0.12;
+  let gliding = 0;
+  /** Runs `move` (a camera-controls call with a transition) as a glide; the smoothing goes back to none once the camera is still. */
+  function glide(move) {
+    gliding++;
+    controls.smoothTime = FLY_TIME;
+    const done = () => {
+      controls.removeEventListener("sleep", done);
+      gliding = Math.max(0, gliding - 1);
+      if (gliding === 0) {
+        controls.smoothTime = 0;
+      }
+    };
+    controls.addEventListener("sleep", done);
+    return move();
+  }
   const canvas = world.renderer.three.domElement;
 
   /**
@@ -192,6 +218,10 @@ export function createEngine(container, { assets }) {
   // MIDDLE button pans too, the way Revit, Navisworks and Solibri do. The
   // default for the middle button is a dolly, which nobody reaches for.
   controls.mouseButtons.middle = CameraControls.ACTION.TRUCK;
+  // The LEFT drag is the viewer's own in Orbit (src/viewer.js, orbitBy): it turns
+  // about the point under the press, which camera-controls' own drag cannot (its
+  // setOrbitPoint must not run during a drag). Titta runt hands it back (enterLook).
+  controls.mouseButtons.left = CameraControls.ACTION.NONE;
   // Without this the page scrolls itself on a middle press in some hosts, and
   // a middle click on a link-less page still gets the autoscroll cursor.
   container.addEventListener("mousedown", (event) => {
@@ -267,7 +297,8 @@ export function createEngine(container, { assets }) {
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     controls.maxDistance = Math.max(sphere.radius * 20, 50);
     controls.setBoundary(box.clone().expandByScalar(sphere.radius * 2));
-    controls.fitToSphere(sphere, smooth).catch((error) => console.warn("fit", error));
+    (smooth ? glide(() => controls.fitToSphere(sphere, true)) : controls.fitToSphere(sphere, false))
+      .catch((error) => console.warn("fit", error));
     update();
   }
 
@@ -311,16 +342,18 @@ export function createEngine(container, { assets }) {
     looking = Object.fromEntries(SETTINGS.map((name) => [name, controls[name]]));
     looking.mouseButtons = { ...controls.mouseButtons };
     looking.touches = { ...controls.touches };
+    settleOrbit();
     const pitch = polarRange();
+    const speeds = lookSpeeds(canvas.clientWidth, canvas.clientHeight);
     Object.assign(controls, {
       minDistance: LOOK_DISTANCE / 2,
       maxDistance: LOOK_DISTANCE * 2,
       infinityDolly: false,
-      // Azimuth positive, as in Orbit: with the orbit point in front of the
-      // camera a drag right looks right (canary look-mode). Polar NEGATIVE, at
-      // the user's word (2026-11-19): a drag up looks down, a drag down looks up.
-      azimuthRotateSpeed: 0.5,
-      polarRotateSpeed: -0.5,
+      // Both positive, with the orbit point in front of the camera: the view
+      // turns the way it is dragged, right looks right and up looks up, at
+      // StreamBIM's speed (look.js lookSpeeds; canary look-mode).
+      azimuthRotateSpeed: speeds.azimuth,
+      polarRotateSpeed: speeds.polar,
       minPolarAngle: pitch.min,
       maxPolarAngle: pitch.max,
     });
@@ -342,6 +375,58 @@ export function createEngine(container, { assets }) {
       .catch((error) => console.warn("look", error));
     update();
     navigationChanged();
+  }
+
+  /**
+   * ORBIT ABOUT A POINT (StreamBIM's orbit): the left drag turns about what is under
+   * the press. camera-controls does it with a focal offset (setOrbitPoint): the
+   * point becomes the orbit point and the camera stays exactly where it is. Before
+   * anything that sets the camera by eye and target (setLookAt: Titta runt, lookAt,
+   * a step) the offset is folded back in (settleOrbit), else the view would jump by it.
+   */
+  function orbitAbout(point) {
+    if (looking || !point) {
+      return;
+    }
+    // Not during a move: setOrbitPoint reads where the camera is NOW.
+    controls.stop();
+    controls.update(0);
+    controls.setOrbitPoint(point.x, point.y, point.z);
+  }
+
+  /** Turns about the orbit point for a drag of `dx`, `dy` pixels, as camera-controls' own left drag would. */
+  function orbitBy(dx, dy) {
+    const height = canvas.clientHeight || 1;
+    controls.rotate(
+      (-2 * Math.PI * controls.azimuthRotateSpeed * dx) / height,
+      (-2 * Math.PI * controls.polarRotateSpeed * dy) / height,
+      true,
+    );
+  }
+
+  /**
+   * The focal offset folded back in: the same view, the orbit point straight ahead
+   * at the same distance. Nothing when there is no offset. At once, so it is for a
+   * camera at rest (after a drag: the viewer waits for camera-controls' "sleep").
+   */
+  let orbitDragging = false;
+  function settleOrbit() {
+    if (orbitDragging) {
+      return;
+    }
+    const offset = controls.getFocalOffset(new THREE.Vector3(), true);
+    if (offset.lengthSq() < 1e-12) {
+      return;
+    }
+    controls.stop();
+    controls.update(0);
+    const camera = world.camera.three;
+    camera.updateMatrixWorld();
+    const eye = camera.position.clone();
+    const ahead = eye.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), Math.max(controls.distance, 1e-3));
+    controls.setFocalOffset(0, 0, 0, false);
+    controls.setLookAt(eye.x, eye.y, eye.z, ahead.x, ahead.y, ahead.z, false);
+    controls.update(0);
   }
 
   /** Back to Orbit where the camera is, the orbit point `distance` ahead of it. Nothing when not looking around. */
@@ -369,6 +454,8 @@ export function createEngine(container, { assets }) {
    * direction from one to the other.
    */
   function view() {
+    // A focal offset left by an orbit about a point is not in getPosition: fold it in first.
+    settleOrbit();
     const position = controls.getPosition(new THREE.Vector3(), true);
     const target = controls.getTarget(new THREE.Vector3(), true);
     const direction = target.clone().sub(position);
@@ -385,6 +472,10 @@ export function createEngine(container, { assets }) {
   // ResizeObserver of its own), so the camera's aspect is brought up to date
   // here first; fitting on the old one is what left NaN.
   world.renderer.onResize.add((size) => {
+    // Looking around, a drag across the view turns as far whatever its shape.
+    if (looking && size.x > 0 && size.y > 0) {
+      controls.azimuthRotateSpeed = lookSpeeds(size.x, size.y).azimuth;
+    }
     if (pendingFit && size.x > 0 && size.y > 0) {
       world.camera.updateAspect();
       fit(pendingFit, false);
@@ -462,7 +553,8 @@ export function createEngine(container, { assets }) {
       const sphere = box.getBoundingSphere(new THREE.Sphere());
       // A single bolt is a sphere of centimetres: give it room on screen.
       sphere.radius = Math.max(sphere.radius, 1);
-      controls.fitToSphere(sphere, smooth).catch((error) => console.warn("frame", error));
+      (smooth ? glide(() => controls.fitToSphere(sphere, true)) : controls.fitToSphere(sphere, false))
+        .catch((error) => console.warn("frame", error));
       update();
     },
     /** Asks for a frame after the viewer changed something it draws itself (the cut, a label's colour). */
@@ -476,9 +568,32 @@ export function createEngine(container, { assets }) {
       lodTiles: lodTiles(),
     }),
     fit,
+    /**
+     * Puts the camera at `eye` (`[x, y, z]`, scene) looking at `target`, smoothly
+     * or at once, in Orbit (a home or a saved view, like a fit, ends a look
+     * around). A focal offset left by an orbit about a point is dropped first, or
+     * the view would land beside the one asked for.
+     */
+    goTo(eye, target, smooth = true) {
+      leaveLook(1);
+      controls.stop();
+      controls.setFocalOffset(0, 0, 0, false);
+      pendingFit = null;
+      (smooth ? glide(() => controls.setLookAt(...eye, ...target, true)) : controls.setLookAt(...eye, ...target, false))
+        .catch((error) => console.warn("view", error));
+      if (!smooth) {
+        controls.update(0);
+      }
+    },
+    /** The fragments base coordinates (the first open model's own, at the scene's origin), or null with nothing open. */
+    origin() {
+      const base = fragments.core.baseCoordinates;
+      return Array.isArray(base) && base.length >= 3 ? [...base] : null;
+    },
     /** Puts the camera at `eye` looking at `target`, at once. */
     lookAt(eye, target) {
       leaveLook(1);
+      settleOrbit();
       controls.setLookAt(...eye, ...target, false);
     },
 
@@ -493,6 +608,38 @@ export function createEngine(container, { assets }) {
     },
     enterLook,
     leaveLook,
+    orbitAbout,
+    orbitBy,
+    settleOrbit,
+    /**
+     * Moves the camera `right`, `up` and `forward` metres in its own frame (the
+     * keys), at once, in either mode: the orbit point goes with it, so the view
+     * turns nowhere (camera-controls' moveTo keeps the camera's offset from it).
+     */
+    translate(right, up, forward) {
+      if (!right && !up && !forward) {
+        return;
+      }
+      const camera = world.camera.three;
+      camera.updateMatrixWorld();
+      const way = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(right)
+        .addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion), up)
+        .addScaledVector(camera.getWorldDirection(new THREE.Vector3()), forward);
+      const target = controls.getTarget(new THREE.Vector3(), true).add(way);
+      controls.moveTo(target.x, target.y, target.z, false);
+    },
+    /** An orbit drag is on (true) or over: no settleOrbit meanwhile, which would move the orbit point off the pressed one. */
+    set orbitDragging(on) {
+      orbitDragging = on;
+    },
+    /** Calls `listener` once when the camera has come to a stop (camera-controls' "sleep"). */
+    onceStill(listener) {
+      const done = () => {
+        controls.removeEventListener("sleep", done);
+        listener();
+      };
+      controls.addEventListener("sleep", done);
+    },
     view,
     /** Pans while looking around, at once: `right` and `up` metres in the screen's plane (camera-controls' truck). */
     pan(right, up) {

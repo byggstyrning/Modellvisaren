@@ -536,3 +536,54 @@
   background: var(--_mv-accent);
   transition: width 200ms ease;
 }
+
+/* The right-click menu (src/context-menu.js), at the pointer. */
+.mv-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 190px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border-radius: var(--_mv-radius);
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  box-shadow: var(--_mv-shadow);
+  color: var(--_mv-text);
+  font: 13px/1.3 var(--_mv-font);
+  backdrop-filter: blur(8px);
+}
+
+.mv-menu[hidden] {
+  display: none;
+}
+
+.mv-menu button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mv-menu button:hover:not(:disabled),
+.mv-menu button:focus-visible {
+  background: var(--_mv-hover);
+  outline: none;
+}
+
+.mv-menu button:disabled {
+  color: var(--_mv-muted);
+  cursor: default;
+}
+
+.mv-menu-rule {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--_mv-border);
+}
