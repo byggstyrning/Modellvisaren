@@ -1412,6 +1412,37 @@ try {
     return "on, kept through a context model, taken away by Plan, cleared";
   });
 
+  await check("lib-isolate-ghost", "isolate(guids, { ghost }) keeps the rest drawn, see-through; a plain isolate (the button) hides it again, the ghost gone (BESLUT 28)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      const [first] = b.getModels().filter((m) => m.kind === "ifc");
+      const model = b.getFragmentsModel(first.id);
+      const all = await model.getItemsIdsWithGeometry();
+      const [wa] = await model.getLocalIdsByGuids([WA]);
+      const others = all.filter((id) => id !== wa);
+      const visibleOthers = async () => (await model.getVisible(others)).filter(Boolean).length;
+      // What is drawn before (IfcSpace is hidden by default): the baseline.
+      const r = { others: await visibleOthers() };
+      await b.isolate([WA], { ghost: 0.2 });
+      await new Promise((d) => setTimeout(d, 300));
+      r.ghosted = await visibleOthers();
+      // The tool's own Isolera button: a plain isolation of the same target.
+      await b.isolate(null);
+      await b.isolate([WA]);
+      await new Promise((d) => setTimeout(d, 300));
+      r.plain = await visibleOthers();
+      await b.isolate(null);
+      await new Promise((d) => setTimeout(d, 300));
+      r.back = await visibleOthers();
+      return r;
+    });
+    expect(out.others > 0 && out.ghosted === out.others, `ghosted: ${out.ghosted} of ${out.others} other elements still drawn`);
+    expect(out.plain === 0, `a plain isolate left ${out.plain} other elements drawn`);
+    expect(out.back === out.others, `after isolate(null) ${out.back} of ${out.others} drawn`);
+    return `ghosted ${out.ghosted}/${out.others} drawn, plain 0, back ${out.back}`;
+  });
+
   await check("lib-section-box-arrows", "X Y Z put arrows on the box's sides; dragging one moves that side and nothing else, and selects nothing", async () => {
     const before = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
