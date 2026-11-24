@@ -587,3 +587,22 @@
   margin: 4px 6px;
   background: var(--_mv-border);
 }
+
+/* A length measured (setMeasureMode), beside its line. */
+.mv-measure-label {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -130%);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  color: var(--_mv-text);
+  font: 600 12px/1.5 var(--_mv-font);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.mv-stage.measuring canvas {
+  cursor: crosshair;
+}

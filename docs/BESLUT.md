@@ -1000,4 +1000,8 @@ viewer is to move onto this library). Behaviour only: StreamBIM's code was read 
   `getFragmentsModel`, `renderer` and `controls`. An open with `keepView` shows the tools too (a host that
   places the camera opens everything that way).
 
+- **Measuring** (MV-13; the hub's "Mät", which its viewers had): `setMeasureMode(on)`, then two clicks on the
+  model give a length - a line drawn over the model and its value in metres beside it - and a `measure` event;
+  Esc drops a half-made one, `clearMeasurements()` and a close take them away. Points only on surfaces, no snapping yet.
+
 Not done: StreamBIM's third, aerial mode.

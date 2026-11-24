@@ -178,6 +178,8 @@ export interface ViewerEvents {
   isolate: { guids: string[] | null };
   /** The right-click menu's Dölj hid elements, or "Visa allt" / clearHidden() drew them again: every element hidden so, by GlobalId. */
   hidden: { guids: string[] };
+  /** A length measured (setMeasureMode): metres, and its two ends in the scene. */
+  measure: { length: number; from: [number, number, number]; to: [number, number, number] };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   /** A point cloud is on screen (openPointCloud): its preview, or the cloud itself. */
@@ -271,6 +273,11 @@ export interface Viewer {
   cutThrough(hit: { point: readonly [number, number, number]; normal: readonly [number, number, number] | null }, options?: { add?: boolean }): void;
   /** The section box at an extent (scene), as given; `frame` also moves the view onto it. */
   sectionBoxAround(extent: { min: readonly [number, number, number]; max: readonly [number, number, number] }, options?: { frame?: boolean }): boolean;
+  /** Measuring on or off (MV-13): while on, two clicks on the model give a length, drawn with its value, and a "measure" event. Esc drops a half-made one. */
+  setMeasureMode(on: boolean): void;
+  readonly measureMode: boolean;
+  /** Takes away every length measured. */
+  clearMeasurements(): void;
   /** Takes every cut off (not the section box). */
   clearSections(): void;
   /** How many cuts are on (the active one and those kept by "+"). */
