@@ -1939,6 +1939,36 @@ export function createViewer(container, options = {}) {
       return now;
     },
 
+    /**
+     * Settles once the opens asked for are done and fragments has gone quiet: no model still
+     * set up, updating its view or waiting for tiles (model.busy), for `quiet` ms on end, so
+     * what the streaming held can be let go before more is asked for. A host opening several
+     * large models awaits it between them: on a 4 GB iPad two opens on top of each other's
+     * peak are more than the page is allowed. Never rejects; gives up after `timeout` ms (a
+     * camera that keeps moving keeps fragments busy) and resolves to false then, else true.
+     */
+    async settled({ quiet = 750, timeout = 30000 } = {}) {
+      const until = performance.now() + timeout;
+      await queue;
+      let calmSince = null;
+      while (!destroyed) {
+        const now = performance.now();
+        if ([...models.values()].some(({ model }) => model.busy)) {
+          calmSince = null;
+        } else {
+          calmSince ??= now;
+          if (now - calmSince >= quiet) {
+            return true;
+          }
+        }
+        if (now >= until) {
+          return false;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return true;
+    },
+
     /** Empties the view: every model goes, also one that is still opening. */
     async close() {
       hideProgress();
