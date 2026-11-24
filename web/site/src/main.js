@@ -70,8 +70,9 @@ const viewer = createViewer(viewEl, {
   showSpaces: spacesSetting(),
   cache: canUpload ? uploads.cache : undefined,
   progress: false,
-  // The iPad stops the page when it uses too much memory (BEVARAS + NYTT + RIVES, 2026-11-24).
-  lowMemory: Boolean(app),
+  // lowMemory (pixel ratio 1) is not used in the app: on the iPad the canvas was ~0.1 GB of a
+  // 2.7 GB page (WebKit.GPU vs WebContent physFootprint, 2026-11-24), and the user wanted the
+  // full resolution back.
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (themeSetting() === "system") {
