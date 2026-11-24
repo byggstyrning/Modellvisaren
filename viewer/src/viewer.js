@@ -469,6 +469,7 @@ export function createViewer(container, options = {}) {
   /** Takes every model off the screen and out of the fragments worker. */
   async function clearModels() {
     picked = null;
+    measure.clear();
     section.off();
     filter.clear();
     hiddenGuids.clear();
@@ -1818,7 +1819,8 @@ export function createViewer(container, options = {}) {
   }, { capture: true, signal });
   window.addEventListener("pointerup", (event) => {
     if (pressed && event.button === 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
-      pick(event).catch(report);
+      // Measuring takes the click (a point of the length), not a pick.
+      (measure.on ? measure.click(event) : pick(event)).catch(report);
     }
     pressed = null;
   }, { capture: true, signal });
@@ -1995,6 +1997,104 @@ export function createViewer(container, options = {}) {
    * back and turned once the point is known. Pressing on nothing turns about
    * the orbit point as it was. Touch keeps camera-controls' own one-finger orbit.
    */
+  /**
+   * MEASURING (MV-13; the host's "Mät"): while on, a click puts a point on the surface
+   * under it, the next click ends the length there - a line between them and its length
+   * in metres beside it, drawn over the model; a "measure" event says it. Esc drops a
+   * half-made one. The lengths stay until clearMeasurements() (or a close).
+   */
+  const measure = (() => {
+    let on = false;
+    let first = null;
+    const done = [];
+    const colour = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
+    const lineMaterial = new THREE.LineBasicMaterial({ color: colour(), depthTest: false, transparent: true });
+    const dotMaterial = new THREE.PointsMaterial({ color: colour(), size: 8, sizeAttenuation: false, depthTest: false, transparent: true });
+    const dot = (p) => {
+      const points = new THREE.Points(new THREE.BufferGeometry().setFromPoints([p]), dotMaterial);
+      points.renderOrder = 14;
+      engine.overlay.add(points);
+      return points;
+    };
+    const place = (m) => {
+      const rect = engine.canvas.getBoundingClientRect();
+      const mid = m.a.clone().add(m.b).multiplyScalar(0.5).project(engine.camera);
+      const shown = mid.z < 1 && rect.width > 0;
+      m.label.style.display = shown ? "" : "none";
+      if (shown) {
+        m.label.style.left = `${((mid.x + 1) / 2) * rect.width}px`;
+        m.label.style.top = `${((1 - mid.y) / 2) * rect.height}px`;
+      }
+    };
+    engine.onBeforeFrame(() => done.forEach(place));
+    function cancel() {
+      if (first) {
+        engine.overlay.remove(first.marker);
+        first.marker.geometry.dispose();
+        first = null;
+        engine.requestRender();
+      }
+    }
+    return {
+      get on() {
+        return on;
+      },
+      set(next) {
+        on = Boolean(next);
+        stage.classList.toggle("measuring", on);
+        if (!on) {
+          cancel();
+        }
+      },
+      cancel,
+      get pending() {
+        return first !== null;
+      },
+      async click(event) {
+        const hit = await surfaceUnder(event);
+        if (!hit) {
+          return;
+        }
+        const p = hit.point.clone();
+        if (!first) {
+          first = { point: p, marker: dot(p) };
+          engine.requestRender();
+          return;
+        }
+        const a = first.point;
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, p]), lineMaterial);
+        line.renderOrder = 14;
+        engine.overlay.add(line);
+        const label = document.createElement("div");
+        label.className = "mv-measure-label";
+        const length = a.distanceTo(p);
+        label.textContent = `${length.toLocaleString(english ? "en-GB" : "sv-SE", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m`;
+        root.appendChild(label);
+        const m = { a, b: p, line, label, markers: [first.marker, dot(p)] };
+        first = null;
+        done.push(m);
+        place(m);
+        engine.requestRender();
+        emit("measure", { length, from: a.toArray(), to: p.toArray() });
+      },
+      clear() {
+        cancel();
+        for (const m of done.splice(0)) {
+          for (const object of [m.line, ...m.markers]) {
+            engine.overlay.remove(object);
+            object.geometry.dispose();
+          }
+          m.label.remove();
+        }
+        engine.requestRender();
+      },
+      get count() {
+        return done.length;
+      },
+    };
+  })();
+  debug.measure = measure;
+
   const pivot = createPivot(engine.overlay, `#${token("--_mv-accent", "#e8735a").getHexString()}`);
   let orbiting = null;
   stage.addEventListener("pointerdown", (event) => {
@@ -2278,6 +2378,10 @@ export function createViewer(container, options = {}) {
       return;
     }
     if (event.key === "Escape") {
+      if (measure.pending) {
+        measure.cancel();
+        return;
+      }
       if (section.armed) {
         section.disarm();
         return;
@@ -2903,6 +3007,18 @@ export function createViewer(container, options = {}) {
     /** The section box at an extent (`{ min, max }`, scene), as given: a storey's band, say. `frame` also moves the view onto it. */
     sectionBoxAround(extent, { frame = false } = {}) {
       return section.boxTo({ min: [...extent.min], max: [...extent.max] }, frame);
+    },
+    /** Measuring on or off: while on, two clicks on the model give a length (a "measure" event). */
+    setMeasureMode(on) {
+      measure.set(on);
+    },
+    /** Whether measuring is on. */
+    get measureMode() {
+      return measure.on;
+    },
+    /** Takes away every length measured, and a half-made one. */
+    clearMeasurements() {
+      measure.clear();
     },
     /** Takes every cut off (Plan, face cuts and the ones kept); the section box is clearSectionBox's. */
     clearSections() {

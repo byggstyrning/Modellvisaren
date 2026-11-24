@@ -1412,6 +1412,48 @@ try {
     return "on, kept through a context model, taken away by Plan, cleared";
   });
 
+  await check("lib-measure", "setMeasureMode: two clicks on the model give a length, a line and its label, and a measure event; clearMeasurements takes them away (MV-13)", async () => {
+    const spots = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      b.fit();
+      await new Promise((d) => setTimeout(d, 1200));
+      const r = b.canvas.getBoundingClientRect();
+      const hits = [];
+      for (let y = 0.3; y <= 0.7 && hits.length < 2; y += 0.1) {
+        for (let x = 0.2; x <= 0.8 && hits.length < 2; x += 0.1) {
+          const cx = r.left + x * r.width;
+          const cy = r.top + y * r.height;
+          const hit = await b.pickAt(cx, cy);
+          if (hit && (!hits.length || Math.hypot(...hit.point.map((v, i) => v - hits[0].point[i])) > 0.5)) {
+            hits.push({ cx, cy, point: hit.point });
+          }
+        }
+      }
+      window.measured = [];
+      window.stopMeasured = b.on("measure", (d) => window.measured.push(d));
+      b.setMeasureMode(true);
+      return hits;
+    });
+    expect(spots.length === 2, `found ${spots.length} points on the model to measure between`);
+    for (const s of spots) {
+      await libPage.mouse.click(s.cx, s.cy);
+      await libPage.waitForTimeout(400);
+    }
+    const out = await libPage.evaluate((spots) => {
+      const b = window.lib.viewers.b;
+      const labels = document.querySelectorAll("#b .mv-measure-label").length;
+      const event = window.measured[0] ?? null;
+      const expected = Math.hypot(...spots[0].point.map((v, i) => v - spots[1].point[i]));
+      b.clearMeasurements();
+      b.setMeasureMode(false);
+      window.stopMeasured();
+      return { labels, event, expected, after: document.querySelectorAll("#b .mv-measure-label").length };
+    }, spots);
+    expect(out.event && Math.abs(out.event.length - out.expected) < 1e-6, `measured ${out.event?.length}, expected ${out.expected}`);
+    expect(out.labels === 1 && out.after === 0, `labels ${out.labels}, after clearing ${out.after}`);
+    return `${out.event.length.toFixed(3)} m between two clicks, cleared`;
+  });
+
   await check("lib-isolate-ghost", "isolate(guids, { ghost }) keeps the rest drawn, see-through; a plain isolate (the button) hides it again, the ghost gone (BESLUT 28)", async () => {
     const out = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
