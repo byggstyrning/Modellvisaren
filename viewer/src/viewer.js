@@ -42,7 +42,7 @@ import { createEngine } from "./engine/index.js";
 import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, isolationFor, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
 import { createBoxHandles, createBoxOutline, createGizmo } from "./gizmo.js";
 import { createUncut, mergeParts } from "./uncut.js";
-import { readSlices } from "./slices.js";
+import { readSlices, readWhole } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
 import { cssColour } from "./engine/colour.js";
@@ -456,13 +456,17 @@ export function createViewer(container, options = {}) {
     let loaded = null;
     let annotations = null;
     let from = "ifc";
+    // Whether the bytes loaded are wanted afterwards, for cache.put. Only then
+    // does engine.load copy them; otherwise they are handed to the fragments
+    // worker as they are - one full copy of the .frag fewer while it opens.
+    const caching = Boolean(key && cache);
     const cached = key && cache ? await cache.get(key).catch((error) => {
       console.warn("cache", error);
       return null;
     }) : null;
     if (cached) {
       try {
-        ({ loaded, annotations } = await loadCached(cached, slice, modelId, progress));
+        ({ loaded, annotations } = await loadCached(cached, slice, modelId, progress, false));
         from = "cache";
       } catch (error) {
         // A cache entry that will not load is the cache's problem, not the
@@ -477,7 +481,7 @@ export function createViewer(container, options = {}) {
     let downloaded = null;
     if (!loaded && source.fragments && mine === generation) {
       try {
-        ({ loaded, annotations, bytes: downloaded } = await loadCached(source.fragments, slice, modelId, progress));
+        ({ loaded, annotations, bytes: downloaded } = await loadCached(source.fragments, slice, modelId, progress, caching));
         from = "fragments";
       } catch (error) {
         if (!hasIfc(source)) {
@@ -494,7 +498,7 @@ export function createViewer(container, options = {}) {
     }
     let converted = null;
     if (!loaded) {
-      const result = await convert(source, slice, modelId, mine, progress);
+      const result = await convert(source, slice, modelId, mine, progress, caching);
       if (!result) {
         return null;
       }
@@ -529,21 +533,20 @@ export function createViewer(container, options = {}) {
     return { id, name, from };
   }
 
-  /** A cached model, read in slices and loaded into the fragments worker. */
-  async function loadCached(cached, slice, modelId, progress) {
+  /**
+   * A cached model, read in slices into one array and loaded into the
+   * fragments worker. `keep`: the bytes are wanted afterwards (returned as
+   * `bytes`, for the cache); otherwise they go to the worker without a copy and
+   * `bytes` is null.
+   */
+  async function loadCached(cached, slice, modelId, progress, keep) {
     debug.stage = "reading cache";
     const reader = await toReader(cached);
-    const parts = await readSlices(reader, slice, { onProgress: (share) => progress(share * 0.9) });
-    const bytes = new Uint8Array(reader.size);
-    let at = 0;
-    for (const part of parts) {
-      bytes.set(part, at);
-      at += part.byteLength;
-    }
+    const bytes = await readWhole(reader, slice, { onProgress: (share) => progress(share * 0.9) });
     const entry = unpackCache(bytes);
-    const loaded = await engine.load(entry.frag, modelId);
+    const loaded = await engine.load(entry.frag, modelId, { transfer: !keep });
     progress(1);
-    return { loaded, annotations: entry.annotations, bytes };
+    return { loaded, annotations: entry.annotations, bytes: keep ? bytes : null };
   }
 
   /**
@@ -551,7 +554,7 @@ export function createViewer(container, options = {}) {
    * then web-ifc reads them through a callback while fragments converts (the
    * rest). The slices are dropped as soon as the conversion is done.
    */
-  async function convert(source, slice, modelId, mine, progress) {
+  async function convert(source, slice, modelId, mine, progress, keep) {
     debug.stage = "reading";
     const reader = await toReader(source);
     const slices = await readSlices(reader, slice, { onProgress: (share) => progress(share / 3) });
@@ -569,13 +572,14 @@ export function createViewer(container, options = {}) {
     if (mine !== generation) {
       return null;
     }
-    // engine.load copies the bytes: they are wanted for the cache afterwards.
-    const loaded = await engine.load(bytes, modelId);
+    // With a cache, engine.load copies the bytes: they are wanted for it
+    // afterwards. Without one they go to the fragments worker as they are.
+    const loaded = await engine.load(bytes, modelId, { transfer: !keep });
     if (mine !== generation) {
       await engine.dispose(loaded);
       return null;
     }
-    return { loaded, bytes, annotations };
+    return { loaded, bytes: keep ? bytes : null, annotations };
   }
 
   /**

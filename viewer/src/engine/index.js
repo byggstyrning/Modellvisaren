@@ -421,11 +421,14 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
      * transfers the buffer it is given to its worker, leaving the caller's
      * array empty, and the caller keeps it for the cache (without the copy the
      * cache stored 0 bytes and every open converted again, 1.37 GB model).
+     * `{ transfer: true }`: the caller gives the bytes up - no copy, and the
+     * array (and the whole buffer under it, a view's included) is left empty.
+     * For bytes nobody needs afterwards: a full .frag fewer while it opens.
      */
-    async load(bytes, modelId) {
+    async load(bytes, modelId, { transfer = false } = {}) {
       fragments.core.settings.autoCoordinate = true;
       // The camera from the start: fragments warns of a model drawn before it has one, and does not cull it until then.
-      const model = await fragments.core.load(bytes.slice(), { modelId, camera: world.camera.three });
+      const model = await fragments.core.load(transfer ? bytes : bytes.slice(), { modelId, camera: world.camera.three });
       // Fragments MOVES a second model into the first one's coordinates; its
       // box is read through matrixWorld, which no render has updated yet.
       model.object.updateMatrixWorld(true);

@@ -64,3 +64,17 @@ test("every kind of source reads back as the file", async () => {
   assert.equal(mine.byteLength, 1000);
   await assert.rejects(toReader({ name: "x" }), /read, file, bytes or url/);
 });
+
+test("readWhole reads every slice into one array of the file, in order, whatever order they arrive in", async () => {
+  const { readWhole } = await import("../src/slices.js");
+  // The later slices answer first.
+  const read = (o, l) => new Promise((resolve) => setTimeout(() => resolve(file.slice(o, o + l)), 20 - o / 100));
+  const shares = [];
+  const whole = await readWhole({ size: file.length, read }, 300, { onProgress: (s) => shares.push(s) });
+  assert.ok(whole instanceof Uint8Array);
+  assert.equal(whole.byteLength, file.length);
+  assert.deepEqual([...whole], [...file]);
+  assert.equal(shares.at(-1), 1);
+  const short = { size: 1000, read: async () => new Uint8Array(5) };
+  await assert.rejects(readWhole(short, 300), /expected 300/);
+});

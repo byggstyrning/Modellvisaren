@@ -27,10 +27,31 @@ export function plan(size, slice) {
  * is told how much has arrived. Returns the slices in file order. A slice that
  * comes back short is an error, not a corrupt model.
  */
-export async function readSlices(source, slice, { parallel = 4, onProgress } = {}) {
+export async function readSlices(source, slice, options = {}) {
+  const slices = [];
+  await eachSlice(source, slice, options, (index, offset, bytes) => {
+    slices[index] = bytes;
+  });
+  return slices;
+}
+
+/**
+ * Every slice of `source` copied into ONE array of its size as it arrives, each
+ * slice dropped as soon as it is copied: the whole file plus the few slices in
+ * flight, never the slices and the joined file both (for a .frag about to be
+ * loaded, which wants it in one piece). Same errors as readSlices.
+ */
+export async function readWhole(source, slice, options = {}) {
+  const whole = new Uint8Array(source.size);
+  await eachSlice(source, slice, options, (index, offset, bytes) => {
+    whole.set(bytes, offset);
+  });
+  return whole;
+}
+
+async function eachSlice(source, slice, { parallel = 4, onProgress } = {}, take) {
   const { size } = source;
   const parts = plan(size, slice);
-  const slices = new Array(parts.length);
   let next = 0;
   let done = 0;
   async function worker() {
@@ -41,13 +62,12 @@ export async function readSlices(source, slice, { parallel = 4, onProgress } = {
       if (bytes.byteLength !== length) {
         throw new Error(`slice at ${offset}: ${bytes.byteLength} bytes, expected ${length}`);
       }
-      slices[index] = bytes;
+      take(index, offset, bytes);
       done += length;
       onProgress?.(done / size);
     }
   }
   await Promise.all(Array.from({ length: Math.min(parallel, parts.length) }, worker));
-  return slices;
 }
 
 /**
