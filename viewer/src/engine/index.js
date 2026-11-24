@@ -257,25 +257,84 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
   controls.addEventListener("rest", update);
   world.onCameraChanged.add(update);
   /**
-   * Hands new tiles' geometry to the GPU, which is when fragments lets go of the page's copy
-   * (keepDraining below). A frame does it; but while `whole` holds frames back - the IfcSpaces
-   * hidden as a model opens, with the forced update of the whole model inside it - no frame is
-   * drawn, and the geometry stayed in the page until the end. So then the scene is drawn into a
-   * 1x1 target nobody sees: three.js uploads what it draws, and the screen shows no step.
+   * Hands the geometry of tiles just built to the GPU, which is when fragments lets go of the
+   * page's copy (keepDraining below). three.js uploads a mesh's buffers the first time it draws
+   * it, and only then; a frame on screen would do it, but frames are held back while a model
+   * opens (`whole`, the IfcSpaces hidden), and on an iPad a whole frame at full resolution is
+   * far too slow to keep pace with the stream anyway.
+   *
+   * So ONLY the new meshes are drawn, once, into a 1x1 target nobody sees: on a layer of their
+   * own (the upload camera sees nothing else), not frustum-culled (a tile off screen must be let
+   * go of too: fragments sent it, it is in the cache), with one material that writes nothing
+   * (one shader for every pass, not a variant of every model material for the target). Nothing
+   * is shown and no frame on screen is drawn or asked for: the picture appears when fragments
+   * says the view is done, as before.
    */
-  const uploadTarget = new THREE.WebGLRenderTarget(1, 1);
+  const UPLOAD_LAYER = 31;
+  const uploadTarget = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  const uploadCamera = new THREE.PerspectiveCamera();
+  uploadCamera.layers.set(UPLOAD_LAYER);
+  const writeNothing = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
   let uploadPasses = 0;
-  const upload = () => {
-    if (holding === 0) {
-      requestRender();
-      return;
+  /**
+   * One upload in flight at a time: a fence after each pass, and the next pass waits until the
+   * GPU has done the last one. Where WebGL runs in a process of its own (WebKit: the iPad), what
+   * the page hands over and the GPU has not taken yet is held in the page; pushing faster than
+   * the GPU takes it only moves the pile. Waiting is free - the meshes keep their arrays and go
+   * in the next pass. After UPLOAD_WAIT_MS it goes anyway (a context lost never signals).
+   */
+  const UPLOAD_WAIT_MS = 1000;
+  const gl = renderer.three.getContext();
+  const fences = typeof gl.fenceSync === "function";
+  let inFlight = null;
+  let inFlightSince = 0;
+  const gpuBusy = () => {
+    if (!inFlight) {
+      return false;
     }
+    if (gl.getSyncParameter(inFlight, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - inFlightSince < UPLOAD_WAIT_MS) {
+      return true;
+    }
+    gl.deleteSync(inFlight);
+    inFlight = null;
+    return false;
+  };
+  /** Uploads `meshes`, or none while the last pass is in flight. True when they went. */
+  const upload = (meshes) => {
+    if (meshes.length === 0) {
+      return true;
+    }
+    if (gpuBusy()) {
+      return false;
+    }
+    const scene = world.scene.three;
     const three = renderer.three;
+    const culled = meshes.map((mesh) => mesh.frustumCulled);
+    for (const mesh of meshes) {
+      mesh.layers.enable(UPLOAD_LAYER);
+      mesh.frustumCulled = false;
+    }
     const previous = three.getRenderTarget();
-    three.setRenderTarget(uploadTarget);
-    three.render(world.scene.three, world.camera.three);
-    three.setRenderTarget(previous);
-    uploadPasses++;
+    const override = scene.overrideMaterial;
+    scene.overrideMaterial = writeNothing;
+    try {
+      three.setRenderTarget(uploadTarget);
+      three.render(scene, uploadCamera);
+      uploadPasses++;
+      if (fences) {
+        inFlight = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        inFlightSince = performance.now();
+        gl.flush();
+      }
+    } finally {
+      three.setRenderTarget(previous);
+      scene.overrideMaterial = override;
+      meshes.forEach((mesh, i) => {
+        mesh.layers.disable(UPLOAD_LAYER);
+        mesh.frustumCulled = culled[i];
+      });
+    }
+    return true;
   };
   keepDraining(fragments.core, upload);
 
@@ -650,8 +709,8 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
 }
 
 /**
- * Builds streamed tiles AS THEY ARRIVE, also while a forced update waits, so a model's geometry
- * never piles up in the page.
+ * Builds streamed tiles AS THEY ARRIVE, also while a forced update waits, and has their geometry
+ * uploaded at once, so a model's geometry never piles up in the page.
  *
  * The worker sends tiles in small batches (meshConnectionRate), and the page queues them
  * (core.models.requests). Fragments turns the queue into meshes a few milliseconds at a time
@@ -660,37 +719,71 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
  * worker's FINISH for the whole view, and only then builds the lot at once (drainAll;
  * FragmentsModels.performUpdate in @thatopen/fragments 3.4.8). Opening a model is one such update:
  * the original BEVARAS (A1-400-WL-AB018000-999-01) held 1438 tile requests, 962 MB, in the page
- * before the first was built (2026-11-24), which is what got the iPad page stopped.
+ * before the first was built (2026-11-24) - and then, for a moment, that AND its GPU copy.
  *
  * A mesh built is not memory freed yet: fragments drops the page's copy of each attribute when
- * three.js uploads it to the GPU (MeshManager.cleanAttributeMemory -> onUpload), which happens
- * in the next frame drawn. So every frame while requests are queued builds what fits in
- * fragments' own time budget and asks for a frame. Nothing is skipped or dropped: the same
- * requests are processed in the same order fragments would process them, only earlier.
+ * three.js uploads it (MeshManager.cleanAttributeMemory -> onUpload). So each slice builds what
+ * fits in SLICE_MS and hands the meshes built to `upload` (the engine's upload pass), which may
+ * decline while the GPU is still taking the last pass; those are offered again shortly.
+ *
+ * The slices run as tasks of their own (a MessageChannel), NOT once per animation frame: the
+ * first version (fc5fef1) built 4 ms per frame and drew the whole scene to upload, which on the
+ * iPad - frames far slower than on a computer - fell behind the stream, so the queue grew as
+ * before with the GPU copies on top, and the page was stopped (2026-11-24). Nothing is skipped
+ * or dropped: the same requests are processed in the same order fragments would process them,
+ * only earlier.
  *
  * A fragments version without the queue or the method leaves it as it was and says so.
  */
+const SLICE_MS = 8;
 function keepDraining(core, upload) {
   const meshes = core.models;
   const requests = meshes?.requests;
-  if (typeof meshes?.update !== "function" || typeof requests?.add !== "function" || !("arePending" in requests)) {
+  if (typeof meshes?.update !== "function" || typeof requests?.add !== "function" || !("arePending" in requests) || !meshes.list) {
     console.warn("keepDraining: this fragments version has no MeshManager.update or RequestsManager.add; tiles are built when fragments builds them");
     return;
   }
-  let scheduled = false;
-  const step = () => {
-    scheduled = false;
-    if (!requests.arePending) {
-      return;
+  /** The tiles whose geometry three.js has not uploaded yet (fragments deletes the arrays on upload). */
+  const notUploaded = () => {
+    const found = [];
+    for (const [, model] of meshes.list) {
+      for (const [, tile] of model.tiles) {
+        if (tile.geometry?.attributes?.position?.array) {
+          found.push(tile);
+        }
+      }
     }
-    meshes.update();
-    upload();
-    schedule();
+    return found;
   };
+  const channel = new MessageChannel();
+  let scheduled = false;
   const schedule = () => {
     if (!scheduled) {
       scheduled = true;
-      requestAnimationFrame(step);
+      channel.port2.postMessage(0);
+    }
+  };
+  /** Built meshes the GPU was too busy to take: looked at again shortly, queue or no queue. */
+  let leftover = false;
+  channel.port1.onmessage = () => {
+    scheduled = false;
+    if (!requests.arePending && !leftover) {
+      return;
+    }
+    const start = performance.now();
+    while (requests.arePending && performance.now() - start < SLICE_MS) {
+      meshes.update();
+    }
+    try {
+      leftover = !upload(notUploaded());
+    } catch (error) {
+      leftover = false;
+      console.warn("keepDraining: upload", error);
+    }
+    if (requests.arePending) {
+      schedule();
+    } else if (leftover) {
+      setTimeout(schedule, SLICE_MS);
     }
   };
   const add = requests.add.bind(requests);
