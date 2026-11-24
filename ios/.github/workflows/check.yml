@@ -34,3 +34,26 @@ jobs:
           echo "$app"
           ls -la "$app"
           plutil -p "$app/Info.plist"
+      - name: Build for a device, unsigned, to sideload (signed with a free Apple ID off the Mac)
+        working-directory: Modellvisaren.swiftpm
+        env:
+          SERVER: ${{ vars.MV_SERVER }}
+        run: |
+          set -o pipefail
+          if [ -n "$SERVER" ]; then
+            sed -i "" -E "s|(defaultServer = )\"[^\"]*\"|\1\"$SERVER\"|" Core/Config.swift
+            grep -n defaultServer Core/Config.swift
+          fi
+          xcodebuild -scheme Modellvisaren -destination "generic/platform=iOS" -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/dd-device" CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -n 30
+          app="$(find "$RUNNER_TEMP/dd-device/Build/Products" -name "*.app" -type d | head -1)"
+          echo "$app"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Modellvisaren-unsigned.ipa" Payload)
+          ls -la "$GITHUB_WORKSPACE/Modellvisaren-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Modellvisaren-unsigned
+          path: Modellvisaren-unsigned.ipa
+          retention-days: 14
