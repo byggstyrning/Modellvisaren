@@ -169,6 +169,39 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     }
     return count;
   };
+  /**
+   * Fragments' tiles and the bytes of their geometry still held in the page (arrays three.js
+   * has not uploaded yet, and the index fragments keeps a copy of), for the bench.
+   */
+  const tileMemory = () => {
+    let tiles = 0;
+    let waiting = 0;
+    let cpuBytes = 0;
+    for (const [, model] of fragments.core.models.list) {
+      for (const [, tile] of model.tiles) {
+        tiles++;
+        const geometry = tile.geometry;
+        let held = false;
+        for (const attribute of Object.values(geometry.attributes)) {
+          if (attribute.array) {
+            cpuBytes += attribute.array.byteLength;
+            held = true;
+          }
+        }
+        cpuBytes += (geometry.index?.array?.byteLength ?? 0) + (geometry.userData.fullIndex?.byteLength ?? 0);
+        waiting += held ? 1 : 0;
+      }
+    }
+    let queued = 0;
+    let queuedBytes = 0;
+    for (const request of fragments.core.models.requests?.list ?? []) {
+      queued++;
+      for (const name of ["indices", "positions", "normals", "itemIds", "faceIds"]) {
+        queuedBytes += request[name]?.byteLength ?? 0;
+      }
+    }
+    return { tiles, waiting, cpuBytes, queued, queuedBytes };
+  };
 
   /**
    * The light. components' scene comes with an ambient light and a fixed
@@ -223,6 +256,28 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
   // loads and never appears.
   controls.addEventListener("rest", update);
   world.onCameraChanged.add(update);
+  /**
+   * Hands new tiles' geometry to the GPU, which is when fragments lets go of the page's copy
+   * (keepDraining below). A frame does it; but while `whole` holds frames back - the IfcSpaces
+   * hidden as a model opens, with the forced update of the whole model inside it - no frame is
+   * drawn, and the geometry stayed in the page until the end. So then the scene is drawn into a
+   * 1x1 target nobody sees: three.js uploads what it draws, and the screen shows no step.
+   */
+  const uploadTarget = new THREE.WebGLRenderTarget(1, 1);
+  let uploadPasses = 0;
+  const upload = () => {
+    if (holding === 0) {
+      requestRender();
+      return;
+    }
+    const three = renderer.three;
+    const previous = three.getRenderTarget();
+    three.setRenderTarget(uploadTarget);
+    three.render(world.scene.three, world.camera.three);
+    three.setRenderTarget(previous);
+    uploadPasses++;
+  };
+  keepDraining(fragments.core, upload);
 
   // A cut fills the solids it goes through (./caps.js). Every material
   // fragments makes passes through this list, highlights included, so hooking
@@ -484,11 +539,17 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     requestRender,
     /** The viewer's tools, drawn on top of the model (the cut's outline and arrow). */
     overlay,
-    /** What has been drawn so far, for the bench: frames, overlays, LOD meshes on screen. */
+    /**
+     * What has been drawn so far, for the bench: frames (the upload passes not counted: nothing
+     * is shown by them), overlays, LOD meshes on screen, upload passes, and fragments' tiles with
+     * the geometry still held in the page (tileMemory).
+     */
     renderStats: () => ({
-      frames: renderer.three.info.render.frame,
+      frames: renderer.three.info.render.frame - uploadPasses,
       overlayFrames,
+      uploadPasses,
       lodTiles: lodTiles(),
+      ...tileMemory(),
     }),
     fit,
     /** Puts the camera at `eye` looking at `target`, at once. */
@@ -586,6 +647,59 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     },
   };
   return engine;
+}
+
+/**
+ * Builds streamed tiles AS THEY ARRIVE, also while a forced update waits, so a model's geometry
+ * never piles up in the page.
+ *
+ * The worker sends tiles in small batches (meshConnectionRate), and the page queues them
+ * (core.models.requests). Fragments turns the queue into meshes a few milliseconds at a time
+ * (core.models.update(), MeshManager.updateThreshold) on its own update loop - but a FORCED update,
+ * `core.update(true)`, which is every update the viewer asks for, stops that loop until the
+ * worker's FINISH for the whole view, and only then builds the lot at once (drainAll;
+ * FragmentsModels.performUpdate in @thatopen/fragments 3.4.8). Opening a model is one such update:
+ * the original BEVARAS (A1-400-WL-AB018000-999-01) held 1438 tile requests, 962 MB, in the page
+ * before the first was built (2026-11-24), which is what got the iPad page stopped.
+ *
+ * A mesh built is not memory freed yet: fragments drops the page's copy of each attribute when
+ * three.js uploads it to the GPU (MeshManager.cleanAttributeMemory -> onUpload), which happens
+ * in the next frame drawn. So every frame while requests are queued builds what fits in
+ * fragments' own time budget and asks for a frame. Nothing is skipped or dropped: the same
+ * requests are processed in the same order fragments would process them, only earlier.
+ *
+ * A fragments version without the queue or the method leaves it as it was and says so.
+ */
+function keepDraining(core, upload) {
+  const meshes = core.models;
+  const requests = meshes?.requests;
+  if (typeof meshes?.update !== "function" || typeof requests?.add !== "function" || !("arePending" in requests)) {
+    console.warn("keepDraining: this fragments version has no MeshManager.update or RequestsManager.add; tiles are built when fragments builds them");
+    return;
+  }
+  let scheduled = false;
+  const step = () => {
+    scheduled = false;
+    if (!requests.arePending) {
+      return;
+    }
+    meshes.update();
+    upload();
+    schedule();
+  };
+  const schedule = () => {
+    if (!scheduled) {
+      scheduled = true;
+      requestAnimationFrame(step);
+    }
+  };
+  const add = requests.add.bind(requests);
+  requests.add = (list) => {
+    add(list);
+    if (requests.arePending) {
+      schedule();
+    }
+  };
 }
 
 /**
