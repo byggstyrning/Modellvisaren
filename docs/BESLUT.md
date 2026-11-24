@@ -1004,4 +1004,9 @@ viewer is to move onto this library). Behaviour only: StreamBIM's code was read 
   model give a length - a line drawn over the model and its value in metres beside it - and a `measure` event;
   Esc drops a half-made one, `clearMeasurements()` and a close take them away. Points only on surfaces, no snapping yet.
 
+- **Cuts by id and a snapshot, for BCF** (the hub's BCF tab moves onto the library): `addCut({ normal, point })`
+  puts a cut exactly where given - the side the normal points to is cut away, as a BCF clipping plane and
+  That Open's Clipper have it - `getCuts()` reads them back by id, `removeCut(id)` takes one off; `capture()`
+  draws a frame and reads it as a PNG in the same task.
+
 Not done: StreamBIM's third, aerial mode.
