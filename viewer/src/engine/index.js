@@ -29,12 +29,21 @@ import { LOOK_DISTANCE, polarRange } from "../look.js";
  * (fragments-worker.mjs) and web-ifc's WASM: NOT FragmentsManager.getWorker()
  * or autoSetWasm, which fetch them from unpkg.com, and the viewer is offline
  * by design (BESLUT 5).
+ *
+ * `lowMemory` is for a tablet or phone, where the page is stopped when it uses too much
+ * (an iPad 10 with three Operan models, 2026-11-24): the canvas at pixel ratio 1 instead of
+ * the screen's 2, and fragments' default LOD, so small items far away are boxes, not
+ * their full geometry.
  */
-export function createEngine(container, { assets }) {
+export function createEngine(container, { assets, lowMemory = false }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
   world.renderer = new OBC.SimpleRenderer(components, container);
+  if (lowMemory) {
+    // A quarter of the pixels in every buffer the canvas holds (colour, depth, antialiasing).
+    world.renderer.three.setPixelRatio(1);
+  }
   world.camera = new OBC.SimpleCamera(components);
   world.scene.setup();
   // No background of its own: the renderer is transparent and the host's theme
@@ -431,7 +440,7 @@ export function createEngine(container, { assets }) {
       // then turned into boxes and orange-and-white noise the moment the camera
       // stopped. ALL_GEOMETRY still culls what is
       // out of view or too small to see; it only drops the boxes.
-      await model.setLodMode(LodMode.ALL_GEOMETRY);
+      await model.setLodMode(lowMemory ? LodMode.DEFAULT : LodMode.ALL_GEOMETRY);
       // The cut has to reach the worker too: it culls and RAYCASTS with the
       // planes it is given here, and without them a click lands on what is
       // cut away.

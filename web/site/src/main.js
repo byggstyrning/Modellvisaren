@@ -70,6 +70,8 @@ const viewer = createViewer(viewEl, {
   showSpaces: spacesSetting(),
   cache: canUpload ? uploads.cache : undefined,
   progress: false,
+  // The iPad stops the page when it uses too much memory (BEVARAS + NYTT + RIVES, 2026-11-24).
+  lowMemory: Boolean(app),
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (themeSetting() === "system") {
