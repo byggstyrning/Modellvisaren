@@ -101,6 +101,8 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   lowMemory   for a tablet or phone: the canvas at pixel ratio 1; see engine/index.js
  *   tileCacheBytes  a cap on fragments' cache of geometry not on screen, all models
  *               together (0: fragments' own, ~0.8 GB on an iPad); see engine/index.js
+ *   meshCacheBytes  a cap on the meshes each fragments worker keeps decoded (0: fragments'
+ *               own, 100 MB x navigator.deviceMemory per worker); see engine/index.js
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -172,7 +174,12 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
-  const engine = createEngine(stage, { assets, lowMemory: Boolean(options.lowMemory), tileCacheBytes: options.tileCacheBytes ?? 0 });
+  const engine = createEngine(stage, {
+    assets,
+    lowMemory: Boolean(options.lowMemory),
+    tileCacheBytes: options.tileCacheBytes ?? 0,
+    meshCacheBytes: options.meshCacheBytes ?? 0,
+  });
 
   /**
    * A colour from the theme's tokens (viewer.css): the accent for the cut,

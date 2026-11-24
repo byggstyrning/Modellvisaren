@@ -34,8 +34,11 @@ import { LOOK_DISTANCE, polarRange } from "../look.js";
  * (an iPad 10 with three Operan models, 2026-11-24): the canvas at pixel ratio 1 instead of
  * the screen's 2. Fragments' default LOD was tried with it and made it worse: the same
  * model that opened before was stopped while opening.
+ *
+ * `tileCacheBytes` and `meshCacheBytes` cap two caches fragments keeps (capTileCache); 0 leaves
+ * fragments' own size.
  */
-export function createEngine(container, { assets, lowMemory = false, tileCacheBytes = 0 }) {
+export function createEngine(container, { assets, lowMemory = false, tileCacheBytes = 0, meshCacheBytes = 0 }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
@@ -444,8 +447,8 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
       // stopped. ALL_GEOMETRY still culls what is
       // out of view or too small to see; it only drops the boxes.
       await model.setLodMode(LodMode.ALL_GEOMETRY);
-      if (tileCacheBytes > 0) {
-        capTileCache(model, tileCacheBytes);
+      if (tileCacheBytes > 0 || meshCacheBytes > 0) {
+        capTileCache(model, tileCacheBytes, meshCacheBytes);
       }
       // The cut has to reach the worker too: it culls and RAYCASTS with the
       // planes it is given here, and without them a click lands on what is
@@ -600,8 +603,20 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
  * Fragments exposes no setting for it: the budget is put on every view request the model's view
  * manager builds (ViewManager.newView -> view.graphicThreshold). A fragments version without that
  * method leaves the cache as it is and says so.
+ *
+ * `meshBytes` caps the other cache, inside each fragments WORKER: the meshes it has decoded from
+ * the model (positions, normals, indices and face ids per shell), kept in an LRU so a tile built
+ * again need not decode them again (VirtualMemoryController in @thatopen/fragments 3.4.8). Its
+ * size is view.meshThreshold, which fragments' own view never sets, so it falls back to
+ * 100 MB x navigator.deviceMemory per worker: 800 MB in a desktop Chromium, 200 MB in Safari,
+ * which has no deviceMemory - and each worker has its own. Measured with BEVARAS and NYTT open
+ * in desktop Edge (2026-11-24): 420 MB of BEVARAS's worker was this cache, settled. An evicted
+ * mesh is decoded again from the model when a tile needs it (getMesh hands out a copy of the
+ * template, so eviction does free the buffers): it costs time when the camera moves, never what
+ * is drawn. The LRU counts positions, normals and indices only, so face ids come on top
+ * (~15 %). Changing the cap clears that worker's cache once (setCapacity).
  */
-function capTileCache(model, bytes) {
+function capTileCache(model, bytes, meshBytes = 0) {
   const views = model._viewManager;
   if (!views || typeof views.newView !== "function") {
     console.warn("tileCacheBytes: this fragments version has no ViewManager.newView; the cache is not capped");
@@ -610,8 +625,13 @@ function capTileCache(model, bytes) {
   const newView = views.newView.bind(views);
   views.newView = (frustum, fov, target) => {
     const view = newView(frustum, fov, target);
-    const threads = Math.max(1, target?.threads?.activeThreadCount ?? 1);
-    view.graphicThreshold = Math.min(view.graphicThreshold, bytes / threads);
+    if (bytes > 0) {
+      const threads = Math.max(1, target?.threads?.activeThreadCount ?? 1);
+      view.graphicThreshold = Math.min(view.graphicThreshold, bytes / threads);
+    }
+    if (meshBytes > 0) {
+      view.meshThreshold = meshBytes;
+    }
     return view;
   };
 }
