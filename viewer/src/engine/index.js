@@ -32,8 +32,8 @@ import { LOOK_DISTANCE, polarRange } from "../look.js";
  *
  * `lowMemory` is for a tablet or phone, where the page is stopped when it uses too much
  * (an iPad 10 with three Operan models, 2026-11-24): the canvas at pixel ratio 1 instead of
- * the screen's 2, and fragments' default LOD, so small items far away are boxes, not
- * their full geometry.
+ * the screen's 2. Fragments' default LOD was tried with it and made it worse: the same
+ * model that opened before was stopped while opening.
  */
 export function createEngine(container, { assets, lowMemory = false }) {
   const components = new OBC.Components();
@@ -440,7 +440,7 @@ export function createEngine(container, { assets, lowMemory = false }) {
       // then turned into boxes and orange-and-white noise the moment the camera
       // stopped. ALL_GEOMETRY still culls what is
       // out of view or too small to see; it only drops the boxes.
-      await model.setLodMode(lowMemory ? LodMode.DEFAULT : LodMode.ALL_GEOMETRY);
+      await model.setLodMode(LodMode.ALL_GEOMETRY);
       // The cut has to reach the worker too: it culls and RAYCASTS with the
       // planes it is given here, and without them a click lands on what is
       // cut away.

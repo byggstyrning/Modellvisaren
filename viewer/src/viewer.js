@@ -98,8 +98,7 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
  *               used for opens that carry a cacheKey; see README.
  *   slice       bytes per slice a model is read in (default 32 MiB).
- *   lowMemory   for a tablet or phone: the canvas at pixel ratio 1 and fragments'
- *               default LOD (small far items drawn as boxes); see engine/index.js
+ *   lowMemory   for a tablet or phone: the canvas at pixel ratio 1; see engine/index.js
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
