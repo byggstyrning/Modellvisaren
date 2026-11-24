@@ -71,6 +71,10 @@ The viewer fills its container, so give the container a size. Every `open` **add
 project stand where they belong to each other. A gigabyte IFC is best given as `file` or `read`, which are
 read in slices. `url` and `bytes` hold the whole file at once.
 
+An `open` resolves when the model is on screen, while its geometry still streams in. Opening several large
+models on a small device (an iPad), `await viewer.settled()` between them: it resolves once the opens are done
+and no model has streamed for a moment, so the next open does not stack on the last one's peak.
+
 In React, create it in an effect and destroy it on cleanup:
 
 ```jsx

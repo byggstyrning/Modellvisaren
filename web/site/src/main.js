@@ -187,16 +187,44 @@ async function refreshList() {
 // --------------------------------------------------------------- opening models
 
 /**
+ * Opens run one after another, a tap made while one is opening included. On an iPad 10 iOS
+ * stops the page at ~2.0-2.8 GB, and an open started while the one before still streamed its
+ * geometry stacked on that one's peak (BEVARAS then NYTT: stopped at ~2.02 GB, 2026-11-24).
+ */
+let opening = Promise.resolve();
+/**
+ * How long fragments must have been idle before the next open (viewer.settled). WebKit lets go
+ * of what the streaming held some time after it ends, and the page cannot see when: on the
+ * iPad BEVARAS settled ~5 s after it was on screen (2026-11-24). ?settle=<ms> sets it, for
+ * measuring.
+ */
+const settleQuiet = Number(new URLSearchParams(location.search).get("settle")) || (app ? 2500 : 750);
+function inTurn(task) {
+  const run = opening.then(task);
+  opening = run.catch(() => {});
+  return run;
+}
+
+/**
  * Opens a model from the server beside those open. Inside the app it is fetched to the
  * device first (unless the device has this revision, or the server cannot be reached and
- * the device has one), and opened from there.
+ * the device has one), and opened from there. Waits for the opens before it (inTurn).
  */
-async function openEntry(entry) {
+function openEntry(entry) {
   if (state.open.has(entry.id)) {
     showPanel(null);
-    return true;
+    return Promise.resolve(true);
   }
   showPanel(null);
+  return inTurn(() => openEntryNow(entry));
+}
+
+async function openEntryNow(entry) {
+  // Tapped twice while the first was waiting its turn. The panel is left as it is: the user
+  // may have opened it again to choose the next model.
+  if (state.open.has(entry.id)) {
+    return true;
+  }
   let rev = entry.rev;
   if (app) {
     const kept = entry.device;
@@ -219,6 +247,11 @@ async function openEntry(entry) {
         return false;
       }
     }
+  }
+  if (state.open.size > 0) {
+    // What the models open still stream is let go before this one asks for more.
+    updateTitle(`${t("Läser in", "Loading")} ${entry.name}`);
+    await viewer.settled({ quiet: settleQuiet });
   }
   state.open.set(entry.id, { id: entry.id, project: entry.project, name: entry.name, bytes: entry.bytes });
   session.loading(entry);
@@ -246,10 +279,11 @@ async function openEntry(entry) {
 
 /** A whole project: added to what is open if all of that is this project's, else instead of it. */
 async function openProject(project, entries) {
-  const open = [...state.open.values()];
-  if (open.some((m) => m.project !== project)) {
-    await closeAll();
-  }
+  await inTurn(async () => {
+    if ([...state.open.values()].some((m) => m.project !== project)) {
+      await closeAll();
+    }
+  });
   for (const entry of entries) {
     if (!(await openEntry(entry)) && app && state.source === "device") {
       break;

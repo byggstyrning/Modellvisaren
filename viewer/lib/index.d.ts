@@ -161,6 +161,11 @@ export interface Viewer {
   readonly format: string;
   /** Adds a model. Null when close() cancelled it; rejects when it fails. */
   open(source: ModelSource): Promise<{ id: string | number; name: string; from: "ifc" | "cache" | "fragments" } | null>;
+  /**
+   * Once the opens asked for are done and no model is still streaming geometry, for `quiet` ms
+   * (750) on end. Await it between large opens on a small device. False after `timeout` ms (30 000).
+   */
+  settled(options?: { quiet?: number; timeout?: number }): Promise<boolean>;
   /** Empties the view, cancelling opens on their way. */
   close(): Promise<void>;
   /** Frames every model; from Titta runt, back to Orbit. */

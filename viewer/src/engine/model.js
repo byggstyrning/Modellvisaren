@@ -203,6 +203,13 @@ export function wrapModel(model, engine) {
     get box() {
       return model.box;
     },
+    /**
+     * Fragments is still at work on it: not set up yet, a view update in its worker, or tile
+     * requests not yet answered (FragmentsModel.isBusy, @thatopen/fragments 3.4.8).
+     */
+    get busy() {
+      return Boolean(model.isBusy);
+    },
 
     /**
      * What is under the CLIENT pixel (x, y): `{ point, normal, localId }`, or
