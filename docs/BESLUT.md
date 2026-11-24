@@ -991,4 +991,13 @@ viewer is to move onto this library). Behaviour only: StreamBIM's code was read 
   - the fit and the near and far planes take the drawings' box with the elements' (`annotations.box()`): with
     few elements, text and lines beyond the elements' box were cut off.
 
+- **What a host needs to run its own viewers on this one** (user, same day: the project hub moves all its 3D
+  viewers onto the library). `origin` fixes the world origin (MV-1: `[0, 0, 0]` makes the scene the IFC frame
+  turned Y up, as the hub keeps its homes and BCF points); `isolate(guids, { ghost })` draws the rest see-through
+  (MV-3; the button and every other path isolate plainly and clear the ghost); `onRender` / `requestRender`,
+  `onCameraMove` / `onCameraRest` (MV-4, for a host's markers); `itemsOfGuids`, `pickAt`, `cutThrough`,
+  `sectionBoxAround`, `clearSections` / `sectionCount`; the open's id on a selected item; and, marked advanced,
+  `getFragmentsModel`, `renderer` and `controls`. An open with `keepView` shows the tools too (a host that
+  places the camera opens everything that way).
+
 Not done: StreamBIM's third, aerial mode.

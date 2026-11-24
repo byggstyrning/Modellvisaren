@@ -106,6 +106,12 @@ export interface ViewerOptions {
    * theirs. "auto" (the default): the file's colours, black and white swapped on the dark theme.
    */
   annotationInk?: string;
+  /**
+   * A FIXED world origin, `[x, y, z]` metres (Y up): every model is placed at its IFC placement
+   * turned Y up, N(X, Y, Z) = (X, Z, -Y), plus this, whatever opens first. `[0, 0, 0]` makes the scene
+   * the IFC placement frame. Without it the first model's own coordinates are the origin.
+   */
+  origin?: readonly [number, number, number];
   /** A right click opens the viewer's menu: section here, box, isolate, hide, zoom, show all (default true). */
   contextMenu?: boolean;
 }
@@ -147,6 +153,8 @@ export interface PropertyGroup {
 
 /** A picked element's properties, as the viewer reads them. */
 export interface Item {
+  /** The id of the open it is in (as given to open), on a "select" event. */
+  model?: string | number | null;
   localId: number;
   /** The IFC class, upper case (IFCWALL). */
   category: string;
@@ -245,6 +253,28 @@ export interface Viewer {
   goHome(options?: { animate?: boolean }): boolean;
   /** The drawings' ink (see `annotationInk`): a CSS colour, or null / "auto" for the file's colours on the theme. */
   setAnnotationInk(colour: string | null): void;
+  /** Calls `listener` just before each frame is drawn, for a host's overlays that follow the camera. Returns a function that stops it. */
+  onRender(listener: () => void): () => void;
+  /** Asks for a frame after the host changed something in the scene. */
+  requestRender(): void;
+  /** The elements as the properties pane shows them, by GlobalId (the first shown model holding each). Selects nothing. */
+  itemsOfGuids(guids: readonly string[]): Promise<Map<string, Item>>;
+  /** Calls `listener` on every camera move. Returns a function that stops it. */
+  onCameraMove(listener: () => void): () => void;
+  /** Calls `listener` when the camera comes to rest after a move. Returns a function that stops it. */
+  onCameraRest(listener: () => void): () => void;
+  /** @thatopen/fragments' own model of an open, for queries this API does not make. Advanced. */
+  getFragmentsModel(id: string | number): unknown | null;
+  /** What is under the client pixel (x, y): point and normal (scene), GlobalId, the open's id. Selects nothing. */
+  pickAt(clientX: number, clientY: number): Promise<{ point: [number, number, number]; normal: [number, number, number] | null; guid: string; model: string | number | null; localId: number | null } | null>;
+  /** A face cut through `point`, square to `normal` (scene), its arrow there; `add` keeps the cuts already on. */
+  cutThrough(hit: { point: readonly [number, number, number]; normal: readonly [number, number, number] | null }, options?: { add?: boolean }): void;
+  /** The section box at an extent (scene), as given; `frame` also moves the view onto it. */
+  sectionBoxAround(extent: { min: readonly [number, number, number]; max: readonly [number, number, number] }, options?: { frame?: boolean }): boolean;
+  /** Takes every cut off (not the section box). */
+  clearSections(): void;
+  /** How many cuts are on (the active one and those kept by "+"). */
+  readonly sectionCount: number;
   /** Draws again what the right-click menu's Dölj hid. */
   clearHidden(): Promise<void>;
   /** What the right-click menu's Dölj hid, by GlobalId. A close() forgets it. */
@@ -271,8 +301,11 @@ export interface Viewer {
   /** The elements' boxes in the scene, by GlobalId, from every model. */
   boxesOfGuids(guids: readonly string[]): Promise<Map<string, { min: [number, number, number]; max: [number, number, number] }>>;
   readonly sectionBoxOn: boolean;
-  /** Draws only these elements (the tool's Isolera, from code), on top of showOnlyGuids and the filter; null draws the rest again. */
-  isolate(guids: readonly string[] | null): Promise<void>;
+  /**
+   * Draws only these elements (the tool's Isolera, from code), on top of showOnlyGuids and the filter; null draws
+   * the rest again. `ghost` (0..1): the rest is drawn see-through at that opacity, as context, instead of hidden.
+   */
+  isolate(guids: readonly string[] | null, options?: { ghost?: number | null }): Promise<void>;
   /** The isolated elements, by GlobalId, or null. */
   readonly isolated: readonly string[] | null;
   clearSelection(): Promise<void>;
@@ -284,6 +317,10 @@ export interface Viewer {
   readonly scene: ThreeModule.Scene;
   readonly camera: ThreeModule.Camera;
   readonly canvas: HTMLCanvasElement;
+  /** three's WebGLRenderer. Advanced: the viewer sets its clipping planes and draws on demand (requestRender). */
+  readonly renderer: ThreeModule.WebGLRenderer;
+  /** camera-controls. Advanced: the viewer changes its buttons and limits by navigation mode. */
+  readonly controls: unknown;
   /** Frees the WebGL context and the workers and removes the viewer from its container. */
   destroy(): Promise<void>;
   /** Unstable internals for tests. Not part of the API. */

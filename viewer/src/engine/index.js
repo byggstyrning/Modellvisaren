@@ -30,7 +30,7 @@ import { LOOK_DISTANCE, lookSpeeds, polarRange } from "../look.js";
  * or autoSetWasm, which fetch them from unpkg.com, and the viewer is offline
  * by design (BESLUT 5).
  */
-export function createEngine(container, { assets }) {
+export function createEngine(container, { assets, origin = null }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
@@ -491,6 +491,12 @@ export function createEngine(container, { assets }) {
     get camera() {
       return world.camera.three;
     },
+    /** three's WebGLRenderer (for a host that draws its own objects with clipping and stencils). */
+    get renderer() {
+      return renderer.three;
+    },
+    /** camera-controls, as the viewer drives it. */
+    controls,
     /** The canvas the view is drawn on. */
     canvas,
 
@@ -506,6 +512,14 @@ export function createEngine(container, { assets }) {
      */
     async load(bytes, modelId) {
       fragments.core.settings.autoCoordinate = true;
+      // A FIXED world origin (the `origin` option, MV-1): fragments puts every model at
+      // its IFC placement turned Y up plus this, whatever opens first. Left alone, the
+      // first model to finish loading becomes the origin, and the library forgets it
+      // when its list empties. A host that keeps points in the IFC frame (homes, BCF
+      // viewpoints, plan overlays) gives [0, 0, 0] and the scene IS that frame.
+      if (origin && fragments.core.baseCoordinates === null) {
+        fragments.core.baseCoordinates = [origin[0], origin[1], origin[2], 1, 0, 0, 0, 1, 0];
+      }
       // The camera from the start: fragments warns of a model drawn before it has one, and does not cull it until then.
       const model = await fragments.core.load(bytes.slice(), { modelId, camera: world.camera.three });
       // Fragments MOVES a second model into the first one's coordinates; its
@@ -691,9 +705,15 @@ export function createEngine(container, { assets }) {
     /** The size of the drawing buffer in device pixels. */
     drawingSize: () => renderer.three.getDrawingBufferSize(new THREE.Vector2()),
 
-    /** Calls `listener` on every camera move, as it happens. */
+    /** Calls `listener` on every camera move, as it happens. The function returned stops it. */
     onCameraMove(listener) {
       controls.addEventListener("update", listener);
+      return () => controls.removeEventListener("update", listener);
+    },
+    /** Calls `listener` when the camera comes to rest. The function returned stops it. */
+    onCameraRest(listener) {
+      controls.addEventListener("rest", listener);
+      return () => controls.removeEventListener("rest", listener);
     },
     /** Lets the mouse orbit, pan and zoom, or not (while the cut's arrow is dragged). */
     setCameraEnabled(on) {

@@ -170,7 +170,14 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
-  const engine = createEngine(stage, { assets });
+  // A fixed origin only as three finite numbers: anything else would place the models at NaN.
+  const origin = Array.isArray(options.origin) && options.origin.length === 3 && options.origin.every((v) => Number.isFinite(Number(v)))
+    ? options.origin.map(Number)
+    : null;
+  if (options.origin !== undefined && options.origin !== null && !origin) {
+    console.warn("Modellvisaren: origin must be [x, y, z], three finite numbers; ignored", options.origin);
+  }
+  const engine = createEngine(stage, { assets, origin });
 
   /**
    * A colour from the theme's tokens (viewer.css): the accent for the cut,
@@ -721,6 +728,9 @@ export function createViewer(container, options = {}) {
     // The cut's range was the box of the models before this one: it starts over.
     if (!source.keepView) {
       section.reset();
+    } else {
+      // A host that places the camera itself opens everything with keepView: the tools show all the same.
+      section.reveal();
     }
     debug.stage = "opened";
     return true;
@@ -784,10 +794,28 @@ export function createViewer(container, options = {}) {
     return task;
   };
 
+  /**
+   * GHOSTED isolation (isolate(guids, { ghost })): what Isolera leaves out is drawn
+   * see-through at this opacity instead of hidden, so the rest stays as context (MV-3).
+   * Null: left out is hidden.
+   */
+  let ghostOpacity = null;
+  /** The colour the ghosted context is drawn in. */
+  const GHOST = "#b4b9c2";
+
   /** The host's colours on a model, by GlobalId; a selected item stays drawn as selected. */
   async function applyColours(entry) {
     const { model } = entry;
     const groups = [];
+    // The ghosted context first: the host's colours below win on the elements they name.
+    const alone = section?.isolated;
+    if (alone && ghostOpacity !== null) {
+      const kept = new Set(await model.localIdsOf(alone));
+      const ghosted = (await model.drawnIds()).filter((id) => !kept.has(id));
+      if (ghosted.length > 0) {
+        groups.push({ ids: ghosted, colour: GHOST, opacity: ghostOpacity });
+      }
+    }
     for (const { guids, colour, opacity } of !colourModels || colourModels.includes(entry.id) ? guidColours : []) {
       const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
       if (ids.length > 0) {
@@ -838,9 +866,9 @@ export function createViewer(container, options = {}) {
             }
           }
         }
-        // Isolera, on top of it all: of what would be drawn, only these.
+        // Isolera, on top of it all: of what would be drawn, only these (ghosted: all, the rest see-through).
         const alone = section?.isolated;
-        if (alone) {
+        if (alone && ghostOpacity === null) {
           const kept = new Set(await model.localIdsOf(alone));
           for (const id of await model.drawnIds()) {
             if (!kept.has(id)) {
@@ -953,11 +981,22 @@ export function createViewer(container, options = {}) {
       isolateButton.disabled = !isolated && target().length === 0;
       isolateButton.classList.toggle("on", Boolean(isolated));
     };
-    function isolate(guids) {
+    /**
+     * `ghost` (0..1, from the host's isolate): the rest drawn see-through instead of hidden.
+     * Every other path (the button, the menu, a new target, a reset) isolates plainly, so the
+     * ghost goes with it; the colours are always drawn again, so no ghost paint is left over.
+     */
+    function isolate(guids, ghost = null) {
       isolated = guids && guids.length > 0 ? [...guids] : null;
+      ghostOpacity = isolated && Number.isFinite(ghost) ? Math.min(1, Math.max(0, ghost)) : null;
       refreshBox();
       emit("isolate", { guids: isolated });
-      return inTurn(() => applyVisibility());
+      return inTurn(async () => {
+        await applyVisibility();
+        for (const entry of models.values()) {
+          await applyColours(entry);
+        }
+      });
     }
     /** The arrow lit or not; the view draws on demand, so a frame is asked for. */
     const hot = (on) => {
@@ -1193,6 +1232,11 @@ export function createViewer(container, options = {}) {
         return false;
       }
       const extent = extentAround({ min: around.min.toArray(), max: around.max.toArray() }, options.boxMargin ?? 1, options.boxTop, options.boxBottom);
+      return boxTo(extent, true);
+    }
+
+    /** The box at `extent` (`{ min, max }`, scene), as it is: its planes and outline; `frame` moves the view onto it. */
+    function boxTo(extent, frame = false) {
       boxExtent.min.fromArray(extent.min);
       boxExtent.max.fromArray(extent.max);
       if (!boxOn) {
@@ -1212,7 +1256,9 @@ export function createViewer(container, options = {}) {
         tool.classList.add("boxing");
       }
       showExtent();
-      engine.frame(boxExtent);
+      if (frame) {
+        engine.frame(boxExtent);
+      }
       refreshBox();
       return true;
     }
@@ -1452,6 +1498,7 @@ export function createViewer(container, options = {}) {
       off,
       takeClick,
       cutThrough,
+      get count() { return (direction ? 1 : 0) + kept.length; },
       get armed() { return armed; },
       disarm: () => arm(false),
       boxOff,
@@ -1473,6 +1520,7 @@ export function createViewer(container, options = {}) {
         refreshBox();
       },
       boxAround,
+      boxTo,
       /** The theme changed: the cut in the new accent. */
       retint() {
         gizmo.setAccent(accent());
@@ -1487,7 +1535,13 @@ export function createViewer(container, options = {}) {
         boxOff();
         off();
         isolated = null;
+        ghostOpacity = null;
         refreshBox();
+        tool.hidden = false;
+        rail.hidden = false;
+      },
+      /** A model is in: the tool and the rail show (nothing else changes). */
+      reveal() {
         tool.hidden = false;
         rail.hidden = false;
       },
@@ -1497,6 +1551,7 @@ export function createViewer(container, options = {}) {
         boxOff();
         off();
         isolated = null;
+        ghostOpacity = null;
         refreshBox();
         tool.hidden = true;
         rail.hidden = true;
@@ -1543,6 +1598,8 @@ export function createViewer(container, options = {}) {
       return;
     }
     item.file = models.get(target.model.modelId)?.name ?? "";
+    // Which open it is in, by the id the host gave it (the file name can repeat).
+    item.model = models.get(target.model.modelId)?.id ?? null;
     section.selected(item.guid || null);
     emit("select", { item });
   }
@@ -2680,8 +2737,8 @@ export function createViewer(container, options = {}) {
      * Draws only the elements `guids` (the tool's Isolera, from code), on top of showOnlyGuids, the
      * filter and the IfcSpace setting; null draws the rest again. A close() forgets it.
      */
-    isolate(guids) {
-      return section.isolate(guids);
+    isolate(guids, { ghost = null } = {}) {
+      return section.isolate(guids, ghost);
     },
     /** The isolated elements, by GlobalId, or null. */
     get isolated() {
@@ -2754,8 +2811,117 @@ export function createViewer(container, options = {}) {
     get scene() {
       return engine.scene;
     },
+    /**
+     * Calls `listener` just before each frame is drawn (frames are drawn on demand: a
+     * camera move, a change). For a host's own overlays (markers, labels) that follow
+     * the camera. The function returned stops it.
+     */
+    onRender(listener) {
+      return engine.onBeforeFrame(() => {
+        try {
+          listener();
+        } catch (error) {
+          console.error("onRender", error);
+        }
+      });
+    },
+    /** Asks for a frame: after a host changed something it draws in the scene. */
+    requestRender() {
+      engine.requestRender();
+    },
+    /** Calls `listener` on every camera move, as it happens (a drag, the wheel, a glide). Returns a function that stops it. */
+    onCameraMove(listener) {
+      return engine.onCameraMove(listener);
+    },
+    /** Calls `listener` when the camera comes to rest after a move. Returns a function that stops it. */
+    onCameraRest(listener) {
+      return engine.onCameraRest(listener);
+    },
+    /**
+     * @thatopen/fragments' own FragmentsModel of the open `id`, for queries this API does
+     * not make (getItemsData and the like), or null. Advanced: it is the library's
+     * fragments version (3.4.x), and changing what it draws bypasses the viewer.
+     */
+    getFragmentsModel(id) {
+      for (const entry of models.values()) {
+        if (entry.id === id) {
+          return entry.model.raw ?? null;
+        }
+      }
+      return null;
+    },
+    /**
+     * The elements `guids` as the properties pane shows them (attributes, property sets,
+     * the file), by GlobalId, from the first shown model holding each. Selects nothing.
+     */
+    async itemsOfGuids(guids) {
+      const out = new Map();
+      const left = new Set(guids);
+      for (const entry of models.values()) {
+        if (!entry.model.shown || left.size === 0) {
+          continue;
+        }
+        const wanted = [...left];
+        const ids = await entry.model.localIdsOf(wanted);
+        const found = ids.map((id, i) => [id, wanted[i]]).filter(([id]) => id !== null && id !== undefined);
+        if (found.length === 0) {
+          continue;
+        }
+        const items = await entry.model.items(found.map(([id]) => id));
+        items.forEach((item, i) => {
+          if (item) {
+            item.file = entry.name;
+            out.set(found[i][1], item);
+            left.delete(found[i][1]);
+          }
+        });
+      }
+      return out;
+    },
+    /**
+     * What is under the CLIENT pixel (x, y): `{ point, normal, guid, model }` (scene
+     * coordinates; `model` the open's id; `guid` "" on a scan's point), or null. Selects nothing.
+     */
+    async pickAt(clientX, clientY) {
+      const hit = await surfaceUnder({ clientX, clientY });
+      if (!hit) {
+        return null;
+      }
+      let guid = "";
+      let model = null;
+      if (hit.model && models.has(hit.model.modelId)) {
+        model = models.get(hit.model.modelId).id;
+        const [item] = await hit.model.items([hit.localId]);
+        guid = item?.guid ?? "";
+      }
+      return { point: hit.point.toArray(), normal: hit.normal ? hit.normal.toArray() : null, guid, model, localId: hit.localId ?? null };
+    },
+    /** A face cut through `point` (`[x, y, z]`, scene) square to `normal`, its arrow there; `add` keeps the cuts already on. */
+    cutThrough({ point, normal }, { add = false } = {}) {
+      section.cutThrough({ point: new THREE.Vector3(...point), normal: normal ? new THREE.Vector3(...normal) : null }, add);
+    },
+    /** The section box at an extent (`{ min, max }`, scene), as given: a storey's band, say. `frame` also moves the view onto it. */
+    sectionBoxAround(extent, { frame = false } = {}) {
+      return section.boxTo({ min: [...extent.min], max: [...extent.max] }, frame);
+    },
+    /** Takes every cut off (Plan, face cuts and the ones kept); the section box is clearSectionBox's. */
+    clearSections() {
+      section.off();
+    },
+    /** How many cuts are on: the active one and the ones kept by "+" (not the box). */
+    get sectionCount() {
+      return section.count;
+    },
     get camera() {
       return engine.camera;
+    },
+    /** three's WebGLRenderer. Advanced: the viewer sets its clipping planes and draws on demand (requestRender). */
+    get renderer() {
+      return engine.renderer;
+    },
+    /** camera-controls. Advanced: the viewer changes its buttons and limits by navigation mode. */
+    get controls() {
+      return engine.controls;
     },
     get canvas() {
       return engine.canvas;
