@@ -937,6 +937,9 @@ export function createViewer(container, options = {}) {
     const kept = [];
     /** Where the active cut's arrow stands: the clicked point of a face cut (THREE.Vector3), else null (the middle). */
     let anchor = null;
+    /** The active cut's id; each kept one carries its own. */
+    let activeId = null;
+    let nextCutId = 1;
     /** The active cut's name ("plan", "face") or null. */
     let mode = null;
     let direction = null;
@@ -1077,6 +1080,8 @@ export function createViewer(container, options = {}) {
      * middle without one.
      */
     function place(name, along, offset, at = null) {
+      // Every cut placed is a new one, with an id of its own (getCuts, removeCut).
+      activeId = `cut-${nextCutId++}`;
       span = cutRange(along, boxOf());
       direction = along;
       anchor = at ? at.clone() : null;
@@ -1113,8 +1118,77 @@ export function createViewer(container, options = {}) {
       const own = createGizmo(engine.overlay, accent());
       own.place(direction, offset, boxOfAll(), anchor);
       own.fitToView(engine.camera, canvas.clientHeight);
-      kept.push({ plane, direction, offset, span, flipped, anchor, gizmo: own });
+      kept.push({ plane, direction, offset, span, flipped, anchor, gizmo: own, id: activeId });
       engine.setCut(plane, true);
+    }
+
+    /** The cuts on, by id: the active one first, the side cut away being where `normal` points from `point`. */
+    function cuts() {
+      const one = (id, d, s, f, at) => {
+        const n = f ? d.map((v) => -v) : [...d];
+        const p = at ? at.clone().addScaledVector(new THREE.Vector3(...d), s - at.dot(new THREE.Vector3(...d))) : new THREE.Vector3(...d).multiplyScalar(s);
+        return { id, normal: n.map((v) => v + 0), point: p.toArray() };
+      };
+      const out = [];
+      if (direction) {
+        out.push(one(activeId, direction, offset, flipped, anchor));
+      }
+      for (const k of kept) {
+        out.push(one(k.id, k.direction, k.offset, k.flipped, k.anchor));
+      }
+      return out;
+    }
+
+    /**
+     * A cut exactly where the host says (a BCF viewpoint's planes): what lies on the side
+     * `normal` points to from `point` is cut away. `add` keeps the cuts already on. Its id.
+     */
+    function addCut(normal, point, add = true) {
+      if (models.size === 0 && pointClouds.clouds.size === 0) {
+        return null;
+      }
+      boxOff();
+      arm(false);
+      if (add && direction) {
+        keep();
+      } else {
+        dropKept();
+      }
+      const n = new THREE.Vector3(...normal).normalize();
+      const at = new THREE.Vector3(...point);
+      place("face", n.toArray(), n.dot(at), at);
+      return activeId;
+    }
+
+    /** Takes the cut `id` off; the active one gives way to the last kept, if any. */
+    function removeCut(id) {
+      if (id === activeId && direction) {
+        const last = kept.pop();
+        if (!last) {
+          off();
+          return true;
+        }
+        engine.setCut(last.plane, false);
+        last.gizmo.dispose();
+        direction = last.direction;
+        span = last.span;
+        flipped = last.flipped;
+        anchor = last.anchor;
+        activeId = last.id;
+        moveTo(last.offset);
+        refreshAdd();
+        return true;
+      }
+      const index = kept.findIndex((k) => k.id === id);
+      if (index < 0) {
+        return false;
+      }
+      const [one] = kept.splice(index, 1);
+      engine.setCut(one.plane, false);
+      one.gizmo.dispose();
+      refreshAdd();
+      engine.update();
+      return true;
     }
 
     /** Takes the kept cuts off (the active one is off()'s). */
@@ -1131,6 +1205,7 @@ export function createViewer(container, options = {}) {
     function activate(index) {
       const [one] = kept.splice(index, 1);
       keep();
+      activeId = one.id;
       engine.setCut(one.plane, false);
       one.gizmo.dispose();
       direction = one.direction;
@@ -1340,6 +1415,7 @@ export function createViewer(container, options = {}) {
       direction = null;
       gizmo.hide();
       anchor = null;
+      activeId = null;
       engine.setCut(cut, false);
       tool.classList.remove("active");
       mark(armed ? "face" : null);
@@ -1499,6 +1575,9 @@ export function createViewer(container, options = {}) {
       off,
       takeClick,
       cutThrough,
+      cuts,
+      addCut,
+      removeCut,
       get count() { return (direction ? 1 : 0) + kept.length; },
       get armed() { return armed; },
       disarm: () => arm(false),
@@ -2051,8 +2130,10 @@ export function createViewer(container, options = {}) {
         return first !== null;
       },
       async click(event) {
+        const before = first;
         const hit = await surfaceUnder(event);
-        if (!hit) {
+        // Measuring turned off, or another click answered first, while this one was asked: dropped.
+        if (!hit || !on || first !== before) {
           return;
         }
         const p = hit.point.clone();
@@ -3019,6 +3100,26 @@ export function createViewer(container, options = {}) {
     /** Takes away every length measured, and a half-made one. */
     clearMeasurements() {
       measure.clear();
+    },
+    /**
+     * A cut exactly where given (a BCF viewpoint's clipping planes): what lies on the side
+     * `normal` points to from `point` (scene) is cut away. `add` (default true) keeps the cuts
+     * already on. Returns its id, or null with nothing open.
+     */
+    addCut({ normal, point }, { add = true } = {}) {
+      return section.addCut(normal, point, add);
+    },
+    /** Takes one cut off, by id (getCuts, addCut). */
+    removeCut(id) {
+      return section.removeCut(id);
+    },
+    /** The cuts on, as addCut takes them: `[{ id, normal, point }]`, the active one first (not the section box). */
+    getCuts() {
+      return section.cuts();
+    },
+    /** The view as a PNG data URL, drawn now (a BCF snapshot). */
+    capture() {
+      return engine.capture();
     },
     /** Takes every cut off (Plan, face cuts and the ones kept); the section box is clearSectionBox's. */
     clearSections() {

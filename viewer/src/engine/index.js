@@ -573,6 +573,12 @@ export function createEngine(container, { assets, origin = null }) {
     },
     /** Asks for a frame after the viewer changed something it draws itself (the cut, a label's colour). */
     requestRender,
+    /** Draws a frame now and reads it as a PNG data URL, in the same task (no preserved buffer needed). */
+    capture() {
+      renderer.needsUpdate = true;
+      renderer.update();
+      return canvas.toDataURL("image/png");
+    },
     /** The viewer's tools, drawn on top of the model (the cut's outline and arrow). */
     overlay,
     /** What has been drawn so far, for the bench: frames, overlays, LOD meshes on screen. */

@@ -1454,6 +1454,33 @@ try {
     return `${out.event.length.toFixed(3)} m between two clicks, cleared`;
   });
 
+  await check("lib-cuts-by-id", "addCut puts a cut exactly where given (BCF planes), getCuts reads them back, removeCut takes one off; capture draws a PNG (BESLUT 28)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      b.clearSections();
+      const first = b.addCut({ normal: [1, 0, 0], point: [3, 1, -2] }, { add: false });
+      const second = b.addCut({ normal: [0, -1, 0], point: [0, 0.5, 0] });
+      const listed = b.getCuts();
+      const planes = b.debug.engine.clippingPlanes().length;
+      const removed = b.removeCut(first);
+      const left = b.getCuts();
+      const png = b.capture();
+      b.clearSections();
+      return { first, second, listed, planes, removed, left, png: png.slice(0, 22), pngLength: png.length, after: b.getCuts().length };
+    });
+    const byId = new Map(out.listed.map((c) => [c.id, c]));
+    const a = byId.get(out.first);
+    const b = byId.get(out.second);
+    expect(out.listed.length === 2 && a && b, `cuts listed: ${JSON.stringify(out.listed)}`);
+    expect(a.normal.join() === "1,0,0" && Math.abs(a.point[0] - 3) < 1e-9, `the first cut came back as ${JSON.stringify(a)}`);
+    expect(b.normal.join() === "0,-1,0" && Math.abs(b.point[1] - 0.5) < 1e-9, `the second cut came back as ${JSON.stringify(b)}`);
+    expect(out.planes === 2, `${out.planes} clipping planes with two cuts`);
+    expect(out.removed && out.left.length === 1 && out.left[0].id === out.second, `after removing the first: ${JSON.stringify(out.left)}`);
+    expect(out.png === "data:image/png;base64," && out.pngLength > 1000, `capture gave ${out.png} (${out.pngLength} chars)`);
+    expect(out.after === 0, "clearSections left cuts");
+    return `two exact cuts, one removed, a ${out.pngLength}-char PNG`;
+  });
+
   await check("lib-isolate-ghost", "isolate(guids, { ghost }) keeps the rest drawn, see-through; a plain isolate (the button) hides it again, the ghost gone (BESLUT 28)", async () => {
     const out = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
