@@ -35,7 +35,7 @@ import { LOOK_DISTANCE, polarRange } from "../look.js";
  * the screen's 2. Fragments' default LOD was tried with it and made it worse: the same
  * model that opened before was stopped while opening.
  */
-export function createEngine(container, { assets, lowMemory = false }) {
+export function createEngine(container, { assets, lowMemory = false, tileCacheBytes = 0 }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
@@ -441,6 +441,9 @@ export function createEngine(container, { assets, lowMemory = false }) {
       // stopped. ALL_GEOMETRY still culls what is
       // out of view or too small to see; it only drops the boxes.
       await model.setLodMode(LodMode.ALL_GEOMETRY);
+      if (tileCacheBytes > 0) {
+        capTileCache(model, tileCacheBytes);
+      }
       // The cut has to reach the worker too: it culls and RAYCASTS with the
       // planes it is given here, and without them a click lands on what is
       // cut away.
@@ -581,3 +584,32 @@ export function createEngine(container, { assets, lowMemory = false }) {
   };
   return engine;
 }
+
+/**
+ * Caps fragments' cache of geometry that is NOT on screen at `bytes` for all models together.
+ *
+ * Fragments sizes that cache from the screen: width x height x pixelRatio^2 x 200 bytes, at most
+ * 1 GB (GPU.estimateCapacity in @thatopen/fragments 3.4.8, FragmentsModels/src/utils/misc/gpu.mjs),
+ * and splits it between a model's threads. On an iPad 10 that is ~770 MB, kept in the page, on top
+ * of what is drawn - and the page is stopped by iOS at ~2.7 GB (measured 2026-11-24). Visible
+ * geometry is never evicted, so a smaller cache only means re-streaming when the camera returns.
+ *
+ * Fragments exposes no setting for it: the budget is put on every view request the model's view
+ * manager builds (ViewManager.newView -> view.graphicThreshold). A fragments version without that
+ * method leaves the cache as it is and says so.
+ */
+function capTileCache(model, bytes) {
+  const views = model._viewManager;
+  if (!views || typeof views.newView !== "function") {
+    console.warn("tileCacheBytes: this fragments version has no ViewManager.newView; the cache is not capped");
+    return;
+  }
+  const newView = views.newView.bind(views);
+  views.newView = (frustum, fov, target) => {
+    const view = newView(frustum, fov, target);
+    const threads = Math.max(1, target?.threads?.activeThreadCount ?? 1);
+    view.graphicThreshold = Math.min(view.graphicThreshold, bytes / threads);
+    return view;
+  };
+}
+
