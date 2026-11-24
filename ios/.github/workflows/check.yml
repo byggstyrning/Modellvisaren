@@ -5,6 +5,8 @@ name: check
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   app:
     runs-on: macos-latest
@@ -52,8 +54,9 @@ jobs:
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Modellvisaren-unsigned.ipa" Payload)
           ls -la "$GITHUB_WORKSPACE/Modellvisaren-unsigned.ipa"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Modellvisaren-unsigned
-          path: Modellvisaren-unsigned.ipa
-          retention-days: 14
+      - name: Keep the .ipa as a release file (artifact storage is shared and often full)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view sideload >/dev/null 2>&1 || gh release create sideload --title "Sideload build" --notes "Unsigned device build of the app; replaced on every push."
+          gh release upload sideload Modellvisaren-unsigned.ipa --clobber
