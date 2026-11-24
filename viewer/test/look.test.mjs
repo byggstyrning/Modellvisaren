@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PITCH_LIMIT, isTyping, lookDirection, orbitDistance, panMetres, polarRange, unit, wheelStep } from "../src/look.js";
+import { FAST, LOOK_TURN, keySpeed, moveDirection, PITCH_LIMIT, isTyping, lookDirection, lookSpeeds, orbitDistance, panMetres, polarRange, unit, wheelStep, wheelStepToward } from "../src/look.js";
 
 const close = (a, b, within = 1e-9) => assert.ok(Math.abs(a - b) <= within, `${a} is not within ${within} of ${b}`);
 const closeAll = (a, b, within = 1e-9) => a.forEach((x, i) => close(x, b[i], within));
@@ -67,4 +67,41 @@ test("keys typed into an input, a list, a text area or editable text are not sho
   assert.equal(isTyping({ tagName: "DIV", isContentEditable: true }), true);
   assert.equal(isTyping({ tagName: "CANVAS" }), false);
   assert.equal(isTyping(null), false);
+});
+
+test("a drag across the view turns it LOOK_TURN, both ways, whatever the view's shape (StreamBIM's walk camera)", () => {
+  const { azimuth, polar } = lookSpeeds(1600, 800);
+  // camera-controls turns 2π x speed for a drag the view's HEIGHT.
+  assert.ok(Math.abs(2 * Math.PI * polar - LOOK_TURN) < 1e-12);
+  assert.ok(Math.abs(2 * Math.PI * azimuth * (1600 / 800) - LOOK_TURN) < 1e-12);
+  // Positive: the view turns the way it is dragged.
+  assert.ok(azimuth > 0 && polar > 0);
+  assert.deepEqual(lookSpeeds(0, 0), { azimuth: polar, polar });
+});
+
+test("the wheel goes a fifth of the way to what is under the cursor, and a notch back comes home", () => {
+  assert.equal(wheelStepToward(-1, 10, 20), 2);
+  const back = wheelStepToward(1, 8, 20);
+  assert.ok(Math.abs(back + 2) < 1e-12);
+  // Near a wall it slows down; it never goes through.
+  assert.ok(wheelStepToward(-1, 0.5, 20) < 0.5);
+  // Nothing under the cursor: the model-sized step.
+  assert.equal(wheelStepToward(-1, null, 20), wheelStep(-1, 20));
+  assert.equal(wheelStepToward(0, 10, 20), 0);
+});
+
+test("the keys: as fast as what is ahead is far, Shift 2.2 times, never stuck at a wall", () => {
+  assert.equal(keySpeed(10, 50), 10);
+  assert.equal(keySpeed(10, 50, true), 10 * FAST);
+  assert.equal(keySpeed(0.01, 50), 0.3);
+  // Nothing ahead: 30 m/s, less in a small model.
+  assert.equal(keySpeed(null, 200), 30);
+  assert.equal(keySpeed(null, 10), 5);
+});
+
+test("held keys sum into one direction, opposites cancel", () => {
+  assert.deepEqual(moveDirection(["KeyW", "KeyD"]), [1, 0, 1]);
+  assert.deepEqual(moveDirection(["KeyW", "ArrowUp"]), [0, 0, 1]);
+  assert.deepEqual(moveDirection(["KeyA", "KeyD", "PageUp"]), [0, 1, 0]);
+  assert.deepEqual(moveDirection(["KeyX"]), [0, 0, 0]);
 });
