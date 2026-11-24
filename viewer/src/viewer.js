@@ -250,11 +250,21 @@ export function createViewer(container, options = {}) {
   /**
    * The box around every model and point cloud shown (around them all when none
    * is; empty with none open). A cloud counts by its fit box, which leaves its
-   * stray points out (a scanner's reflections metres away), unless `whole`.
+   * stray points out (a scanner's reflections metres away), unless `whole`. A
+   * model counts with its drawn annotations when they are shown: a model of few
+   * elements whose text and lines reach past them is fitted, and fenced in,
+   * around those too.
    */
   function boxOfAll({ whole = false } = {}) {
+    const withAnnotations = ({ model, annotations }) => {
+      const box = model.box.clone();
+      if (annotations?.group.visible && annotations.box && !annotations.box.isEmpty()) {
+        box.union(annotations.box);
+      }
+      return box;
+    };
     const all = [
-      ...[...models.values()].map(({ model }) => ({ shown: model.shown, box: () => model.box })),
+      ...[...models.values()].map((entry) => ({ shown: entry.model.shown, box: () => withAnnotations(entry) })),
       ...[...pointClouds.clouds.values()].map((cloud) => ({ shown: cloud.visible, box: () => pointClouds.boxOf(cloud, { fit: !whole }) })),
     ];
     const shown = all.filter((entry) => entry.shown);
