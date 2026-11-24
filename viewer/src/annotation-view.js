@@ -11,7 +11,9 @@
  *
  * Widths are lengths in the model, as IfcCurveStyle gives them, so a line is as
  * wide on screen as it is on the drawing at the zoom shown, and never thinner
- * than a pixel (three's fat lines, their width set for each frame).
+ * than a pixel nor wider than MAX_PIXELS (three's fat lines, their width in
+ * pixels worked out per vertex from its depth: metreWideLines). A line with no
+ * width given is drawn DEFAULT_WIDTH wide.
  *
  * On the dark theme the file's black and white change places, as in a CAD
  * program: a drawing made for paper is black on white. (A text on a
@@ -35,6 +37,12 @@ export const MAX_LABELS = 20000;
 const COLOUR = "#ff7a1a";
 /** The widest a line is drawn, in pixels, however near. */
 const MAX_PIXELS = 24;
+/**
+ * The width (metres in the model) of a line whose IfcCurveStyle gives none, or
+ * that has no style: a thin pen, 0.18 mm on paper at 1:100 (the converter's own
+ * fallback pen), so such lines keep their weight against styled ones as you zoom.
+ */
+export const DEFAULT_WIDTH = 0.018;
 
 /** Where the text's origin sits in its box, by IfcBoxAlignment. */
 function anchor(align) {
@@ -105,13 +113,29 @@ function label(t, material, theme) {
   return mesh;
 }
 
-/** Pixels per metre at a point, for the camera drawing now. */
-function pixelsPerMetre(camera, height, point) {
-  if (camera.isOrthographicCamera) {
-    return (height * camera.zoom) / Math.max(1e-9, camera.top - camera.bottom);
-  }
-  const distance = Math.max(0.5, camera.position.distanceTo(point));
-  return height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * distance);
+/**
+ * A fat-line material whose `linewidth` is metres in the model, not pixels:
+ * the width in pixels is worked out per vertex from that vertex's own depth
+ * (projectionMatrix[1][1] / w is pixels per metre over half the screen, for
+ * perspective and orthographic cameras alike), then kept between 1 and
+ * MAX_PIXELS. A drawing seen at a slant is thick where it is near and thin
+ * where it is far, as on a sheet; one width for a whole style, measured at its
+ * centre, was right only when looking straight at it.
+ */
+export function metreWideLines(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.maxPixels = { value: MAX_PIXELS };
+    shader.vertexShader = shader.vertexShader
+      .replace("void main() {", "uniform float maxPixels;\nvoid main() {")
+      .replace(
+        "offset *= linewidth;",
+        `float pixelsWide = linewidth * resolution.y * 0.5 * projectionMatrix[ 1 ][ 1 ]
+          / max( 1e-6, ( position.y < 0.5 ) ? clipStart.w : clipEnd.w );
+        offset *= clamp( pixelsWide, 1.0, maxPixels );`,
+      );
+  };
+  material.customProgramCacheKey = () => "metre-wide-lines";
+  return material;
 }
 
 /**
@@ -204,13 +228,13 @@ export function drawAnnotations(data, model, { theme = "dark" } = {}) {
     }
   }
   const size = new THREE.Vector2();
-  const centre = new THREE.Vector3();
   const lines = [];
   for (const [style, { positions, owners }] of strokes) {
-    const { colour = null, width = 0 } = data?.styles?.[style] ?? {};
+    const { colour = null, width: given = 0 } = data?.styles?.[style] ?? {};
+    const width = given > 0 ? given : DEFAULT_WIDTH;
     const geometry = new LineSegmentsGeometry();
     geometry.setPositions(positions);
-    const material = new LineMaterial({ linewidth: 1, toneMapped: false });
+    const material = metreWideLines(new LineMaterial({ linewidth: width, toneMapped: false }));
     if (colour) {
       ink(material, colour);
     } else {
@@ -220,14 +244,9 @@ export function drawAnnotations(data, model, { theme = "dark" } = {}) {
     object.userData.owners = owners;
     object.userData.width = width;
     object.renderOrder = 2;
-    object.onBeforeRender = (renderer, _scene, camera) => {
+    object.onBeforeRender = (renderer) => {
       renderer.getSize(size);
       material.resolution.set(size.x, size.y);
-      if (width > 0) {
-        geometry.boundingSphere ?? geometry.computeBoundingSphere();
-        centre.copy(geometry.boundingSphere.center).applyMatrix4(object.matrixWorld);
-        material.linewidth = Math.min(MAX_PIXELS, Math.max(1, width * pixelsPerMetre(camera, size.y, centre)));
-      }
     };
     lines.push(object);
     group.add(object);
@@ -263,6 +282,8 @@ export function drawAnnotations(data, model, { theme = "dark" } = {}) {
 
   return {
     group,
+    /** Around every line, fill and label, in the scene's frame (empty with none). */
+    box: new THREE.Box3().setFromObject(group),
     count: data?.annotations?.length ?? 0,
     labels,
     left,

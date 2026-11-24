@@ -197,3 +197,18 @@ test("ink: black and white change places on the dark theme only", () => {
   assert.deepEqual(inkOf([0, 0, 0], "light"), [0, 0, 0]);
   assert.equal(inkOf(null, "dark"), null);
 });
+
+test("line widths are metres, made pixels per vertex in three's fat-line shader", async () => {
+  const { LineMaterial } = await import("three/examples/jsm/lines/LineMaterial.js");
+  const { metreWideLines } = await import("../src/annotation-view.js");
+  const material = metreWideLines(new LineMaterial({ linewidth: 0.018 }));
+  const shader = { uniforms: {}, vertexShader: material.vertexShader };
+  material.onBeforeCompile(shader);
+  // A three upgrade that changes the shader text would leave widths as pixels: caught here.
+  assert.ok(shader.vertexShader.includes("pixelsWide"), "the width line was found and replaced");
+  assert.ok(!/offset \*= linewidth;/.test(shader.vertexShader));
+  assert.ok(shader.vertexShader.includes("uniform float maxPixels;"));
+  assert.equal(shader.uniforms.maxPixels.value, 24);
+  assert.equal(material.linewidth, 0.018);
+  assert.equal(material.customProgramCacheKey(), "metre-wide-lines");
+});
