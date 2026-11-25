@@ -72,10 +72,10 @@ test("keys typed into an input, a list, a text area or editable text are not sho
 test("a drag across the view turns it LOOK_TURN, both ways, whatever the view's shape (StreamBIM's walk camera)", () => {
   const { azimuth, polar } = lookSpeeds(1600, 800);
   // camera-controls turns 2π x speed for a drag the view's HEIGHT.
-  assert.ok(Math.abs(2 * Math.PI * polar - LOOK_TURN) < 1e-12);
-  assert.ok(Math.abs(2 * Math.PI * azimuth * (1600 / 800) - LOOK_TURN) < 1e-12);
-  // Positive: the view turns the way it is dragged.
-  assert.ok(azimuth > 0 && polar > 0);
+  assert.ok(Math.abs(2 * Math.PI * -polar - LOOK_TURN) < 1e-12);
+  assert.ok(Math.abs(2 * Math.PI * -azimuth * (1600 / 800) - LOOK_TURN) < 1e-12);
+  // Negative both ways: the drag takes the scene along (StreamBIM's walk camera).
+  assert.ok(azimuth < 0 && polar < 0);
   assert.deepEqual(lookSpeeds(0, 0), { azimuth: polar, polar });
 });
 

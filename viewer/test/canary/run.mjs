@@ -510,7 +510,7 @@ try {
     await settle(page, 600);
     const keyed = await state();
 
-    // A drag turns the camera where it stands: right looks right, up looks up, and never past 85°.
+    // A drag turns the camera where it stands, taking the scene along: right looks left, DOWN looks up, never past 85°.
     const drag = async (dx, dy, button = "left") => {
       await page.mouse.move(centre.x, centre.y);
       await page.mouse.down({ button });
@@ -521,12 +521,12 @@ try {
     };
     const turned = await drag(150, 0);
     expect(apart(turned.position, keyed.position) < 0.005, `turning moved the camera ${apart(turned.position, keyed.position).toFixed(4)} m`);
-    // Looking -X, right is -Z.
-    expect(turned.direction[2] < -0.1, `a drag right did not look right (direction ${turned.direction.map((v) => v.toFixed(2))})`);
-    // The view turns the way it is dragged (StreamBIM, user 2026-11-24): a drag up looks up.
-    const raised = await drag(0, -600);
+    // Looking -X, left is +Z.
+    expect(turned.direction[2] > 0.1, `a drag right did not look left (direction ${turned.direction.map((v) => v.toFixed(2))})`);
+    // The drag takes the scene along (StreamBIM's walk camera, user 2026-11-25): a drag down looks up.
+    const raised = await drag(0, 600);
     const pitch = Math.asin(raised.direction[1]) * (180 / Math.PI);
-    expect(pitch > 30 && pitch < 86, `a long drag up pitched the view to ${pitch.toFixed(1)}° (at most 85°)`);
+    expect(pitch > 30 && pitch < 86, `a long drag down pitched the view to ${pitch.toFixed(1)}° (at most 85°)`);
     expect(apart(raised.position, keyed.position) < 0.005, "turning up moved the camera");
 
     // Look back at wall B, level, for the wheel and the pan.
