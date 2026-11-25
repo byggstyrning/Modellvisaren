@@ -60,8 +60,10 @@ export function createContextMenu(root, element) {
   window.addEventListener("wheel", outside, { capture: true, passive: true });
   window.addEventListener("blur", close);
   element.addEventListener("keydown", (event) => {
+    // The menu's keys are the menu's: the viewer's own (the arrows and W A S D move the
+    // camera, F fits, H goes home) must not act while a choice is being made in it.
+    event.stopPropagation();
     if (event.key === "Escape") {
-      event.stopPropagation();
       close();
       return;
     }

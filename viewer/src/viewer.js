@@ -1118,8 +1118,23 @@ export function createViewer(container, options = {}) {
       const own = createGizmo(engine.overlay, accent());
       own.place(direction, offset, boxOfAll(), anchor);
       own.fitToView(engine.camera, canvas.clientHeight);
-      kept.push({ plane, direction, offset, span, flipped, anchor, gizmo: own, id: activeId });
+      kept.push({ plane, direction, offset, span, flipped, anchor, gizmo: own, id: activeId, mode });
       engine.setCut(plane, true);
+    }
+
+    /** A kept cut becomes the active one again: its plane, arrow and name ("plan" or "face") with it. */
+    function restore(one) {
+      engine.setCut(one.plane, false);
+      one.gizmo.dispose();
+      activeId = one.id;
+      direction = one.direction;
+      span = one.span;
+      flipped = one.flipped;
+      anchor = one.anchor;
+      mode = one.mode ?? "face";
+      mark(mode);
+      moveTo(one.offset);
+      refreshAdd();
     }
 
     /** The cuts on, by id: the active one first, the side cut away being where `normal` points from `point`. */
@@ -1178,15 +1193,7 @@ export function createViewer(container, options = {}) {
           off();
           return true;
         }
-        engine.setCut(last.plane, false);
-        last.gizmo.dispose();
-        direction = last.direction;
-        span = last.span;
-        flipped = last.flipped;
-        anchor = last.anchor;
-        activeId = last.id;
-        moveTo(last.offset);
-        refreshAdd();
+        restore(last);
         return true;
       }
       const index = kept.findIndex((k) => k.id === id);
@@ -1215,15 +1222,7 @@ export function createViewer(container, options = {}) {
     function activate(index) {
       const [one] = kept.splice(index, 1);
       keep();
-      activeId = one.id;
-      engine.setCut(one.plane, false);
-      one.gizmo.dispose();
-      direction = one.direction;
-      span = one.span;
-      flipped = one.flipped;
-      anchor = one.anchor;
-      moveTo(one.offset);
-      refreshAdd();
+      restore(one);
     }
 
     /** The kept cut whose arrow is under the pointer, by index, or -1. */
@@ -1819,7 +1818,8 @@ export function createViewer(container, options = {}) {
       const projection = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(engine.camera.fov) / 2));
       const point = pointClouds.pick(ray.ray, { projection, pixels: 5, planes: engine.clippingPlanes() });
       if (point && (!best || point.point.distanceTo(eye) < best.point.distanceTo(eye))) {
-        best = { point: point.point, normal: null, cloud: point.cloud, model: null };
+        // `scan` and `projection`: what a face cut needs to fit the scan's surface there (scanSurface).
+        best = { point: point.point, normal: null, cloud: point.cloud, model: null, scan: point, projection };
       }
     }
     return best;
@@ -2294,7 +2294,10 @@ export function createViewer(container, options = {}) {
     const anyHidden = hiddenGuids.size > 0 || Boolean(section.isolated);
     const items = [];
     if (hit) {
-      items.push({ label: t("Snitt här", "Section here"), run: () => section.cutThrough(hit) });
+      // On a scan's point, the surface its points lie on and the margin in front of them, as a
+      // left click with "Klicka yta" gets them (scanSurface); else the cut takes away half the scan.
+      const cutHit = hit.scan ? { ...hit, ...scanSurface(hit.scan, hit.projection) } : hit;
+      items.push({ label: t("Snitt här", "Section here"), run: () => section.cutThrough(cutHit) });
     }
     if (guid) {
       items.push(

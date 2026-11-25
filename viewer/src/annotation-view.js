@@ -505,19 +505,30 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null } = {}
     }
 
     // Text: atlas pages.
+    // Which labels are drawn at all (MAX_LABELS a model) is decided once, at the first
+    // build, over every annotation of the chunk: a rebuild after a hide (setHidden) draws
+    // the same ones again, never those the cap left out.
+    if (!chunk.allowed) {
+      chunk.allowed = new Set();
+      for (const annotation of chunk.annotations) {
+        for (const t of annotation.texts ?? []) {
+          if (labels >= MAX_LABELS) {
+            left++;
+            continue;
+          }
+          chunk.allowed.add(t);
+          labels++;
+        }
+      }
+      chunk.labels = chunk.allowed.size;
+    }
     const texts = [];
     for (const annotation of shown) {
       for (const t of annotation.texts ?? []) {
-        if (chunk.labels === undefined && labels >= MAX_LABELS) {
-          left++;
-          continue;
+        if (chunk.allowed.has(t)) {
+          texts.push({ t, annotation });
         }
-        texts.push({ t, annotation });
       }
-    }
-    if (chunk.labels === undefined) {
-      chunk.labels = texts.length;
-      labels += texts.length;
     }
     if (texts.length > 0) {
       for (const page of drawLabels(texts, textMaterial, theme)) {

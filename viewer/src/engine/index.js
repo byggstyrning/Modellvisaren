@@ -240,9 +240,59 @@ export function createEngine(container, { assets, origin = null }) {
     requestRender();
     return fragments.core.update(true);
   };
-  // Fragments streams geometry as the camera moves; without these the model
-  // loads and never appears.
-  controls.addEventListener("rest", update);
+  /**
+   * STREAMING (BESLUT 28, measured 2026-11-25): fragments loads geometry as the
+   * camera moves, in small steps - an unforced update on every camera update, at
+   * most every STREAM_MS (fragments' default is 100 ms) - and ONE forced update
+   * REST_MS after the camera has come to rest. A forced update is a full re-cull
+   * and a drain on the main thread (about 100 ms on the A1-400 models); with no
+   * camera smoothing camera-controls fires "rest" on nearly every mouse move, and
+   * forcing on each one stalled a drag for 75-155 ms. The project portal's viewer
+   * streams the same way.
+   */
+  const STREAM_MS = 16;
+  const REST_MS = 120;
+  fragments.core.settings.maxUpdateRate = STREAM_MS;
+  /**
+   * The camera fragments CULLS with: a margin round the view (CULL_MARGIN times the
+   * field of view, at most CULL_MAX_FOV degrees, same aspect), so what lies beside
+   * the view is loaded before the view turns onto it. It SHARES the real camera's
+   * position, rotation and scale (the same objects), so it always stands where the
+   * real one does, and its `fov` reads the real camera's: that is what fragments'
+   * size culling ("too small to see") uses, so small items are judged as on screen.
+   * three.js still draws only what the real camera sees. Loading everything instead
+   * (no camera for fragments) drew 18 M triangles at 28 ms a frame on an RTX 5070 Ti.
+   */
+  const CULL_MARGIN = 2;
+  const CULL_MAX_FOV = 140;
+  const realCamera = world.camera.three;
+  const cullCamera = new THREE.PerspectiveCamera();
+  for (const key of ["position", "quaternion", "scale"]) {
+    Object.defineProperty(cullCamera, key, { value: realCamera[key], configurable: true, enumerable: true });
+  }
+  Object.defineProperty(cullCamera, "fov", { get: () => realCamera.fov, set: () => {}, configurable: true });
+  const wide = new THREE.PerspectiveCamera();
+  cullCamera.updateProjectionMatrix = () => {
+    wide.fov = Math.min(CULL_MAX_FOV, realCamera.fov * CULL_MARGIN);
+    wide.aspect = realCamera.aspect;
+    wide.near = realCamera.near;
+    wide.far = realCamera.far;
+    wide.updateProjectionMatrix();
+    cullCamera.projectionMatrix.copy(wide.projectionMatrix);
+    cullCamera.projectionMatrixInverse.copy(wide.projectionMatrixInverse);
+  };
+  cullCamera.updateProjectionMatrix();
+  let restTimer = 0;
+  controls.addEventListener("update", () => {
+    fragments.core.update(false)?.catch?.(() => {});
+  });
+  controls.addEventListener("rest", () => {
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      update().catch(() => {});
+    }, REST_MS);
+  });
+  // Without these the model loads and never appears.
   world.onCameraChanged.add(update);
 
   // A cut fills the solids it goes through (./caps.js). Every material
@@ -521,14 +571,15 @@ export function createEngine(container, { assets, origin = null }) {
         fragments.core.baseCoordinates = [origin[0], origin[1], origin[2], 1, 0, 0, 0, 1, 0];
       }
       // The camera from the start: fragments warns of a model drawn before it has one, and does not cull it until then.
-      const model = await fragments.core.load(bytes.slice(), { modelId, camera: world.camera.three });
+      // It is the culling camera, the view with its margin (cullCamera, above).
+      const model = await fragments.core.load(bytes.slice(), { modelId, camera: cullCamera });
       // Fragments MOVES a second model into the first one's coordinates; its
       // box is read through matrixWorld, which no render has updated yet.
       model.object.updateMatrixWorld(true);
       // A view update done (tiles streamed in, a highlight, a visibility
       // change) is a picture changed: on demand, it asks for a frame.
       model.onViewUpdated.add(requestRender);
-      model.useCamera(world.camera.three);
+      model.useCamera(cullCamera);
       // FULL GEOMETRY, NEVER LOD BOXES. In DEFAULT fragments draws an item
       // under 2 m that is under ~16 px on screen as a wire box (LodMaterial),
       // decided when the view refreshes - when the camera rests. A drawing

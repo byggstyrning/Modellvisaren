@@ -955,6 +955,20 @@ viewer is to move onto this library). Behaviour only: StreamBIM's code was read 
   `draggingSmoothTime` (0.125 s) are now 0; a fit, a frame, home and `setView` glide with a smooth time of 0.12 s
   (about half a second to land), and the smoothing goes back to none once the camera is still.
 
+- **Fragments streams in small steps while the camera moves, with a margin round the view** (user, 2026-11-25:
+  "laggy when it loads in new stuff"; the project portal's viewer was smooth). With no smoothing, camera-controls
+  fires `rest` on nearly every mouse move (57 in a 60-move drag, against 1 with smoothing), and the viewer forced a
+  full fragments update on each: a re-cull of about 100 ms on the A1-400 models, 20 a second, frames of 75-155 ms.
+  Now (`engine/index.js`): `maxUpdateRate` 16 ms (fragments' default 100), an unforced update on every camera
+  update, and ONE forced update 120 ms after the last `rest`, as the portal does. Fragments culls with a camera of
+  its own that stands where the real one does with twice its field of view (at most 140°), so what lies beside
+  the view is loaded before it is turned to; its size culling keeps the real field of view. Loading everything
+  instead (no camera for fragments) drew 18 M triangles at 28 ms a frame on an RTX 5070 Ti and was dropped.
+  Measured on a scripted fly-around (orbit, fly-over, dive, a fast turn; each frame waiting for the GPU), against
+  the forced update on every `rest`: frames over 50 ms 38 → 9, p99 of the orbit 46 → 21 ms and of the dive
+  75 → 34 ms, about the same frame rate. A 360° turn in 3 s still pops in (52 % of the settled view drawn while
+  turning, against 61 %).
+
 - **Annotations are drawn in front of what they lie on** (user, same day: only some fills showed, looking straight
   at a sheet). The ostskivor exporter puts a sheet's drawing on its own body's face (body −3..−1 mm, fills at
   −1 mm), and the fills were pushed BACK in depth, so the plate won in patches. They are pulled forward now:
