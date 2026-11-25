@@ -279,6 +279,9 @@ const PREDEFINED_FONTS = {
  *   outer one), and `matrix` taking that plane to the viewer's frame. Its
  *   hatching (IfcFillAreaStyleHatching) comes out as strokes.
  *
+ * - `host`: the express id (fragments' localId) of the element that aggregates or
+ *   nests the annotation (an ostskiva's sheet), or null.
+ *
  * `skipped` counts the item and style types not read; `limited` the hatchings
  * left out for needing more than MAX_HATCH_LINES lines.
  */
@@ -666,6 +669,28 @@ export function readAnnotations(api, modelID, W) {
 
   const round = (values) => values.map((v) => Math.round(v * 1e5) / 1e5);
 
+  // The element each annotation belongs to (`host`): the whole that aggregates or nests it -
+  // an ostskiva's sheet aggregates its drawing - so the viewer hides it with that element.
+  const hostOf = new Map();
+  for (const type of [W.IFCRELAGGREGATES, W.IFCRELNESTS]) {
+    if (type === undefined) {
+      continue;
+    }
+    const rels = api.GetLineIDsWithType(modelID, type);
+    for (let r = 0; r < rels.size(); r++) {
+      const rel = get(rels.get(r));
+      const whole = rel?.RelatingObject?.value;
+      if (typeof whole !== "number") {
+        continue;
+      }
+      for (const part of list(rel.RelatedObjects)) {
+        if (typeof part?.value === "number" && !hostOf.has(part.value)) {
+          hostOf.set(part.value, whole);
+        }
+      }
+    }
+  }
+
   for (let i = 0; i < ids.size(); i++) {
     const id = ids.get(i);
     const annotation = get(id);
@@ -677,7 +702,7 @@ export function readAnnotations(api, modelID, W) {
       ? api.GetWorldTransformMatrix(modelID, annotation.ObjectPlacement.value)
       : IDENTITY;
     const m = multiply(frame, world);
-    const entry = { id, name: annotation.Name?.value ?? "", texts: [], lines: [], strokes: [], fills: [] };
+    const entry = { id, host: hostOf.get(id) ?? null, name: annotation.Name?.value ?? "", texts: [], lines: [], strokes: [], fills: [] };
     const strokes = new Map();
     const stroke = (style, segments) => {
       if (segments.length === 0) {

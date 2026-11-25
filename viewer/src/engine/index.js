@@ -20,7 +20,7 @@ import { LodMode } from "@thatopen/fragments";
 import CameraControls from "camera-controls";
 import { capMaterial } from "./caps.js";
 import { wrapModel } from "./model.js";
-import { LOOK_DISTANCE, polarRange } from "../look.js";
+import { LOOK_DISTANCE, lookSpeeds, polarRange } from "../look.js";
 
 /**
  * Sets up the scene, camera, renderer and fragments in `container`.
@@ -37,8 +37,12 @@ import { LOOK_DISTANCE, polarRange } from "../look.js";
  *
  * `tileCacheBytes` and `meshCacheBytes` cap two caches fragments keeps (capTileCache); 0 leaves
  * fragments' own size.
+ *
+ * `cullMargin` is how much wider than the view fragments culls (see cullCamera): what lies
+ * beside the view is loaded before it is turned to. 1 culls with the view itself - for a
+ * device where everything loaded is held in a page with a hard limit (the iPad app).
  */
-export function createEngine(container, { assets, lowMemory = false, tileCacheBytes = 0, meshCacheBytes = 0 }) {
+export function createEngine(container, { assets, origin = null, lowMemory = false, tileCacheBytes = 0, meshCacheBytes = 0, cullMargin = 2 }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
@@ -55,6 +59,32 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
   components.init();
 
   const { controls } = world.camera;
+  /**
+   * NO SMOOTHING on what the user does (StreamBIM's, user 2026-11-24): a drag, the
+   * wheel and the keys move the camera on the frame they come in, with nothing
+   * coasting on after them. Components sets 0.2 s and camera-controls drags with
+   * 0.125 s. Only a jump the viewer makes itself - a fit, home, setView - glides
+   * there, as StreamBIM's fly-to does (FLY_TIME, glide()).
+   */
+  controls.smoothTime = 0;
+  controls.draggingSmoothTime = 0;
+  /** camera-controls' smooth time for a jump: about half a second to land, as StreamBIM's 500 ms fly-to. */
+  const FLY_TIME = 0.12;
+  let gliding = 0;
+  /** Runs `move` (a camera-controls call with a transition) as a glide; the smoothing goes back to none once the camera is still. */
+  function glide(move) {
+    gliding++;
+    controls.smoothTime = FLY_TIME;
+    const done = () => {
+      controls.removeEventListener("sleep", done);
+      gliding = Math.max(0, gliding - 1);
+      if (gliding === 0) {
+        controls.smoothTime = 0;
+      }
+    };
+    controls.addEventListener("sleep", done);
+    return move();
+  }
   const canvas = world.renderer.three.domElement;
 
   /**
@@ -240,6 +270,10 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
   // MIDDLE button pans too, the way Revit, Navisworks and Solibri do. The
   // default for the middle button is a dolly, which nobody reaches for.
   controls.mouseButtons.middle = CameraControls.ACTION.TRUCK;
+  // The LEFT drag is the viewer's own in Orbit (src/viewer.js, orbitBy): it turns
+  // about the point under the press, which camera-controls' own drag cannot (its
+  // setOrbitPoint must not run during a drag). Titta runt hands it back (enterLook).
+  controls.mouseButtons.left = CameraControls.ACTION.NONE;
   // Without this the page scrolls itself on a middle press in some hosts, and
   // a middle click on a link-less page still gets the autoscroll cursor.
   container.addEventListener("mousedown", (event) => {
@@ -258,9 +292,59 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     requestRender();
     return fragments.core.update(true);
   };
-  // Fragments streams geometry as the camera moves; without these the model
-  // loads and never appears.
-  controls.addEventListener("rest", update);
+  /**
+   * STREAMING (BESLUT 30, measured 2026-11-25): fragments loads geometry as the
+   * camera moves, in small steps - an unforced update on every camera update, at
+   * most every STREAM_MS (fragments' default is 100 ms) - and ONE forced update
+   * REST_MS after the camera has come to rest. A forced update is a full re-cull
+   * and a drain on the main thread (about 100 ms on the A1-400 models); with no
+   * camera smoothing camera-controls fires "rest" on nearly every mouse move, and
+   * forcing on each one stalled a drag for 75-155 ms. The project portal's viewer
+   * streams the same way.
+   */
+  const STREAM_MS = 16;
+  const REST_MS = 120;
+  fragments.core.settings.maxUpdateRate = STREAM_MS;
+  /**
+   * The camera fragments CULLS with: a margin round the view (CULL_MARGIN times the
+   * field of view, at most CULL_MAX_FOV degrees, same aspect), so what lies beside
+   * the view is loaded before the view turns onto it. It SHARES the real camera's
+   * position, rotation and scale (the same objects), so it always stands where the
+   * real one does, and its `fov` reads the real camera's: that is what fragments'
+   * size culling ("too small to see") uses, so small items are judged as on screen.
+   * three.js still draws only what the real camera sees. Loading everything instead
+   * (no camera for fragments) drew 18 M triangles at 28 ms a frame on an RTX 5070 Ti.
+   */
+  const CULL_MARGIN = Math.max(1, Number(cullMargin) || 1);
+  const CULL_MAX_FOV = 140;
+  const realCamera = world.camera.three;
+  const cullCamera = new THREE.PerspectiveCamera();
+  for (const key of ["position", "quaternion", "scale"]) {
+    Object.defineProperty(cullCamera, key, { value: realCamera[key], configurable: true, enumerable: true });
+  }
+  Object.defineProperty(cullCamera, "fov", { get: () => realCamera.fov, set: () => {}, configurable: true });
+  const wide = new THREE.PerspectiveCamera();
+  cullCamera.updateProjectionMatrix = () => {
+    wide.fov = Math.min(CULL_MAX_FOV, realCamera.fov * CULL_MARGIN);
+    wide.aspect = realCamera.aspect;
+    wide.near = realCamera.near;
+    wide.far = realCamera.far;
+    wide.updateProjectionMatrix();
+    cullCamera.projectionMatrix.copy(wide.projectionMatrix);
+    cullCamera.projectionMatrixInverse.copy(wide.projectionMatrixInverse);
+  };
+  cullCamera.updateProjectionMatrix();
+  let restTimer = 0;
+  controls.addEventListener("update", () => {
+    fragments.core.update(false)?.catch?.(() => {});
+  });
+  controls.addEventListener("rest", () => {
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      update().catch(() => {});
+    }, REST_MS);
+  });
+  // Without these the model loads and never appears.
   world.onCameraChanged.add(update);
   keepDraining(fragments.core, requestRender);
   dropUnreadAttributes(fragments.core);
@@ -319,7 +403,8 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     controls.maxDistance = Math.max(sphere.radius * 20, 50);
     controls.setBoundary(box.clone().expandByScalar(sphere.radius * 2));
-    controls.fitToSphere(sphere, smooth).catch((error) => console.warn("fit", error));
+    (smooth ? glide(() => controls.fitToSphere(sphere, true)) : controls.fitToSphere(sphere, false))
+      .catch((error) => console.warn("fit", error));
     update();
   }
 
@@ -363,16 +448,18 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     looking = Object.fromEntries(SETTINGS.map((name) => [name, controls[name]]));
     looking.mouseButtons = { ...controls.mouseButtons };
     looking.touches = { ...controls.touches };
+    settleOrbit();
     const pitch = polarRange();
+    const speeds = lookSpeeds(canvas.clientWidth, canvas.clientHeight);
     Object.assign(controls, {
       minDistance: LOOK_DISTANCE / 2,
       maxDistance: LOOK_DISTANCE * 2,
       infinityDolly: false,
-      // Azimuth positive, as in Orbit: with the orbit point in front of the
-      // camera a drag right looks right (canary look-mode). Polar NEGATIVE, at
-      // the user's word (2026-11-19): a drag up looks down, a drag down looks up.
-      azimuthRotateSpeed: 0.5,
-      polarRotateSpeed: -0.5,
+      // Both positive, with the orbit point in front of the camera: the view
+      // turns the way it is dragged, right looks right and up looks up, at
+      // StreamBIM's speed (look.js lookSpeeds; canary look-mode).
+      azimuthRotateSpeed: speeds.azimuth,
+      polarRotateSpeed: speeds.polar,
       minPolarAngle: pitch.min,
       maxPolarAngle: pitch.max,
     });
@@ -394,6 +481,58 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
       .catch((error) => console.warn("look", error));
     update();
     navigationChanged();
+  }
+
+  /**
+   * ORBIT ABOUT A POINT (StreamBIM's orbit): the left drag turns about what is under
+   * the press. camera-controls does it with a focal offset (setOrbitPoint): the
+   * point becomes the orbit point and the camera stays exactly where it is. Before
+   * anything that sets the camera by eye and target (setLookAt: Titta runt, lookAt,
+   * a step) the offset is folded back in (settleOrbit), else the view would jump by it.
+   */
+  function orbitAbout(point) {
+    if (looking || !point) {
+      return;
+    }
+    // Not during a move: setOrbitPoint reads where the camera is NOW.
+    controls.stop();
+    controls.update(0);
+    controls.setOrbitPoint(point.x, point.y, point.z);
+  }
+
+  /** Turns about the orbit point for a drag of `dx`, `dy` pixels, as camera-controls' own left drag would. */
+  function orbitBy(dx, dy) {
+    const height = canvas.clientHeight || 1;
+    controls.rotate(
+      (-2 * Math.PI * controls.azimuthRotateSpeed * dx) / height,
+      (-2 * Math.PI * controls.polarRotateSpeed * dy) / height,
+      true,
+    );
+  }
+
+  /**
+   * The focal offset folded back in: the same view, the orbit point straight ahead
+   * at the same distance. Nothing when there is no offset. At once, so it is for a
+   * camera at rest (after a drag: the viewer waits for camera-controls' "sleep").
+   */
+  let orbitDragging = false;
+  function settleOrbit() {
+    if (orbitDragging) {
+      return;
+    }
+    const offset = controls.getFocalOffset(new THREE.Vector3(), true);
+    if (offset.lengthSq() < 1e-12) {
+      return;
+    }
+    controls.stop();
+    controls.update(0);
+    const camera = world.camera.three;
+    camera.updateMatrixWorld();
+    const eye = camera.position.clone();
+    const ahead = eye.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), Math.max(controls.distance, 1e-3));
+    controls.setFocalOffset(0, 0, 0, false);
+    controls.setLookAt(eye.x, eye.y, eye.z, ahead.x, ahead.y, ahead.z, false);
+    controls.update(0);
   }
 
   /** Back to Orbit where the camera is, the orbit point `distance` ahead of it. Nothing when not looking around. */
@@ -421,6 +560,8 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
    * direction from one to the other.
    */
   function view() {
+    // A focal offset left by an orbit about a point is not in getPosition: fold it in first.
+    settleOrbit();
     const position = controls.getPosition(new THREE.Vector3(), true);
     const target = controls.getTarget(new THREE.Vector3(), true);
     const direction = target.clone().sub(position);
@@ -437,6 +578,10 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
   // ResizeObserver of its own), so the camera's aspect is brought up to date
   // here first; fitting on the old one is what left NaN.
   world.renderer.onResize.add((size) => {
+    // Looking around, a drag across the view turns as far whatever its shape.
+    if (looking && size.x > 0 && size.y > 0) {
+      controls.azimuthRotateSpeed = lookSpeeds(size.x, size.y).azimuth;
+    }
     if (pendingFit && size.x > 0 && size.y > 0) {
       world.camera.updateAspect();
       fit(pendingFit, false);
@@ -452,6 +597,12 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     get camera() {
       return world.camera.three;
     },
+    /** three's WebGLRenderer (for a host that draws its own objects with clipping and stencils). */
+    get renderer() {
+      return renderer.three;
+    },
+    /** camera-controls, as the viewer drives it. */
+    controls,
     /** The canvas the view is drawn on. */
     canvas,
 
@@ -470,15 +621,24 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
      */
     async load(bytes, modelId, { transfer = false } = {}) {
       fragments.core.settings.autoCoordinate = true;
+      // A FIXED world origin (the `origin` option, MV-1): fragments puts every model at
+      // its IFC placement turned Y up plus this, whatever opens first. Left alone, the
+      // first model to finish loading becomes the origin, and the library forgets it
+      // when its list empties. A host that keeps points in the IFC frame (homes, BCF
+      // viewpoints, plan overlays) gives [0, 0, 0] and the scene IS that frame.
+      if (origin && fragments.core.baseCoordinates === null) {
+        fragments.core.baseCoordinates = [origin[0], origin[1], origin[2], 1, 0, 0, 0, 1, 0];
+      }
       // The camera from the start: fragments warns of a model drawn before it has one, and does not cull it until then.
-      const model = await fragments.core.load(transfer ? bytes : bytes.slice(), { modelId, camera: world.camera.three });
+      // It is the culling camera, the view with its margin (cullCamera, above).
+      const model = await fragments.core.load(transfer ? bytes : bytes.slice(), { modelId, camera: cullCamera });
       // Fragments MOVES a second model into the first one's coordinates; its
       // box is read through matrixWorld, which no render has updated yet.
       model.object.updateMatrixWorld(true);
       // A view update done (tiles streamed in, a highlight, a visibility
       // change) is a picture changed: on demand, it asks for a frame.
       model.onViewUpdated.add(requestRender);
-      model.useCamera(world.camera.three);
+      model.useCamera(cullCamera);
       // FULL GEOMETRY, NEVER LOD BOXES. In DEFAULT fragments draws an item
       // under 2 m that is under ~16 px on screen as a wire box (LodMaterial),
       // decided when the view refreshes - when the camera rests. A drawing
@@ -520,11 +680,30 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
       const sphere = box.getBoundingSphere(new THREE.Sphere());
       // A single bolt is a sphere of centimetres: give it room on screen.
       sphere.radius = Math.max(sphere.radius, 1);
-      controls.fitToSphere(sphere, smooth).catch((error) => console.warn("frame", error));
+      (smooth ? glide(() => controls.fitToSphere(sphere, true)) : controls.fitToSphere(sphere, false))
+        .catch((error) => console.warn("frame", error));
       update();
     },
     /** Asks for a frame after the viewer changed something it draws itself (the cut, a label's colour). */
     requestRender,
+    /** Draws a frame now and reads it as a PNG data URL, in the same task (no preserved buffer needed). */
+    capture({ tools = false } = {}) {
+      // The viewer's tools (the cut's arrows, measurements) left out unless asked: a snapshot is the model.
+      const shown = tools ? [] : overlay.children.filter((child) => child.visible);
+      for (const child of shown) {
+        child.visible = false;
+      }
+      try {
+        renderer.needsUpdate = true;
+        renderer.update();
+        return canvas.toDataURL("image/png");
+      } finally {
+        for (const child of shown) {
+          child.visible = true;
+        }
+        requestRender();
+      }
+    },
     /** The viewer's tools, drawn on top of the model (the cut's outline and arrow). */
     overlay,
     /**
@@ -538,9 +717,32 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
       ...tileMemory(),
     }),
     fit,
+    /**
+     * Puts the camera at `eye` (`[x, y, z]`, scene) looking at `target`, smoothly
+     * or at once, in Orbit (a home or a saved view, like a fit, ends a look
+     * around). A focal offset left by an orbit about a point is dropped first, or
+     * the view would land beside the one asked for.
+     */
+    goTo(eye, target, smooth = true) {
+      leaveLook(1);
+      controls.stop();
+      controls.setFocalOffset(0, 0, 0, false);
+      pendingFit = null;
+      (smooth ? glide(() => controls.setLookAt(...eye, ...target, true)) : controls.setLookAt(...eye, ...target, false))
+        .catch((error) => console.warn("view", error));
+      if (!smooth) {
+        controls.update(0);
+      }
+    },
+    /** The fragments base coordinates (the first open model's own, at the scene's origin), or null with nothing open. */
+    origin() {
+      const base = fragments.core.baseCoordinates;
+      return Array.isArray(base) && base.length >= 3 ? [...base] : null;
+    },
     /** Puts the camera at `eye` looking at `target`, at once. */
     lookAt(eye, target) {
       leaveLook(1);
+      settleOrbit();
       controls.setLookAt(...eye, ...target, false);
     },
 
@@ -555,6 +757,38 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     },
     enterLook,
     leaveLook,
+    orbitAbout,
+    orbitBy,
+    settleOrbit,
+    /**
+     * Moves the camera `right`, `up` and `forward` metres in its own frame (the
+     * keys), at once, in either mode: the orbit point goes with it, so the view
+     * turns nowhere (camera-controls' moveTo keeps the camera's offset from it).
+     */
+    translate(right, up, forward) {
+      if (!right && !up && !forward) {
+        return;
+      }
+      const camera = world.camera.three;
+      camera.updateMatrixWorld();
+      const way = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(right)
+        .addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion), up)
+        .addScaledVector(camera.getWorldDirection(new THREE.Vector3()), forward);
+      const target = controls.getTarget(new THREE.Vector3(), true).add(way);
+      controls.moveTo(target.x, target.y, target.z, false);
+    },
+    /** An orbit drag is on (true) or over: no settleOrbit meanwhile, which would move the orbit point off the pressed one. */
+    set orbitDragging(on) {
+      orbitDragging = on;
+    },
+    /** Calls `listener` once when the camera has come to a stop (camera-controls' "sleep"). */
+    onceStill(listener) {
+      const done = () => {
+        controls.removeEventListener("sleep", done);
+        listener();
+      };
+      controls.addEventListener("sleep", done);
+    },
     view,
     /** Pans while looking around, at once: `right` and `up` metres in the screen's plane (camera-controls' truck). */
     pan(right, up) {
@@ -606,9 +840,15 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     /** The size of the drawing buffer in device pixels. */
     drawingSize: () => renderer.three.getDrawingBufferSize(new THREE.Vector2()),
 
-    /** Calls `listener` on every camera move, as it happens. */
+    /** Calls `listener` on every camera move, as it happens. The function returned stops it. */
     onCameraMove(listener) {
       controls.addEventListener("update", listener);
+      return () => controls.removeEventListener("update", listener);
+    },
+    /** Calls `listener` when the camera comes to rest. The function returned stops it. */
+    onCameraRest(listener) {
+      controls.addEventListener("rest", listener);
+      return () => controls.removeEventListener("rest", listener);
     },
     /** Lets the mouse orbit, pan and zoom, or not (while the cut's arrow is dragged). */
     setCameraEnabled(on) {

@@ -95,6 +95,40 @@ export interface ViewerOptions {
   drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
   progress?: boolean;
+  /**
+   * The home view: a fresh open goes there instead of staying fitted, and the house on the rail
+   * (shown only with a home) and H go back to it. See {@link CameraView}.
+   */
+  home?: CameraView | null;
+  /**
+   * The drawings' ink: every annotation label and the black, white and grey lines in this CSS colour
+   * ("#000000" for black), as a PDF viewer replaces a document's colours; coloured lines and fills keep
+   * theirs. "auto" (the default): the file's colours, black and white swapped on the dark theme.
+   */
+  annotationInk?: string;
+  /**
+   * A FIXED world origin, `[x, y, z]` metres (Y up): every model is placed at its IFC placement
+   * turned Y up, N(X, Y, Z) = (X, Z, -Y), plus this, whatever opens first. `[0, 0, 0]` makes the scene
+   * the IFC placement frame. Without it the first model's own coordinates are the origin.
+   */
+  origin?: readonly [number, number, number];
+  /** A right click opens the viewer's menu: section here, box, isolate, hide, zoom, show all (default true). */
+  contextMenu?: boolean;
+}
+
+/** A point as `[x, y, z]`, or `{ x, y, z }` (the project hub's `viewer_home` form). Metres, Y up. */
+export type ViewPoint = readonly [number, number, number] | { x: number; y: number; z: number };
+
+/**
+ * A camera view: where the eye is and what it looks at. `frame` "scene" (the default) is the viewer's
+ * own scene, where the first model opened sits at the origin; "model" is the IFC placement frame turned
+ * Y up, N(X, Y, Z) = (X, Z, -Y), the same whatever opens first (the project hub's `viewer_home` with
+ * `frame: "model"`). Views come out with arrays.
+ */
+export interface CameraView {
+  position: ViewPoint;
+  target: ViewPoint;
+  frame?: "scene" | "model";
 }
 
 export interface Property {
@@ -119,6 +153,8 @@ export interface PropertyGroup {
 
 /** A picked element's properties, as the viewer reads them. */
 export interface Item {
+  /** The id of the open it is in (as given to open), on a "select" event. */
+  model?: string | number | null;
   localId: number;
   /** The IFC class, upper case (IFCWALL). */
   category: string;
@@ -140,6 +176,10 @@ export interface ViewerEvents {
   "section-box": { on: boolean; box: { min: [number, number, number]; max: [number, number, number] } | null };
   /** Isolera was pressed, or isolate() called: the elements that alone are drawn, or null. */
   isolate: { guids: string[] | null };
+  /** The right-click menu's Dölj hid elements, or "Visa allt" / clearHidden() drew them again: every element hidden so, by GlobalId. */
+  hidden: { guids: string[] };
+  /** A length measured (setMeasureMode): metres, and its two ends in the scene. */
+  measure: { length: number; from: [number, number, number]; to: [number, number, number] };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   /** A point cloud is on screen (openPointCloud): its preview, or the cloud itself. */
@@ -152,7 +192,7 @@ export interface ViewerEvents {
   navigation: { mode: NavigationMode };
 }
 
-/** "orbit": turn about a point, pan, zoom. "look" (Titta runt): a drag turns the camera where it stands, the wheel moves toward the cursor and back, right or middle drag pans; no key moves it. */
+/** "orbit": turn about a point, pan, zoom. "look" (Titta runt): a drag turns the camera where it stands, the wheel moves toward the cursor and back, right or middle drag pans. In both, W A S D / the arrows, E / Q (Page Up / Down) move the camera, Shift faster; 1 and 2 switch to look and orbit. */
 export type NavigationMode = "orbit" | "look";
 
 export interface Viewer {
@@ -208,6 +248,59 @@ export interface Viewer {
   trianglesOfGuids(guids: readonly string[]): Promise<Map<string, Float32Array>>;
   /** Turns the camera onto these elements. False when no shown model holds any of them. */
   frameGuids(guids: string[]): Promise<boolean>;
+  /** The camera's view; null for `frame: "model"` with nothing open. */
+  getView(options?: { frame?: "scene" | "model" }): { position: [number, number, number]; target: [number, number, number]; frame: "scene" | "model" } | null;
+  /** Moves the camera to a view (smoothly unless `animate` is false), in orbit. False when it is not a view, or a model view with nothing open. */
+  setView(view: CameraView, options?: { animate?: boolean }): boolean;
+  /** The home view, or null for none. False (the old home kept) for something that is not a view. */
+  setHome(view: CameraView | null): boolean;
+  /** The home view, or null. */
+  readonly home: { position: [number, number, number]; target: [number, number, number]; frame: "scene" | "model" } | null;
+  /** Goes to the home view: false when there is none, or a model-frame home with nothing open. */
+  goHome(options?: { animate?: boolean }): boolean;
+  /** The drawings' ink (see `annotationInk`): a CSS colour, or null / "auto" for the file's colours on the theme. */
+  setAnnotationInk(colour: string | null): void;
+  /** Calls `listener` just before each frame is drawn, for a host's overlays that follow the camera. Returns a function that stops it. */
+  onRender(listener: () => void): () => void;
+  /** Asks for a frame after the host changed something in the scene. */
+  requestRender(): void;
+  /** The elements as the properties pane shows them, by GlobalId (the first shown model holding each). Selects nothing. */
+  itemsOfGuids(guids: readonly string[]): Promise<Map<string, Item>>;
+  /** Calls `listener` on every camera move. Returns a function that stops it. */
+  onCameraMove(listener: () => void): () => void;
+  /** Calls `listener` when the camera comes to rest after a move. Returns a function that stops it. */
+  onCameraRest(listener: () => void): () => void;
+  /** @thatopen/fragments' own model of an open, for queries this API does not make. Advanced. */
+  getFragmentsModel(id: string | number): unknown | null;
+  /** What is under the client pixel (x, y): point and normal (scene), GlobalId, the open's id. Selects nothing. */
+  pickAt(clientX: number, clientY: number): Promise<{ point: [number, number, number]; normal: [number, number, number] | null; guid: string; model: string | number | null; localId: number | null } | null>;
+  /** A face cut through `point`, square to `normal` (scene), its arrow there; `add` keeps the cuts already on. */
+  cutThrough(hit: { point: readonly [number, number, number]; normal: readonly [number, number, number] | null }, options?: { add?: boolean }): void;
+  /** The section box at an extent (scene), as given; `frame` also moves the view onto it. */
+  sectionBoxAround(extent: { min: readonly [number, number, number]; max: readonly [number, number, number] }, options?: { frame?: boolean }): boolean;
+  /** Measuring on or off (MV-13): while on, two clicks on the model give a length, drawn with its value, and a "measure" event. Esc drops a half-made one. */
+  setMeasureMode(on: boolean): void;
+  readonly measureMode: boolean;
+  /** Takes away every length measured. */
+  clearMeasurements(): void;
+  /** A cut exactly where given, also beyond the model: what lies on the side `normal` points to from `point` (scene) is cut away. `add` (default true) keeps the cuts on. Its id, or null for a zero or non-finite plane or nothing open. */
+  addCut(plane: { normal: readonly [number, number, number]; point: readonly [number, number, number] }, options?: { add?: boolean }): string | null;
+  /** Takes one cut off by id. */
+  removeCut(id: string): boolean;
+  /** The cuts on, as addCut takes them, the active one first (not the section box). */
+  getCuts(): { id: string; normal: [number, number, number]; point: [number, number, number] }[];
+  /** The view as a PNG data URL, drawn now; `tools` (default false) keeps the cut's arrows and measurements in it. */
+  capture(options?: { tools?: boolean }): string;
+  /** Hides these elements (as the right-click menu's Dölj) until clearHidden(). */
+  hideGuids(guids: readonly string[]): Promise<void>;
+  /** Takes every cut off (not the section box). */
+  clearSections(): void;
+  /** How many cuts are on (the active one and those kept by "+"). */
+  readonly sectionCount: number;
+  /** Draws again what the right-click menu's Dölj hid. */
+  clearHidden(): Promise<void>;
+  /** What the right-click menu's Dölj hid, by GlobalId. A close() forgets it. */
+  readonly hiddenGuids: string[];
   /**
    * Draws only these elements, in every model and in models opened later; the rest are hidden and not picked.
    * An empty list draws nothing, null shows everything again. The filter and `showSpaces` still apply on top.
@@ -230,8 +323,11 @@ export interface Viewer {
   /** The elements' boxes in the scene, by GlobalId, from every model. */
   boxesOfGuids(guids: readonly string[]): Promise<Map<string, { min: [number, number, number]; max: [number, number, number] }>>;
   readonly sectionBoxOn: boolean;
-  /** Draws only these elements (the tool's Isolera, from code), on top of showOnlyGuids and the filter; null draws the rest again. */
-  isolate(guids: readonly string[] | null): Promise<void>;
+  /**
+   * Draws only these elements (the tool's Isolera, from code), on top of showOnlyGuids and the filter; null draws
+   * the rest again. `ghost` (0..1): the rest is drawn see-through at that opacity, as context, instead of hidden.
+   */
+  isolate(guids: readonly string[] | null, options?: { ghost?: number | null }): Promise<void>;
   /** The isolated elements, by GlobalId, or null. */
   readonly isolated: readonly string[] | null;
   clearSelection(): Promise<void>;
@@ -243,6 +339,10 @@ export interface Viewer {
   readonly scene: ThreeModule.Scene;
   readonly camera: ThreeModule.Camera;
   readonly canvas: HTMLCanvasElement;
+  /** three's WebGLRenderer. Advanced: the viewer sets its clipping planes and draws on demand (requestRender). */
+  readonly renderer: ThreeModule.WebGLRenderer;
+  /** camera-controls. Advanced: the viewer changes its buttons and limits by navigation mode. */
+  readonly controls: unknown;
   /** Frees the WebGL context and the workers and removes the viewer from its container. */
   destroy(): Promise<void>;
   /** Unstable internals for tests. Not part of the API. */

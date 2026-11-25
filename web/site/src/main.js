@@ -79,6 +79,11 @@ const viewer = createViewer(viewEl, {
   // tile needs it (2026-11-25: three models, workers 785 -> 659 MB settled, the picture the
   // same). ?meshcache=<MB> sets it in a browser, for measuring.
   meshCacheBytes: (Number(new URLSearchParams(location.search).get("meshcache")) || (app ? 16 : 0)) * 2 ** 20,
+  // How much wider than the view fragments loads, so what lies beside it is there before it is
+  // turned to (BESLUT 30). In the app the view itself: on the iPad everything loaded is held in a
+  // page iOS stops at 2867 MB, and the margin loads up to four times the view's area when zoomed
+  // in. ?cull=<n> sets it in a browser, for measuring.
+  cullMargin: Number(new URLSearchParams(location.search).get("cull")) || (app ? 1 : 2),
   // lowMemory (pixel ratio 1) is not used in the app: on the iPad the canvas was ~0.1 GB of a
   // 2.7 GB page (WebKit.GPU vs WebContent physFootprint, 2026-11-24), and the user wanted the
   // full resolution back.

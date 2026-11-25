@@ -195,6 +195,8 @@ export function wrapModel(model, engine) {
   }
 
   return {
+    /** fragments' own FragmentsModel, for a host's queries beyond this wrapper (getFragmentsModel). */
+    raw: model,
     /** Unique per open: the same file may be open twice from two folders. */
     modelId: model.modelId,
     /** The model's three.js root, where fragments placed it (autoCoordinate moves all but the first). */

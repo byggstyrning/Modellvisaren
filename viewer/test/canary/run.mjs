@@ -72,6 +72,9 @@ async function check(name, guards, body) {
     clearTimeout(timer);
     results.push({ name, ok: false, detail: String(error?.message ?? error), guards, ms: Date.now() - started });
   }
+  // Progress as it goes (stderr): the summary comes only at the end, and a run that stalls between checks said nothing.
+  const last = results.at(-1);
+  process.stderr.write(`${last.ok ? "ok  " : "FAIL"} ${name} (${(last.ms / 1000).toFixed(1)} s)\n`);
 }
 
 function expect(condition, message) {
@@ -543,16 +546,31 @@ try {
     expect(looking.maxDistance < 0.01 && looking.distance < 0.01, `the orbit point is ${looking.distance} m ahead (at most ${looking.maxDistance}), not at the camera`);
     expect(looking.infinityDolly === false, "infinityDolly is still on while looking around");
 
-    // No key but G moves the camera: not the old walk keys, nor anything else.
-    for (const key of ["w", "a", "s", "d", "q", "e", "ArrowUp", "ArrowLeft", "PageUp", "PageDown", "Shift", "x"]) {
+    // The keys (BESLUT 30): W goes forward along the view, S comes back, D goes right, E up; the view turns nowhere.
+    const hold = async (key, ms = 300) => {
       await page.keyboard.down(key);
-      await page.waitForTimeout(80);
+      await page.waitForTimeout(ms);
       await page.keyboard.up(key);
-    }
+      await settle(page, 300);
+      return state();
+    };
+    const walked = await hold("w");
+    const ahead = looking.direction.reduce((sum, v, i) => sum + v * (walked.position[i] - looking.position[i]), 0);
+    expect(ahead > 0.1, `W went ${ahead.toFixed(3)} m forward`);
+    expect(apart(walked.direction, looking.direction) < 1e-3, "W turned the view");
+    const strafed = await hold("d");
+    // Looking -X, right is -Z.
+    expect(strafed.position[2] < walked.position[2] - 0.05, `D did not go right: z ${walked.position[2].toFixed(3)} to ${strafed.position[2].toFixed(3)}`);
+    const raisedUp = await hold("e");
+    expect(raisedUp.position[1] > strafed.position[1] + 0.05, "E did not go up");
+    // Back where it was, near enough, for what follows.
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [[7, 1.6, -3], [3, 1.4, -3]]);
     await settle(page);
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page, 600);
     const keyed = await state();
-    expect(apart(keyed.position, looking.position) < 1e-6 && apart(keyed.direction, looking.direction) < 1e-6,
-      `a key moved the camera ${apart(keyed.position, looking.position).toFixed(4)} m`);
 
     // A drag turns the camera where it stands: right looks right, up looks up, and never past 85°.
     const drag = async (dx, dy, button = "left") => {
@@ -567,10 +585,10 @@ try {
     expect(apart(turned.position, keyed.position) < 0.005, `turning moved the camera ${apart(turned.position, keyed.position).toFixed(4)} m`);
     // Looking -X, right is -Z.
     expect(turned.direction[2] < -0.1, `a drag right did not look right (direction ${turned.direction.map((v) => v.toFixed(2))})`);
-    // Vertical is inverted on purpose: a drag up looks down, a drag down looks up.
-    const raised = await drag(0, 600);
+    // The view turns the way it is dragged (StreamBIM, user 2026-11-24): a drag up looks up.
+    const raised = await drag(0, -600);
     const pitch = Math.asin(raised.direction[1]) * (180 / Math.PI);
-    expect(pitch > 30 && pitch < 86, `a long drag down pitched the view to ${pitch.toFixed(1)}° (at most 85°)`);
+    expect(pitch > 30 && pitch < 86, `a long drag up pitched the view to ${pitch.toFixed(1)}° (at most 85°)`);
     expect(apart(raised.position, keyed.position) < 0.005, "turning up moved the camera");
 
     // Look back at wall B, level, for the wheel and the pan.
@@ -683,7 +701,83 @@ try {
     expect(swing.most < 1e-3, `after ${turns.toFixed(2)} turns a wheel step swung the view ${swing.most.toFixed(4)} rad off its heading (${swing.frames} frames)`);
     await page.keyboard.press("g");
     await page.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 10000 });
-    return `entered in place, keys moved nothing, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead; after ${turns.toFixed(2)} turns a step swung ${swing.most.toFixed(4)} rad`;
+    return `entered in place, W / D / E moved without turning, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead; after ${turns.toFixed(2)} turns a step swung ${swing.most.toFixed(4)} rad`;
+  });
+
+  await check("navigation-streambim", "Orbit turns about the pressed point; a right click opens the menu; Snitt här puts the arrow at the click; a kept cut keeps its arrow (BESLUT 30)", async () => {
+    const canvas = await page.locator(".mv-stage canvas").boundingBox();
+    const pixel = ([x, y]) => [canvas.x + ((x + 1) / 2) * canvas.width, canvas.y + ((1 - y) / 2) * canvas.height];
+    const off = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(page);
+    // Press on the wall away from the middle and drag: the pressed point stays under the pointer's start.
+    const press = [canvas.x + canvas.width / 2 + 120, canvas.y + canvas.height / 2 + 40];
+    await page.mouse.move(...press);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.bench.pivot.visible, null, { timeout: 10000 });
+    await page.mouse.move(press[0] + 140, press[1] + 30, { steps: 12 });
+    const during = await page.evaluate(() => ({ visible: window.bench.pivot.visible, point: window.bench.pivot.point }));
+    await page.mouse.up();
+    await settle(page, 900);
+    const after = await page.evaluate((p) => window.bench.onScreen(p), during.point);
+    const drift = off(pixel(after), press);
+    expect(during.visible, "no ring at the orbit's point during the drag");
+    expect(drift < 4, `the pressed point moved ${drift.toFixed(1)} px on screen while orbiting about it`);
+    expect(!(await page.evaluate(() => window.bench.pivot.visible)), "the ring stayed after the drag");
+
+    // A right click on the wall: the menu, with the wall selected.
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(page);
+    const spot = [canvas.x + canvas.width / 2 - 90, canvas.y + canvas.height / 2 + 30];
+    await page.mouse.click(...spot, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    const labels = await page.evaluate(() => window.bench.menu.labels);
+    for (const label of ["Snitt här", "Snittbox runt", "Isolera", "Dölj", "Zooma till", "Visa allt", "Zooma till allt"]) {
+      expect(labels.includes(label), `the menu has no "${label}": ${labels.join(", ")}`);
+    }
+    // The arrows step through the menu and do not move the camera (they are the viewer's move keys).
+    const eyeNow = () => page.evaluate(() => window.bench.engine.camera.position.toArray());
+    const beforeKeys = await eyeNow();
+    await page.keyboard.down("ArrowDown");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("ArrowDown");
+    await settle(page, 300);
+    const keyMoved = Math.hypot(...(await eyeNow()).map((v, i) => v - beforeKeys[i]));
+    expect(keyMoved < 1e-6, `ArrowDown in the menu moved the camera ${keyMoved.toFixed(3)} m`);
+    expect(await page.evaluate(() => window.bench.menu.open), "ArrowDown closed the menu");
+    await page.locator(".mv-menu button", { hasText: /^Snitt här$/ }).click();
+    await settle(page);
+    const cut = await page.evaluate(() => ({ mode: window.bench.section.mode, at: window.bench.onScreen(window.bench.section.gizmo.centre.toArray()) }));
+    expect(cut.mode === "face", `Snitt här left the cut ${cut.mode}`);
+    const arrowOff = off(pixel(cut.at), spot);
+    expect(arrowOff < 4, `the cut's arrow is ${arrowOff.toFixed(1)} px from the click`);
+
+    // "+" and the slab from above: the wall's cut is kept, its arrow still shown.
+    await page.locator("[data-mv='section-add']").click();
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [ROOM_FROM_ABOVE.eye, ROOM_FROM_ABOVE.target]);
+    await settle(page);
+    await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.waitForFunction(() => window.bench.section.kept.length === 1, null, { timeout: 10000 });
+    const kept = await page.evaluate(() => window.bench.section.keptGizmos.map((g) => g.visible));
+    expect(kept.length === 1 && kept[0], `the kept cut's arrow is not shown: ${JSON.stringify(kept)}`);
+    await page.evaluate(() => window.bench.section.choose("face"));
+    expect(await page.evaluate(() => window.bench.section.keptGizmos.length) === 0, "a kept arrow stayed with every cut off");
+
+    // Dölj, then Visa allt.
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(page);
+    await page.mouse.click(...spot, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    await page.locator(".mv-menu button", { hasText: /^Dölj$/ }).click();
+    await settle(page);
+    await page.mouse.click(...spot, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    const showAll = page.locator(".mv-menu button", { hasText: /^Visa allt$/ });
+    expect(await showAll.isEnabled(), "Visa allt is off with a wall hidden");
+    await showAll.click();
+    await settle(page);
+    await page.keyboard.press("Escape");
+    return `the pressed point drifted ${drift.toFixed(1)} px; menu: ${labels.length} items; arrow ${arrowOff.toFixed(1)} px from the click; kept arrow shown; hidden and shown again`;
   });
 
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
@@ -1547,6 +1641,116 @@ try {
     return "on, kept through a context model, taken away by Plan, cleared";
   });
 
+  await check("lib-measure", "setMeasureMode: two clicks on the model give a length, a line and its label, and a measure event; clearMeasurements takes them away (MV-13)", async () => {
+    const spots = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      b.fit();
+      await new Promise((d) => setTimeout(d, 1200));
+      const r = b.canvas.getBoundingClientRect();
+      const hits = [];
+      for (let y = 0.3; y <= 0.7 && hits.length < 2; y += 0.1) {
+        for (let x = 0.2; x <= 0.8 && hits.length < 2; x += 0.1) {
+          const cx = r.left + x * r.width;
+          const cy = r.top + y * r.height;
+          const hit = await b.pickAt(cx, cy);
+          if (hit && (!hits.length || Math.hypot(...hit.point.map((v, i) => v - hits[0].point[i])) > 0.5)) {
+            hits.push({ cx, cy, point: hit.point });
+          }
+        }
+      }
+      window.measured = [];
+      window.stopMeasured = b.on("measure", (d) => window.measured.push(d));
+      b.setMeasureMode(true);
+      return hits;
+    });
+    expect(spots.length === 2, `found ${spots.length} points on the model to measure between`);
+    for (const s of spots) {
+      await libPage.mouse.click(s.cx, s.cy);
+      await libPage.waitForTimeout(400);
+    }
+    const out = await libPage.evaluate((spots) => {
+      const b = window.lib.viewers.b;
+      const labels = document.querySelectorAll("#b .mv-measure-label").length;
+      const event = window.measured[0] ?? null;
+      const expected = Math.hypot(...spots[0].point.map((v, i) => v - spots[1].point[i]));
+      b.clearMeasurements();
+      b.setMeasureMode(false);
+      window.stopMeasured();
+      return { labels, event, expected, after: document.querySelectorAll("#b .mv-measure-label").length };
+    }, spots);
+    expect(out.event && Math.abs(out.event.length - out.expected) < 1e-6, `measured ${out.event?.length}, expected ${out.expected}`);
+    expect(out.labels === 1 && out.after === 0, `labels ${out.labels}, after clearing ${out.after}`);
+    return `${out.event.length.toFixed(3)} m between two clicks, cleared`;
+  });
+
+  await check("lib-cuts-by-id", "addCut puts a cut exactly where given (BCF planes), getCuts reads them back, removeCut takes one off; capture draws a PNG (BESLUT 30)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      b.clearSections();
+      const first = b.addCut({ normal: [1, 0, 0], point: [3, 1, -2] }, { add: false });
+      const second = b.addCut({ normal: [0, -1, 0], point: [0, 0.5, 0] });
+      const outside = b.addCut({ normal: [0, 0, 1], point: [0, 0, 500] });
+      const outsidePoint = b.getCuts().find((c) => c.id === outside)?.point;
+      b.removeCut(outside);
+      const bad = b.addCut({ normal: [0, 0, 0], point: [0, 0, 0] });
+      const listed = b.getCuts();
+      const planes = b.debug.engine.clippingPlanes().length;
+      await b.hideGuids(["1Canary0000000000000WA"]);
+      const hidden = b.hiddenGuids.join();
+      await b.clearHidden();
+      const removed = b.removeCut(first);
+      const left = b.getCuts();
+      const png = b.capture();
+      b.clearSections();
+      return { hidden, first, second, listed, planes, removed, left, png: png.slice(0, 22), pngLength: png.length, after: b.getCuts().length, outsidePoint, bad };
+    });
+    const byId = new Map(out.listed.map((c) => [c.id, c]));
+    const a = byId.get(out.first);
+    const b = byId.get(out.second);
+    expect(out.listed.length === 2 && a && b, `cuts listed: ${JSON.stringify(out.listed)}`);
+    expect(a.normal.join() === "1,0,0" && Math.abs(a.point[0] - 3) < 1e-9, `the first cut came back as ${JSON.stringify(a)}`);
+    expect(b.normal.join() === "0,-1,0" && Math.abs(b.point[1] - 0.5) < 1e-9, `the second cut came back as ${JSON.stringify(b)}`);
+    expect(out.planes === 2, `${out.planes} clipping planes with two cuts`);
+    expect(out.removed && out.left.length === 1 && out.left[0].id === out.second, `after removing the first: ${JSON.stringify(out.left)}`);
+    expect(out.png === "data:image/png;base64," && out.pngLength > 1000, `capture gave ${out.png} (${out.pngLength} chars)`);
+    expect(out.after === 0, "clearSections left cuts");
+    expect(out.outsidePoint && Math.abs(out.outsidePoint[2] - 500) < 1e-9, `a plane outside the model came back at ${out.outsidePoint}`);
+    expect(out.bad === null, `a zero normal gave cut ${out.bad}`);
+    expect(out.hidden === "1Canary0000000000000WA", `hideGuids hid ${out.hidden}`);
+    return `two exact cuts, one removed, a ${out.pngLength}-char PNG`;
+  });
+
+  await check("lib-isolate-ghost", "isolate(guids, { ghost }) keeps the rest drawn, see-through; a plain isolate (the button) hides it again, the ghost gone (BESLUT 30)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      const [first] = b.getModels().filter((m) => m.kind === "ifc");
+      const model = b.getFragmentsModel(first.id);
+      const all = await model.getItemsIdsWithGeometry();
+      const [wa] = await model.getLocalIdsByGuids([WA]);
+      const others = all.filter((id) => id !== wa);
+      const visibleOthers = async () => (await model.getVisible(others)).filter(Boolean).length;
+      // What is drawn before (IfcSpace is hidden by default): the baseline.
+      const r = { others: await visibleOthers() };
+      await b.isolate([WA], { ghost: 0.2 });
+      await new Promise((d) => setTimeout(d, 300));
+      r.ghosted = await visibleOthers();
+      // The tool's own Isolera button: a plain isolation of the same target.
+      await b.isolate(null);
+      await b.isolate([WA]);
+      await new Promise((d) => setTimeout(d, 300));
+      r.plain = await visibleOthers();
+      await b.isolate(null);
+      await new Promise((d) => setTimeout(d, 300));
+      r.back = await visibleOthers();
+      return r;
+    });
+    expect(out.others > 0 && out.ghosted === out.others, `ghosted: ${out.ghosted} of ${out.others} other elements still drawn`);
+    expect(out.plain === 0, `a plain isolate left ${out.plain} other elements drawn`);
+    expect(out.back === out.others, `after isolate(null) ${out.back} of ${out.others} drawn`);
+    return `ghosted ${out.ghosted}/${out.others} drawn, plain 0, back ${out.back}`;
+  });
+
   await check("lib-section-box-arrows", "X Y Z put arrows on the box's sides; dragging one moves that side and nothing else, and selects nothing", async () => {
     const before = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
@@ -1556,8 +1760,9 @@ try {
       await new Promise((done) => setTimeout(done, 1500));
       const root = document.querySelector("#b .mv-section");
       const shown = getComputedStyle(root.querySelector(".mv-tool-boxaxes")).display !== "none";
-      root.querySelector("[data-box-axis='0']").click();
-      root.querySelector("[data-box-axis='2']").click();
+      // Every side has its arrow from the start; Y (scene Z) off leaves X and Z.
+      const all = b.debug.section.boxHandles.axes.join();
+      root.querySelector("[data-box-axis='1']").click();
       await new Promise((done) => setTimeout(done, 300));
       const s = b.debug.section;
       const canvas = b.canvas.getBoundingClientRect();
@@ -1567,12 +1772,14 @@ try {
       };
       return {
         shown,
+        all,
         arrows: s.boxHandles.axes.join(),
         from: to(s.boxHandles.centre(0, 1)),
         far: to(s.boxHandles.centre(0, 1).clone().setX(s.boxHandles.centre(0, 1).x + 0.5)),
         extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()],
       };
     });
+    expect(before.all === "0,1,2", `the box came with arrows on axes ${before.all}, not all three`);
     expect(before.shown && before.arrows === "0,2", `axis buttons shown ${before.shown}, arrows on axes ${before.arrows}`);
     await libPage.mouse.move(...before.from);
     await libPage.mouse.down();
@@ -1599,6 +1806,52 @@ try {
     expect(after.planes === 6 && after.arrows === false, `planes ${after.planes}, arrows left ${after.arrows}`);
     expect(after.oneOff === "2" && after.allOff === false, `one axis off left ${after.oneOff}, all off left arrows ${after.allOff}`);
     return `the high side from ${before.extent[1][0].toFixed(2)} to ${after.extent[1][0].toFixed(2)}, nothing selected`;
+  });
+
+  await check("lib-home-view", "getView / setView / setHome: a model-frame home (the project hub's viewer_home) comes back after a fit, by goHome, the house and H (BESLUT 30)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const root = document.querySelector("#b");
+      const house = root.querySelector("[data-mv='home']");
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const r = { hiddenBefore: house.hidden };
+      // A view of our own, saved in the model's frame as the hub does.
+      b.setView({ position: [12, 9, 14], target: [4, 1, -3] }, { animate: false });
+      await wait(300);
+      const saved = b.getView({ frame: "model" });
+      const scene = b.getView();
+      r.setOk = b.setHome({ position: { x: saved.position[0], y: saved.position[1], z: saved.position[2] },
+        target: { x: saved.target[0], y: saved.target[1], z: saved.target[2] }, frame: "model" });
+      r.shown = !house.hidden;
+      const off = (v) => Math.hypot(...v.position.map((x, i) => x - scene.position[i])) + Math.hypot(...v.target.map((x, i) => x - scene.target[i]));
+      b.fit();
+      await wait(1200);
+      r.afterFit = off(b.getView());
+      r.went = b.goHome({ animate: false });
+      await wait(300);
+      r.byApi = off(b.getView());
+      b.fit();
+      await wait(1200);
+      house.click();
+      await wait(1500);
+      r.byButton = off(b.getView());
+      b.fit();
+      await wait(1200);
+      b.canvas.focus();
+      b.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true }));
+      await wait(1500);
+      r.byKey = off(b.getView());
+      r.badKept = b.setHome({ position: [0, 0, 0], target: [0, 0, 0] }) === false && b.home !== null;
+      b.setHome(null);
+      r.hiddenAfter = house.hidden;
+      return r;
+    });
+    expect(out.hiddenBefore && out.setOk && out.shown && out.hiddenAfter, `the house: hidden ${out.hiddenBefore}, set ${out.setOk}, shown ${out.shown}, hidden again ${out.hiddenAfter}`);
+    expect(out.afterFit > 0.5, `the fit did not move the camera off the home (${out.afterFit})`);
+    expect(out.went && out.byApi < 1e-3, `goHome landed ${out.byApi} m off`);
+    expect(out.byButton < 1e-2 && out.byKey < 1e-2, `the house landed ${out.byButton} m off, H ${out.byKey} m off`);
+    expect(out.badKept, "a view of no length replaced the home");
+    return `home back within ${Math.max(out.byApi, out.byButton, out.byKey).toExponential(1)} m by goHome, the house and H`;
   });
 
   await check("lib-uncut", "setUncutGuids draws an element from getItemsGeometry, in the model's depth, with shaders no cut reaches, also when the element is hidden", async () => {

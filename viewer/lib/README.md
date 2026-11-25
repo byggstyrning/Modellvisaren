@@ -260,7 +260,25 @@ The viewer starts in **orbit**: left drag turns about a point, middle or right d
 **Look around** (*Titta runt* in Swedish) is for looking around inside a room: a left drag turns the camera
 where it stands (no roll, the pitch kept within 85° of level), the wheel moves it toward the point under the
 cursor and back (a metre a notch in an ordinary building, between half a metre and five), and middle or right
-drag pans, as in orbit. No key moves the camera. Picking, the section tool, the filter, the layers and the point
+drag pans, as in orbit. Left drag in orbit turns about the point under the press. A right click opens a menu
+(section here, section box, isolate, hide, zoom to, show all); `contextMenu: false` turns it off.
+
+**Home and views.** `getView({ frame })` reads the camera, `setView(view)` moves it, and `setHome(view)` (or the
+`home` option) gives the viewer a home: every fresh open goes there instead of staying fitted, and the house on
+the rail and `H` go back. A view is `{ position, target, frame }`. `frame: "model"` is the IFC placement frame
+turned Y up, the same whatever opens first, so a home saved by the project hub (`viewer_home`) works as it is;
+`"scene"` (the default) is the viewer's own scene. Saving a home is the host's: read `getView({ frame: "model" })`
+and keep it where you keep project settings.
+
+**Drawings (IfcAnnotation).** Drawn in chunks with a level of detail: lines appear once the drawing is big enough
+on screen, text once it is readable. A drawing hides with the element that aggregates it (an ostskiva's sheet):
+Isolera, the filter, Dölj, `showOnlyGuids`. `annotationInk` / `setAnnotationInk("#000000")` draws all text and the
+black, white and grey lines in one colour, as a PDF viewer can; "auto" keeps the file's colours on the theme.
+
+**Keys**, while the focus is in the viewer (a click puts it there), in either mode: `W` `A` `S` `D` or the arrows
+move forward, left, back and right, `E` / `Page Up` up and `Q` / `Page Down` down, in the camera's own frame, as
+fast as the distance to what is straight ahead a second (slower toward a wall); `Shift` is 2.2 times as fast.
+`1` is look around, `2` orbit, `G` switches, `F` fits, `Esc` clears the selection. Picking, the section tool, the filter, the layers and the point
 clouds work the same.
 
 ```js

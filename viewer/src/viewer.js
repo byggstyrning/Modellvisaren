@@ -40,7 +40,9 @@
 import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
 import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, isolationFor, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
-import { createBoxHandles, createBoxOutline, createGizmo } from "./gizmo.js";
+import { createBoxHandles, createBoxOutline, createGizmo, createPivot } from "./gizmo.js";
+import { createContextMenu } from "./context-menu.js";
+import { fromScene, parseView, toScene } from "./view.js";
 import { createUncut, mergeParts } from "./uncut.js";
 import { readSlices, readWhole } from "./slices.js";
 import { toReader } from "./sources.js";
@@ -52,7 +54,7 @@ import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
 import { Z_UP, createPointClouds } from "./pointcloud/clouds.js";
 import { createCloudPanel } from "./pointcloud/panel.js";
-import { isTyping, lookDirection, orbitDistance, panMetres, pinchStep, twoFingers, wheelStep } from "./look.js";
+import { MOVE_KEYS, isTyping, keySpeed, lookDirection, moveDirection, orbitDistance, panMetres, pinchStep, twoFingers, wheelStep, wheelStepToward } from "./look.js";
 import { createTaps } from "./taps.js";
 
 /**
@@ -64,7 +66,7 @@ import { createTaps } from "./taps.js";
  * than shown without their annotations.
  */
 // eslint-disable-next-line no-undef
-export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-2+every-kind-1`;
+export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-3+every-kind-1`;
 
 /** The size of the slices a model is read and converted in. */
 const DEFAULT_SLICE = 32 * 1024 * 1024;
@@ -103,7 +105,10 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *               together (0: fragments' own, ~0.8 GB on an iPad); see engine/index.js
  *   meshCacheBytes  a cap on the meshes each fragments worker keeps decoded (0: fragments'
  *               own, 100 MB x navigator.deviceMemory per worker); see engine/index.js
- *   progress    show an open's progress in the view (default true); off when the
+ *   cullMargin  how much wider than the view fragments culls, so what lies beside it is
+ *               loaded before it is turned to (default 2; 1: the view itself, for the iPad
+ *               app, where everything loaded counts against the page's limit)
+ *   progress   show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
 export function createViewer(container, options = {}) {
@@ -174,11 +179,20 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
+  // A fixed origin only as three finite numbers: anything else would place the models at NaN.
+  const origin = Array.isArray(options.origin) && options.origin.length === 3 && options.origin.every((v) => Number.isFinite(Number(v)))
+    ? options.origin.map(Number)
+    : null;
+  if (options.origin !== undefined && options.origin !== null && !origin) {
+    console.warn("Modellvisaren: origin must be [x, y, z], three finite numbers; ignored", options.origin);
+  }
   const engine = createEngine(stage, {
     assets,
+    origin,
     lowMemory: Boolean(options.lowMemory),
     tileCacheBytes: options.tileCacheBytes ?? 0,
     meshCacheBytes: options.meshCacheBytes ?? 0,
+    cullMargin: options.cullMargin ?? 2,
   });
 
   /**
@@ -202,6 +216,44 @@ export function createViewer(container, options = {}) {
   const fitButton = $("fit");
   fitButton.title = t("Visa hela modellen (F)", "Fit the model (F)");
   fitButton.addEventListener("click", () => fit());
+
+  // ------------------------------------------------------------ the home view
+
+  /**
+   * The HOME view (src/view.js): a view the host sets (`home` option,
+   * setHome), in the scene's frame or the "model" frame, the IFC placement
+   * turned Y up, which is the project hub's saved `viewer_home`. A fresh open
+   * goes there instead of staying fitted, and the house on the rail (shown only
+   * with a home) and H go back to it. Saving one is the host's: it reads
+   * getView() and calls setHome().
+   */
+  let home = null;
+  if (options.home) {
+    home = parseView(options.home);
+    if (!home) {
+      console.warn("Modellvisaren: the home option is not a view ({ position, target, frame? })", options.home);
+    }
+  }
+  const homeButton = $("home");
+  homeButton.title = t("Hem: den sparade vyn (H)", "Home: the saved view (H)");
+  homeButton.hidden = !home;
+  homeButton.addEventListener("click", () => goHome());
+
+  /** To the home view, smoothly or at once: false when there is none, or it is in the model's frame and nothing is open. */
+  function goHome(smooth = true) {
+    const at = home && toScene(home, engine.origin());
+    if (!at) {
+      return false;
+    }
+    engine.goTo(at.position, at.target, smooth);
+    return true;
+  }
+
+  /** The camera's view now, in `frame` ("scene" or "model"; "model" needs a model open). */
+  function currentView(frame = "scene") {
+    const { position, target } = engine.view();
+    return fromScene({ position: position.toArray(), target: target.toArray() }, frame, engine.origin());
+  }
 
   // ------------------------------------------------------------ progress
 
@@ -265,7 +317,17 @@ export function createViewer(container, options = {}) {
    */
   function boxOfAll({ whole = false } = {}) {
     const all = [
-      ...[...models.values()].map(({ model }) => ({ shown: model.shown, box: () => model.box })),
+      ...[...models.values()].map(({ model, annotations }) => ({
+        shown: model.shown,
+        // The model's drawings too (IfcAnnotation): fitted and kept inside the near and far planes with it.
+        box: () => {
+          const box = model.box.clone();
+          if (annotations?.group.visible) {
+            box.union(annotations.box());
+          }
+          return box;
+        },
+      })),
       ...[...pointClouds.clouds.values()].map((cloud) => ({ shown: cloud.visible, box: () => pointClouds.boxOf(cloud, { fit: !whole }) })),
     ];
     const shown = all.filter((entry) => entry.shown);
@@ -286,6 +348,10 @@ export function createViewer(container, options = {}) {
   const pointClouds = createPointClouds({ scene: engine.scene, requestRender: engine.requestRender });
   debug.pointClouds = pointClouds;
   engine.onBeforeFrame(() => {
+    // The annotations' level of detail: what each chunk shows by its size on screen (annotation-view.js LOD).
+    for (const entry of models.values()) {
+      entry.annotations?.update(engine.camera, engine.canvas.clientHeight);
+    }
     const size = engine.drawingSize();
     pointClouds.frame({ camera: engine.camera, width: size.x, height: size.y, planes: engine.clippingPlanes() });
   });
@@ -360,6 +426,7 @@ export function createViewer(container, options = {}) {
     cloudPanel.refresh();
     if (!source.keepView) {
       fit(false);
+      goHome(false);
       section.reset();
     }
     const from = cloud.header.preview ? "pointcloud-preview" : "pointcloud";
@@ -418,8 +485,10 @@ export function createViewer(container, options = {}) {
   /** Takes every model off the screen and out of the fragments worker. */
   async function clearModels() {
     picked = null;
+    measure.clear();
     section.off();
     filter.clear();
+    hiddenGuids.clear();
     onlyGuids = null;
     guidColours = [];
     onlyModels = null;
@@ -644,7 +713,7 @@ export function createViewer(container, options = {}) {
     const entry = models.get(model.modelId);
     entry.classes = await classesOf(model);
     if (annotations?.annotations?.length > 0) {
-      entry.annotations = drawAnnotations(annotations, model, { theme: root.dataset.theme });
+      entry.annotations = drawAnnotations(annotations, model, { theme: root.dataset.theme, ink: annotationInk });
       engine.scene.add(entry.annotations.group);
       // A row in the filter even when fragments drew none of them.
       const known = entry.classes.get(ANNOTATIONS);
@@ -671,7 +740,9 @@ export function createViewer(container, options = {}) {
     }
     debug.stage = "fitting";
     if (!source.keepView) {
+      // Fitted first, so the zoom limits and the orbit fence are the models'; then home, if the host gave one.
       fit(false);
+      goHome(false);
     }
     if (mine !== generation) {
       // Closed while it was being put up: the close has taken it down again.
@@ -680,6 +751,9 @@ export function createViewer(container, options = {}) {
     // The cut's range was the box of the models before this one: it starts over.
     if (!source.keepView) {
       section.reset();
+    } else {
+      // A host that places the camera itself opens everything with keepView: the tools show all the same.
+      section.reveal();
     }
     debug.stage = "opened";
     return true;
@@ -715,6 +789,16 @@ export function createViewer(container, options = {}) {
   });
   debug.filter = filter;
 
+  /**
+   * The INK of the drawings (`annotationInk` option, setAnnotationInk), as a PDF viewer
+   * replaces a document's colours: every label, and the black, white and grey lines, in
+   * one colour; coloured lines and fills keep theirs. Null: the file's own, black and
+   * white swapped on the dark theme, which made a drawing's black text and lines white
+   * (user, 2026-11-24: "should be a setting").
+   */
+  let annotationInk = typeof options.annotationInk === "string" && options.annotationInk !== "auto" ? options.annotationInk : null;
+  /** Hidden from the right-click menu (Dölj), by GlobalId, until "Visa allt" or clearHidden(). Kept for models opened later. */
+  const hiddenGuids = new Set();
   /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
   let onlyGuids = null;
   let guidColours = [];
@@ -733,10 +817,28 @@ export function createViewer(container, options = {}) {
     return task;
   };
 
+  /**
+   * GHOSTED isolation (isolate(guids, { ghost })): what Isolera leaves out is drawn
+   * see-through at this opacity instead of hidden, so the rest stays as context (MV-3).
+   * Null: left out is hidden.
+   */
+  let ghostOpacity = null;
+  /** The colour the ghosted context is drawn in. */
+  const GHOST = "#b4b9c2";
+
   /** The host's colours on a model, by GlobalId; a selected item stays drawn as selected. */
   async function applyColours(entry) {
     const { model } = entry;
     const groups = [];
+    // The ghosted context first: the host's colours below win on the elements they name.
+    const alone = section?.isolated;
+    if (alone && ghostOpacity !== null) {
+      const kept = new Set(await model.localIdsOf(alone));
+      const ghosted = (await model.drawnIds()).filter((id) => !kept.has(id));
+      if (ghosted.length > 0) {
+        groups.push({ ids: ghosted, colour: GHOST, opacity: ghostOpacity });
+      }
+    }
     for (const { guids, colour, opacity } of !colourModels || colourModels.includes(entry.id) ? guidColours : []) {
       const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
       if (ids.length > 0) {
@@ -779,9 +881,17 @@ export function createViewer(container, options = {}) {
             }
           }
         }
-        // Isolera, on top of it all: of what would be drawn, only these.
+        // Dölj, from the right-click menu: these never, whatever else is drawn.
+        if (hiddenGuids.size > 0) {
+          for (const id of await model.localIdsOf([...hiddenGuids])) {
+            if (id !== null && id !== undefined) {
+              hidden.add(id);
+            }
+          }
+        }
+        // Isolera, on top of it all: of what would be drawn, only these (ghosted: all, the rest see-through).
         const alone = section?.isolated;
-        if (alone) {
+        if (alone && ghostOpacity === null) {
           const kept = new Set(await model.localIdsOf(alone));
           for (const id of await model.drawnIds()) {
             if (!kept.has(id)) {
@@ -790,6 +900,10 @@ export function createViewer(container, options = {}) {
           }
         }
         await model.setHidden(hidden, { holdFrames: !opening });
+        // An ostskiva's drawing goes with its sheet: isolated, filtered or hidden alike.
+        if (entry.annotations?.setHidden(hidden)) {
+          engine.requestRender();
+        }
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
         }
@@ -836,8 +950,18 @@ export function createViewer(container, options = {}) {
     const addButton = $("section-add");
     const buttons = [...tool.querySelectorAll("button[data-axis]")];
     const cut = new THREE.Plane();
-    /** Earlier face cuts, fixed where they were when "+" picked the next one. */
+    /**
+     * Earlier face cuts, where they were when "+" picked the next one: each
+     * `{ plane, direction, offset, span, flipped, anchor, gizmo }`, its own arrow
+     * on show. A press on one of those arrows makes that cut the active one again
+     * (activate), and the one that was active is kept in its place.
+     */
     const kept = [];
+    /** Where the active cut's arrow stands: the clicked point of a face cut (THREE.Vector3), else null (the middle). */
+    let anchor = null;
+    /** The active cut's id; each kept one carries its own. */
+    let activeId = null;
+    let nextCutId = 1;
     /** The active cut's name ("plan", "face") or null. */
     let mode = null;
     let direction = null;
@@ -883,11 +1007,22 @@ export function createViewer(container, options = {}) {
       isolateButton.disabled = !isolated && target().length === 0;
       isolateButton.classList.toggle("on", Boolean(isolated));
     };
-    function isolate(guids) {
+    /**
+     * `ghost` (0..1, from the host's isolate): the rest drawn see-through instead of hidden.
+     * Every other path (the button, the menu, a new target, a reset) isolates plainly, so the
+     * ghost goes with it; the colours are always drawn again, so no ghost paint is left over.
+     */
+    function isolate(guids, ghost = null) {
       isolated = guids && guids.length > 0 ? [...guids] : null;
+      ghostOpacity = isolated && Number.isFinite(ghost) ? Math.min(1, Math.max(0, ghost)) : null;
       refreshBox();
       emit("isolate", { guids: isolated });
-      return inTurn(() => applyVisibility());
+      return inTurn(async () => {
+        await applyVisibility();
+        for (const entry of models.values()) {
+          await applyColours(entry);
+        }
+      });
     }
     /** The arrow lit or not; the view draws on demand, so a frame is asked for. */
     const hot = (on) => {
@@ -956,15 +1091,22 @@ export function createViewer(container, options = {}) {
       cut.normal.set(...normal);
       cut.constant = constant;
       slider.value = String(Math.round(((offset - span.min) / (span.max - span.min)) * 1000));
-      gizmo.place(direction, offset, boxOfAll());
+      gizmo.place(direction, offset, boxOfAll(), anchor);
       gizmo.fitToView(engine.camera, canvas.clientHeight);
       engine.update();
     }
 
-    /** Puts a cut along `along` at `offset` (the middle of the model when omitted). */
-    function place(name, along, offset) {
+    /**
+     * Puts a cut along `along` at `offset` (the middle of the model when omitted),
+     * its arrow where `at` (a THREE.Vector3, the clicked point) meets it, or in the
+     * middle without one.
+     */
+    function place(name, along, offset, at = null) {
+      // Every cut placed is a new one, with an id of its own (getCuts, removeCut).
+      activeId = `cut-${nextCutId++}`;
       span = cutRange(along, boxOf());
       direction = along;
+      anchor = at ? at.clone() : null;
       mode = name;
       flipped = false;
       engine.setCut(cut, true);
@@ -992,20 +1134,121 @@ export function createViewer(container, options = {}) {
       addButton.querySelector("span").textContent = kept.length > 0 ? String(kept.length + 1) : "";
     }
 
-    /** The active cut stays where it is, as one of the kept ones. */
+    /** The active cut stays where it is, as one of the kept ones, with its arrow. */
     function keep() {
       const plane = cut.clone();
-      kept.push(plane);
+      const own = createGizmo(engine.overlay, accent());
+      own.place(direction, offset, boxOfAll(), anchor);
+      own.fitToView(engine.camera, canvas.clientHeight);
+      kept.push({ plane, direction, offset, span, flipped, anchor, gizmo: own, id: activeId, mode });
       engine.setCut(plane, true);
+    }
+
+    /** A kept cut becomes the active one again: its plane, arrow and name ("plan" or "face") with it. */
+    function restore(one) {
+      engine.setCut(one.plane, false);
+      one.gizmo.dispose();
+      activeId = one.id;
+      direction = one.direction;
+      span = one.span;
+      flipped = one.flipped;
+      anchor = one.anchor;
+      mode = one.mode ?? "face";
+      mark(mode);
+      moveTo(one.offset);
+      refreshAdd();
+    }
+
+    /** The cuts on, by id: the active one first, the side cut away being where `normal` points from `point`. */
+    function cuts() {
+      const one = (id, d, s, f, at) => {
+        const n = f ? d.map((v) => -v) : [...d];
+        const p = at ? at.clone().addScaledVector(new THREE.Vector3(...d), s - at.dot(new THREE.Vector3(...d))) : new THREE.Vector3(...d).multiplyScalar(s);
+        return { id, normal: n.map((v) => v + 0), point: p.toArray() };
+      };
+      const out = [];
+      if (direction) {
+        out.push(one(activeId, direction, offset, flipped, anchor));
+      }
+      for (const k of kept) {
+        out.push(one(k.id, k.direction, k.offset, k.flipped, k.anchor));
+      }
+      return out;
+    }
+
+    /**
+     * A cut exactly where the host says (a BCF viewpoint's planes): what lies on the side
+     * `normal` points to from `point` is cut away. `add` keeps the cuts already on. Its id.
+     */
+    function addCut(normal, point, add = true) {
+      const n = new THREE.Vector3(...normal);
+      const at = new THREE.Vector3(...point);
+      // Checked before anything changes: a refused plane leaves the cuts as they were.
+      if ((models.size === 0 && pointClouds.clouds.size === 0)
+          || !(n.length() > 1e-9) || ![...n.toArray(), ...at.toArray()].every(Number.isFinite)) {
+        return null;
+      }
+      boxOff();
+      arm(false);
+      if (add && direction) {
+        keep();
+      } else {
+        dropKept();
+      }
+      n.normalize();
+      const s = n.dot(at);
+      place("face", n.toArray(), s, at);
+      // Exactly where given, also beyond the model (a BCF plane may lie outside it): the
+      // slider's range grows to take it, where a plane of the tool is held inside the model.
+      if (s < span.min || s > span.max) {
+        span = { min: Math.min(span.min, s), max: Math.max(span.max, s) };
+        moveTo(s);
+      }
+      return activeId;
+    }
+
+    /** Takes the cut `id` off; the active one gives way to the last kept, if any. */
+    function removeCut(id) {
+      if (id === activeId && direction) {
+        const last = kept.pop();
+        if (!last) {
+          off();
+          return true;
+        }
+        restore(last);
+        return true;
+      }
+      const index = kept.findIndex((k) => k.id === id);
+      if (index < 0) {
+        return false;
+      }
+      const [one] = kept.splice(index, 1);
+      engine.setCut(one.plane, false);
+      one.gizmo.dispose();
+      refreshAdd();
+      engine.update();
+      return true;
     }
 
     /** Takes the kept cuts off (the active one is off()'s). */
     function dropKept() {
-      for (const plane of kept.splice(0)) {
-        engine.setCut(plane, false);
+      for (const one of kept.splice(0)) {
+        engine.setCut(one.plane, false);
+        one.gizmo.dispose();
       }
       refreshAdd();
+      engine.requestRender();
     }
+
+    /** The kept cut `index` becomes the active one (its arrow was pressed); the active one is kept instead. */
+    function activate(index) {
+      const [one] = kept.splice(index, 1);
+      keep();
+      restore(one);
+    }
+
+    /** The kept cut whose arrow is under the pointer, by index, or -1. */
+    const keptArrowAt = (ndc, touch = false) => kept.findIndex((one) => one.gizmo.onArrow(ndc, engine.camera, touch));
 
     function add() {
       if (mode !== "face") {
@@ -1060,6 +1303,16 @@ export function createViewer(container, options = {}) {
       if (!hit || !hit.point) {
         return true;
       }
+      cutThrough(hit, more);
+      return true;
+    }
+
+    /**
+     * A face cut through `hit` (`{ point, normal?, margin? }`), its arrow at the
+     * point; `more` keeps the cuts already on (as "+"), else they go.
+     */
+    function cutThrough(hit, more = false) {
+      boxOff();
       const view = hit.point.clone().sub(engine.camera.position).normalize();
       // A hit with no normal still gets a cut: square to the line of sight.
       const normal = hit.normal ? hit.normal.toArray() : view.clone().negate().toArray();
@@ -1070,8 +1323,7 @@ export function createViewer(container, options = {}) {
         dropKept();
       }
       // A scan's points scatter about their surface: the cut goes just in front of them (scanSurface).
-      place("face", face.direction, face.offset + (hit.margin ?? 0));
-      return true;
+      place("face", face.direction, face.offset + (hit.margin ?? 0), hit.point);
     }
 
     /** The box around `guids`: the cut's six planes, the outline, and the view moved onto it. */
@@ -1087,19 +1339,33 @@ export function createViewer(container, options = {}) {
         return false;
       }
       const extent = extentAround({ min: around.min.toArray(), max: around.max.toArray() }, options.boxMargin ?? 1, options.boxTop, options.boxBottom);
+      return boxTo(extent, true);
+    }
+
+    /** The box at `extent` (`{ min, max }`, scene), as it is: its planes and outline; `frame` moves the view onto it. */
+    function boxTo(extent, frame = false) {
       boxExtent.min.fromArray(extent.min);
       boxExtent.max.fromArray(extent.max);
       if (!boxOn) {
         boxOn = true;
         arm(false);
         off();
+        // Every side has its arrow from the start (user, 2026-11-24); X, Y and Z take them off and back.
+        for (const axis of [0, 1, 2]) {
+          boxAxes.add(axis);
+        }
+        for (const button of axisButtons) {
+          button.classList.add("on");
+        }
         for (const plane of boxCut) {
           engine.setCut(plane, true);
         }
         tool.classList.add("boxing");
       }
       showExtent();
-      engine.frame(boxExtent);
+      if (frame) {
+        engine.frame(boxExtent);
+      }
       refreshBox();
       return true;
     }
@@ -1179,6 +1445,8 @@ export function createViewer(container, options = {}) {
       mode = null;
       direction = null;
       gizmo.hide();
+      anchor = null;
+      activeId = null;
       engine.setCut(cut, false);
       tool.classList.remove("active");
       mark(armed ? "face" : null);
@@ -1206,6 +1474,9 @@ export function createViewer(container, options = {}) {
     // The arrow keeps its size on screen as the camera moves (gizmo.fitToView).
     engine.onCameraMove(() => {
       gizmo.fitToView(engine.camera, canvas.clientHeight);
+      for (const one of kept) {
+        one.gizmo.fitToView(engine.camera, canvas.clientHeight);
+      }
       boxHandles.fitToView(engine.camera, canvas.clientHeight);
     });
     const ndcOf = (event) => {
@@ -1238,9 +1509,17 @@ export function createViewer(container, options = {}) {
         stage.classList.add("dragging-cut");
         return;
       }
-      if (event.button !== 0 || !direction || !stage.contains(event.target)
-          || !gizmo.onArrow(ndcOf(event), engine.camera, touch)) {
+      if (event.button !== 0 || !direction || !stage.contains(event.target)) {
         return;
+      }
+      // A finger gets the wider hit area the arrows have for touch (gizmo.onArrow).
+      if (!gizmo.onArrow(ndcOf(event), engine.camera, touch)) {
+        // A kept cut's arrow: that cut becomes the active one, and the drag moves it.
+        const index = keptArrowAt(ndcOf(event), touch);
+        if (index < 0) {
+          return;
+        }
+        activate(index);
       }
       event.stopImmediatePropagation();
       event.preventDefault();
@@ -1286,8 +1565,10 @@ export function createViewer(container, options = {}) {
       }
       if (direction && stage.contains(event.target) && event.buttons === 0) {
         const over = gizmo.onArrow(ndcOf(event), engine.camera);
+        const overKept = over ? -1 : keptArrowAt(ndcOf(event));
+        kept.forEach((one, index) => one.gizmo.hot(index === overKept));
         hot(over);
-        stage.classList.toggle("over-cut", over);
+        stage.classList.toggle("over-cut", over || overKept >= 0);
       }
     }, { capture: true, signal });
 
@@ -1324,7 +1605,9 @@ export function createViewer(container, options = {}) {
       get armed() { return armed; },
       get adding() { return adding; },
       /** The kept face cuts, as `{ normal, constant }`. */
-      get kept() { return kept.map((p) => ({ normal: p.normal.toArray(), constant: p.constant })); },
+      get kept() { return kept.map(({ plane: p }) => ({ normal: p.normal.toArray(), constant: p.constant })); },
+      /** The kept cuts' gizmos, for the bench. */
+      get keptGizmos() { return kept.map((one) => one.gizmo); },
       get offset() { return offset; },
       get dragging() { return dragging !== null; },
       gizmo,
@@ -1336,6 +1619,11 @@ export function createViewer(container, options = {}) {
     return {
       off,
       takeClick,
+      cutThrough,
+      cuts,
+      addCut,
+      removeCut,
+      get count() { return (direction ? 1 : 0) + kept.length; },
       get armed() { return armed; },
       disarm: () => arm(false),
       boxOff,
@@ -1357,9 +1645,13 @@ export function createViewer(container, options = {}) {
         refreshBox();
       },
       boxAround,
+      boxTo,
       /** The theme changed: the cut in the new accent. */
       retint() {
         gizmo.setAccent(accent());
+        for (const one of kept) {
+          one.gizmo.setAccent(accent());
+        }
         boxOutline.setAccent(accent());
         engine.requestRender();
       },
@@ -1368,7 +1660,13 @@ export function createViewer(container, options = {}) {
         boxOff();
         off();
         isolated = null;
+        ghostOpacity = null;
         refreshBox();
+        tool.hidden = false;
+        rail.hidden = false;
+      },
+      /** A model is in: the tool and the rail show (nothing else changes). */
+      reveal() {
         tool.hidden = false;
         rail.hidden = false;
       },
@@ -1378,6 +1676,7 @@ export function createViewer(container, options = {}) {
         boxOff();
         off();
         isolated = null;
+        ghostOpacity = null;
         refreshBox();
         tool.hidden = true;
         rail.hidden = true;
@@ -1424,6 +1723,8 @@ export function createViewer(container, options = {}) {
       return;
     }
     item.file = models.get(target.model.modelId)?.name ?? "";
+    // Which open it is in, by the id the host gave it (the file name can repeat).
+    item.model = models.get(target.model.modelId)?.id ?? null;
     section.selected(item.guid || null);
     emit("select", { item });
   }
@@ -1527,6 +1828,40 @@ export function createViewer(container, options = {}) {
   }
 
   /**
+   * The nearest thing shown under the pointer, for the orbit's pivot and the
+   * right-click menu: `{ point, normal, model, localId }` on a model, `{ point,
+   * normal: null, cloud }` on a scan's point, or null. Every model is asked at once.
+   */
+  async function surfaceUnder(event) {
+    const eye = engine.camera.position.clone();
+    let best = null;
+    const hits = await Promise.all([...models.values()].map((entry) => (entry.model.shown
+      ? entry.model.raycast(event.clientX, event.clientY).then((hit) => hit && { ...hit, model: entry.model }, (error) => {
+        console.warn("raycast", error);
+        return null;
+      })
+      : null)));
+    for (const hit of hits) {
+      if (hit && (!best || hit.point.distanceTo(eye) < best.point.distanceTo(eye))) {
+        best = hit;
+      }
+    }
+    if (pointClouds.clouds.size > 0) {
+      const rect = engine.canvas.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1), engine.camera);
+      const projection = rect.height / (2 * Math.tan(THREE.MathUtils.degToRad(engine.camera.fov) / 2));
+      const point = pointClouds.pick(ray.ray, { projection, pixels: 5, planes: engine.clippingPlanes() });
+      if (point && (!best || point.point.distanceTo(eye) < best.point.distanceTo(eye))) {
+        // `scan` and `projection`: what a face cut needs to fit the scan's surface there (scanSurface).
+        best = { point: point.point, normal: null, cloud: point.cloud, model: null, scan: point, projection };
+      }
+    }
+    return best;
+  }
+
+  /**
    * What is under the pointer: every model is asked, and the hit nearest the
    * camera wins - a model in front hides the one behind it, as on screen.
    */
@@ -1611,7 +1946,8 @@ export function createViewer(container, options = {}) {
   }, { capture: true, signal });
   window.addEventListener("pointerup", (event) => {
     if (taps.up(event)) {
-      pick(event).catch(report);
+      // Measuring takes the click (a point of the length), not a pick.
+      (measure.on ? measure.click(event) : pick(event)).catch(report);
     }
   }, { capture: true, signal });
   window.addEventListener("pointercancel", (event) => taps.cancel(event), { capture: true, signal });
@@ -1623,7 +1959,7 @@ export function createViewer(container, options = {}) {
    * G switch. The globe stands for Orbit: lit by default, off in Titta runt.
    * Looking around, a drag turns the camera where it stands, the way
    * one looks around a room; the wheel moves it toward the cursor and back; the
-   * right and middle buttons pan, as in Orbit. No key moves it. Switching moves
+   * right and middle buttons pan, as in Orbit; the keys move it as in Orbit. Switching moves
    * nothing: into the mode the camera stays put, and back to Orbit the orbit
    * point goes onto what is straight ahead. The camera is still
    * camera-controls' (engine.enterLook), so picking, the cut, the filter and the
@@ -1710,8 +2046,13 @@ export function createViewer(container, options = {}) {
     event.preventDefault();
     const { x, y } = ndcAt(event);
     const camera = engine.camera;
-    const toward = new THREE.Vector3(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
-    engine.step(wheelStep(event.deltaY, radiusOfAll()), toward);
+    const eye = camera.position.clone();
+    const toward = new THREE.Vector3(x, y, 0.5).unproject(camera).sub(eye).normalize();
+    const { deltaY } = event;
+    // A fifth of the way to what is under the cursor, as StreamBIM (look.wheelStepToward).
+    castAlong(eye, toward)
+      .then((hit) => engine.step(wheelStepToward(deltaY, hit?.distance ?? null, radiusOfAll()), toward))
+      .catch(report);
   }, { passive: false, signal });
 
   /**
@@ -1839,15 +2180,369 @@ export function createViewer(container, options = {}) {
   });
   debug.look = { castAlong, get panning() { return panning; } };
 
+  // ------------------------------------------------- orbit about the pressed point
+
+  /**
+   * In Orbit the left drag turns about the point under the press, as StreamBIM
+   * does: a ring marks it while the drag lasts. camera-controls' own left drag
+   * is off (engine): its orbit point cannot change during a drag. The raycast
+   * answers a few milliseconds after the press; the drag until then is held
+   * back and turned once the point is known. Pressing on nothing turns about
+   * the orbit point as it was. Touch keeps camera-controls' own one-finger orbit.
+   */
+  /**
+   * MEASURING (MV-13; the host's "Mät"): while on, a click puts a point on the surface
+   * under it, the next click ends the length there - a line between them and its length
+   * in metres beside it, drawn over the model; a "measure" event says it. Esc drops a
+   * half-made one. The lengths stay until clearMeasurements() (or a close).
+   */
+  const measure = (() => {
+    let on = false;
+    let first = null;
+    const done = [];
+    const colour = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
+    const lineMaterial = new THREE.LineBasicMaterial({ color: colour(), depthTest: false, transparent: true });
+    const dotMaterial = new THREE.PointsMaterial({ color: colour(), size: 8, sizeAttenuation: false, depthTest: false, transparent: true });
+    const dot = (p) => {
+      const points = new THREE.Points(new THREE.BufferGeometry().setFromPoints([p]), dotMaterial);
+      points.renderOrder = 14;
+      engine.overlay.add(points);
+      return points;
+    };
+    const place = (m) => {
+      const rect = engine.canvas.getBoundingClientRect();
+      const mid = m.a.clone().add(m.b).multiplyScalar(0.5).project(engine.camera);
+      const shown = mid.z < 1 && rect.width > 0;
+      m.label.style.display = shown ? "" : "none";
+      if (shown) {
+        m.label.style.left = `${((mid.x + 1) / 2) * rect.width}px`;
+        m.label.style.top = `${((1 - mid.y) / 2) * rect.height}px`;
+      }
+    };
+    engine.onBeforeFrame(() => done.forEach(place));
+    function cancel() {
+      if (first) {
+        engine.overlay.remove(first.marker);
+        first.marker.geometry.dispose();
+        first = null;
+        engine.requestRender();
+      }
+    }
+    return {
+      get on() {
+        return on;
+      },
+      set(next) {
+        on = Boolean(next);
+        stage.classList.toggle("measuring", on);
+        if (!on) {
+          cancel();
+        }
+      },
+      cancel,
+      get pending() {
+        return first !== null;
+      },
+      async click(event) {
+        const before = first;
+        const hit = await surfaceUnder(event);
+        // Measuring turned off, or another click answered first, while this one was asked: dropped.
+        if (!hit || !on || first !== before) {
+          return;
+        }
+        const p = hit.point.clone();
+        if (!first) {
+          first = { point: p, marker: dot(p) };
+          engine.requestRender();
+          return;
+        }
+        const a = first.point;
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, p]), lineMaterial);
+        line.renderOrder = 14;
+        engine.overlay.add(line);
+        const label = document.createElement("div");
+        label.className = "mv-measure-label";
+        const length = a.distanceTo(p);
+        label.textContent = `${length.toLocaleString(english ? "en-GB" : "sv-SE", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m`;
+        root.appendChild(label);
+        const m = { a, b: p, line, label, markers: [first.marker, dot(p)] };
+        first = null;
+        done.push(m);
+        place(m);
+        engine.requestRender();
+        emit("measure", { length, from: a.toArray(), to: p.toArray() });
+      },
+      clear() {
+        cancel();
+        for (const m of done.splice(0)) {
+          for (const object of [m.line, ...m.markers]) {
+            engine.overlay.remove(object);
+            object.geometry.dispose();
+          }
+          m.label.remove();
+        }
+        engine.requestRender();
+      },
+      get count() {
+        return done.length;
+      },
+    };
+  })();
+  debug.measure = measure;
+
+  const pivot = createPivot(engine.overlay, `#${token("--_mv-accent", "#e8735a").getHexString()}`);
+  let orbiting = null;
+  stage.addEventListener("pointerdown", (event) => {
+    if (engine.navigation !== "orbit" || event.button !== 0 || event.pointerType === "touch") {
+      return;
+    }
+    const drag = { x: event.clientX, y: event.clientY, dx: 0, dy: 0, ready: false };
+    orbiting = drag;
+    engine.orbitDragging = true;
+    surfaceUnder(event).then((hit) => {
+      if (orbiting !== drag) {
+        return;
+      }
+      if (hit) {
+        engine.orbitAbout(hit.point);
+        pivot.show(hit.point);
+        pivot.fitToView(engine.camera, engine.canvas.clientHeight);
+        engine.requestRender();
+      }
+      drag.ready = true;
+      if (drag.dx || drag.dy) {
+        engine.orbitBy(drag.dx, drag.dy);
+        drag.dx = 0;
+        drag.dy = 0;
+      }
+    }).catch((error) => {
+      console.warn("orbit point", error);
+      drag.ready = true;
+    });
+  }, { signal });
+  window.addEventListener("pointermove", (event) => {
+    if (!orbiting) {
+      return;
+    }
+    const dx = event.clientX - orbiting.x;
+    const dy = event.clientY - orbiting.y;
+    orbiting.x = event.clientX;
+    orbiting.y = event.clientY;
+    if (orbiting.ready) {
+      engine.orbitBy(dx, dy);
+    } else {
+      orbiting.dx += dx;
+      orbiting.dy += dy;
+    }
+  }, { signal });
+  const endOrbit = () => {
+    if (!orbiting) {
+      return;
+    }
+    if (orbiting.dx || orbiting.dy) {
+      engine.orbitBy(orbiting.dx, orbiting.dy);
+    }
+    orbiting = null;
+    engine.orbitDragging = false;
+    pivot.hide();
+    engine.requestRender();
+    // Once still, the orbit point goes back straight ahead (engine settleOrbit), the view unchanged.
+    engine.onceStill(() => {
+      if (!orbiting) {
+        engine.settleOrbit();
+      }
+    });
+  };
+  window.addEventListener("pointerup", endOrbit, { signal });
+  window.addEventListener("pointercancel", endOrbit, { signal });
+  window.addEventListener("blur", endOrbit, { signal });
+  engine.onCameraMove(() => pivot.fitToView(engine.camera, engine.canvas.clientHeight));
+  debug.pivot = pivot;
+
+  // ------------------------------------------------------- the right-click menu
+
+  /**
+   * A right click (press and release in one place: a right DRAG pans) opens a
+   * menu for what is under the pointer, as StreamBIM's: the element is
+   * selected, and the menu cuts through its face, boxes it, isolates or hides
+   * it or frames it; "Visa allt" brings back
+   * what was hidden or isolated. `contextMenu: false` turns it off.
+   */
+  const menu = createContextMenu(root, $("menu"));
+  let rightPress = null;
+  stage.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
+  window.addEventListener("pointerdown", (event) => {
+    rightPress = event.button === 2 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
+  }, { capture: true, signal });
+  window.addEventListener("pointerup", (event) => {
+    const press = rightPress;
+    rightPress = null;
+    if (options.contextMenu === false || event.button !== 2 || !press
+        || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 5) {
+      return;
+    }
+    openMenu({ clientX: event.clientX, clientY: event.clientY }).catch(report);
+  }, { capture: true, signal });
+
+  async function openMenu(at) {
+    if (models.size === 0 && pointClouds.clouds.size === 0) {
+      return;
+    }
+    const hit = await surfaceUnder(at);
+    let item = null;
+    if (hit?.model && models.has(hit.model.modelId)) {
+      await select({ model: hit.model, localId: hit.localId });
+      [item] = await hit.model.items([hit.localId]);
+    }
+    const guid = item?.guid || null;
+    const anyHidden = hiddenGuids.size > 0 || Boolean(section.isolated);
+    const items = [];
+    if (hit) {
+      // On a scan's point, the surface its points lie on and the margin in front of them, as a
+      // left click with "Klicka yta" gets them (scanSurface); else the cut takes away half the scan.
+      const cutHit = hit.scan ? { ...hit, ...scanSurface(hit.scan, hit.projection) } : hit;
+      items.push({ label: t("Snitt här", "Section here"), run: () => section.cutThrough(cutHit) });
+    }
+    if (guid) {
+      items.push(
+        { label: t("Snittbox runt", "Section box around"), run: () => section.boxAround([guid]).catch(report) },
+        { label: t("Isolera", "Isolate"), run: () => section.isolate([guid]).catch(report) },
+        { label: t("Dölj", "Hide"), run: () => hide([guid]).catch(report) },
+        { label: t("Zooma till", "Zoom to"), run: () => frameGuids([guid]).catch(report) },
+      );
+    }
+    if (items.length > 0) {
+      items.push("-");
+    }
+    items.push(
+      { label: t("Visa allt", "Show all"), disabled: !anyHidden, run: () => showAll().catch(report) },
+      { label: t("Zooma till allt", "Fit all"), run: () => fit() },
+    );
+    menu.show(at.clientX, at.clientY, items);
+  }
+
+  /** Turns the camera onto the elements `guids`, wherever they are. False when no model shown holds any. */
+  async function frameGuids(guids) {
+    const box = new THREE.Box3();
+    for (const entry of models.values()) {
+      if (!entry.model.shown) {
+        continue;
+      }
+      const ids = (await entry.model.localIdsOf(guids)).filter((localId) => localId !== null && localId !== undefined);
+      if (ids.length > 0) {
+        box.union(await entry.model.boxOf(ids));
+      }
+    }
+    if (box.isEmpty()) {
+      return false;
+    }
+    engine.frame(box);
+    return true;
+  }
+
+  /** Hides the elements `guids` (Dölj) on top of everything else drawn, until "Visa allt". */
+  function hide(guids) {
+    for (const guid of guids) {
+      hiddenGuids.add(guid);
+    }
+    emit("hidden", { guids: [...hiddenGuids] });
+    return inTurn(() => applyVisibility());
+  }
+
+  /** "Visa allt": what Dölj hid and what Isolera left out are drawn again. */
+  async function showAll() {
+    const had = hiddenGuids.size > 0;
+    hiddenGuids.clear();
+    if (had) {
+      emit("hidden", { guids: [] });
+    }
+    if (section.isolated) {
+      await section.isolate(null);
+    } else {
+      await inTurn(() => applyVisibility());
+    }
+  }
+
+  debug.menu = menu;
+
   /**
    * The keys, while the focus is in the viewer (a click on the model puts it
    * there): Esc first cancels a "pick face" that is waiting for its click, then
    * closes the filter panel, then clears the SELECTION - a cut that is on
    * stays, as does the filter; F frames every model; G switches Orbit and
-   * Titta runt. No other key moves the camera. Keys pressed elsewhere on the
+   * Titta runt, 1 and 2 choose Titta runt and Orbit; W A S D, the arrows, E, Q,
+   * Page Up and Page Down move the camera (keys, above). Keys pressed elsewhere on the
    * host's page are the host's: it calls clearSelection(), fit() or
    * setNavigationMode().
    */
+  /**
+   * Moving with the keys, in either mode (StreamBIM's): W A S D or the arrows
+   * forward, left, back and right, E or Page Up up, Q or Page Down down, in the
+   * camera's own frame; Shift 2.2 times as fast. The speed is the distance to
+   * what is straight ahead, a second (look.keySpeed), asked of the models every
+   * tenth of a second while a key is held, so the camera slows toward a wall. The
+   * view turns nowhere. Keys pressed elsewhere on the host's page are not taken.
+   */
+  const keys = (() => {
+    const held = new Set();
+    let frame = 0;
+    let last = 0;
+    let lastCast = -Infinity;
+    let depth = null;
+    const state = {
+      fast: false,
+      held,
+      press(code) {
+        held.add(code);
+        if (!frame) {
+          last = performance.now();
+          lastCast = -Infinity;
+          frame = requestAnimationFrame(tick);
+        }
+      },
+      release(code) {
+        held.delete(code);
+      },
+      clear() {
+        held.clear();
+        state.fast = false;
+      },
+    };
+    function tick(now) {
+      if (held.size === 0) {
+        frame = 0;
+        return;
+      }
+      const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      if (now - lastCast > 100) {
+        lastCast = now;
+        const { position, direction } = engine.view();
+        castAlong(position, direction).then((hit) => {
+          depth = hit?.distance ?? null;
+        }).catch(() => {});
+      }
+      const [right, up, forward] = moveDirection(held);
+      const step = keySpeed(depth, radiusOfAll(), state.fast) * dt;
+      engine.translate(right * step, up * step, forward * step);
+      frame = requestAnimationFrame(tick);
+    }
+    window.addEventListener("keyup", (event) => {
+      if (event.key === "Shift") {
+        state.fast = false;
+      }
+      held.delete(event.code);
+    }, { signal });
+    window.addEventListener("blur", () => state.clear(), { signal });
+    root.addEventListener("focusout", (event) => {
+      if (!root.contains(event.relatedTarget)) {
+        state.clear();
+      }
+    }, { signal });
+    return state;
+  })();
+  debug.keys = keys;
+
   root.addEventListener("keydown", (event) => {
     // Typing in the filter panel's lists, or in an input a host put in the view, is not a shortcut.
     if (isTyping(event.target)) {
@@ -1861,7 +2556,30 @@ export function createViewer(container, options = {}) {
       setNavigationMode(engine.navigation === "look" ? "orbit" : "look").catch(report);
       return;
     }
+    // 1 Titta runt, 2 Orbit, as StreamBIM's 1 and 2.
+    if (plain && !event.repeat && (event.code === "Digit1" || event.code === "Numpad1")) {
+      setNavigationMode("look").catch(report);
+      return;
+    }
+    if (plain && !event.repeat && (event.code === "Digit2" || event.code === "Numpad2")) {
+      setNavigationMode("orbit").catch(report);
+      return;
+    }
+    if (event.key === "Shift") {
+      keys.fast = true;
+    }
+    if (plain && MOVE_KEYS[event.code] && models.size + pointClouds.clouds.size > 0) {
+      // The arrows and Page Up/Down would scroll the host's page.
+      event.preventDefault();
+      keys.fast = event.shiftKey;
+      keys.press(event.code);
+      return;
+    }
     if (event.key === "Escape") {
+      if (measure.pending) {
+        measure.cancel();
+        return;
+      }
       if (section.armed) {
         section.disarm();
         return;
@@ -1873,6 +2591,8 @@ export function createViewer(container, options = {}) {
       select(null).catch(report);
     } else if (event.key === "f" || event.key === "F") {
       fit();
+    } else if (plain && (event.key === "h" || event.key === "H")) {
+      goHome();
     }
   }, { signal });
 
@@ -1997,6 +2717,56 @@ export function createViewer(container, options = {}) {
     fit,
 
     /**
+     * The camera's view: `{ position, target, frame }`, `[x, y, z]` metres, Y up.
+     * `frame` "scene" (the default) is the viewer's own scene; "model" is the IFC
+     * placement turned Y up, the same whatever opens first (the project hub's
+     * `viewer_home`), and is null with nothing open.
+     */
+    getView({ frame = "scene" } = {}) {
+      return currentView(frame);
+    },
+    /**
+     * Moves the camera to `view` (`{ position, target, frame? }`, points as arrays or
+     * `{ x, y, z }`), smoothly unless `animate` is false, in Orbit. False when it is
+     * not a view, or a "model" view with nothing open.
+     */
+    setView(view, { animate = true } = {}) {
+      const parsed = parseView(view);
+      const at = parsed && toScene(parsed, engine.origin());
+      if (!at) {
+        return false;
+      }
+      engine.goTo(at.position, at.target, animate);
+      return true;
+    },
+    /**
+     * The home view (as setView takes it), or null for none: the house on the
+     * rail and H go there, and so does every fresh open from now on. Returns
+     * false, and keeps the home it had, for something that is not a view.
+     */
+    setHome(view) {
+      if (view === null || view === undefined) {
+        home = null;
+      } else {
+        const parsed = parseView(view);
+        if (!parsed) {
+          return false;
+        }
+        home = parsed;
+      }
+      homeButton.hidden = !home;
+      return true;
+    },
+    /** The home view, or null. */
+    get home() {
+      return home ? { ...home, position: [...home.position], target: [...home.target] } : null;
+    },
+    /** Goes to the home view: false when there is none, or it cannot be placed yet (a model view, nothing open). */
+    goHome(options) {
+      return goHome(options?.animate !== false);
+    },
+
+    /**
      * "orbit" (the default) or "look" (Titta runt: a drag turns the camera
      * where it stands, the wheel moves toward the cursor, right or middle drag
      * pans; the rail's globe button and G do the same). Switching does not move
@@ -2115,22 +2885,34 @@ export function createViewer(container, options = {}) {
     },
 
     /** Turns the camera onto the elements `guids`, wherever they are. False when no model shown holds any. */
-    async frameGuids(guids) {
-      const box = new THREE.Box3();
+    frameGuids(guids) {
+      return frameGuids(guids);
+    },
+
+    /**
+     * The drawings' ink: every label and the black, white and grey lines in `colour` (a CSS
+     * colour: "#000000" for black), as a PDF viewer replaces a document's colours; null (or
+     * "auto") for the file's own colours, black and white following the theme.
+     */
+    setAnnotationInk(colour) {
+      annotationInk = typeof colour === "string" && colour !== "auto" ? colour : null;
       for (const entry of models.values()) {
-        if (!entry.model.shown) {
-          continue;
-        }
-        const ids = (await entry.model.localIdsOf(guids)).filter((localId) => localId !== null && localId !== undefined);
-        if (ids.length > 0) {
-          box.union(await entry.model.boxOf(ids));
-        }
+        entry.annotations?.setInk(annotationInk);
       }
-      if (box.isEmpty()) {
-        return false;
+      engine.requestRender();
+    },
+    /** Draws again what the right-click menu's Dölj hid (a "hidden" event says so). */
+    clearHidden() {
+      if (hiddenGuids.size === 0) {
+        return Promise.resolve();
       }
-      engine.frame(box);
-      return true;
+      hiddenGuids.clear();
+      emit("hidden", { guids: [] });
+      return inTurn(() => applyVisibility());
+    },
+    /** What the right-click menu's Dölj hid, by GlobalId. */
+    get hiddenGuids() {
+      return [...hiddenGuids];
     },
 
     /**
@@ -2287,8 +3069,8 @@ export function createViewer(container, options = {}) {
      * Draws only the elements `guids` (the tool's Isolera, from code), on top of showOnlyGuids, the
      * filter and the IfcSpace setting; null draws the rest again. A close() forgets it.
      */
-    isolate(guids) {
-      return section.isolate(guids);
+    isolate(guids, { ghost = null } = {}) {
+      return section.isolate(guids, ghost);
     },
     /** The isolated elements, by GlobalId, or null. */
     get isolated() {
@@ -2361,8 +3143,153 @@ export function createViewer(container, options = {}) {
     get scene() {
       return engine.scene;
     },
+    /**
+     * Calls `listener` just before each frame is drawn (frames are drawn on demand: a
+     * camera move, a change). For a host's own overlays (markers, labels) that follow
+     * the camera. The function returned stops it.
+     */
+    onRender(listener) {
+      return engine.onBeforeFrame(() => {
+        try {
+          listener();
+        } catch (error) {
+          console.error("onRender", error);
+        }
+      });
+    },
+    /** Asks for a frame: after a host changed something it draws in the scene. */
+    requestRender() {
+      engine.requestRender();
+    },
+    /** Calls `listener` on every camera move, as it happens (a drag, the wheel, a glide). Returns a function that stops it. */
+    onCameraMove(listener) {
+      return engine.onCameraMove(listener);
+    },
+    /** Calls `listener` when the camera comes to rest after a move. Returns a function that stops it. */
+    onCameraRest(listener) {
+      return engine.onCameraRest(listener);
+    },
+    /**
+     * @thatopen/fragments' own FragmentsModel of the open `id`, for queries this API does
+     * not make (getItemsData and the like), or null. Advanced: it is the library's
+     * fragments version (3.4.x), and changing what it draws bypasses the viewer.
+     */
+    getFragmentsModel(id) {
+      for (const entry of models.values()) {
+        if (entry.id === id) {
+          return entry.model.raw ?? null;
+        }
+      }
+      return null;
+    },
+    /**
+     * The elements `guids` as the properties pane shows them (attributes, property sets,
+     * the file), by GlobalId, from the first shown model holding each. Selects nothing.
+     */
+    async itemsOfGuids(guids) {
+      const out = new Map();
+      const left = new Set(guids);
+      for (const entry of models.values()) {
+        if (!entry.model.shown || left.size === 0) {
+          continue;
+        }
+        const wanted = [...left];
+        const ids = await entry.model.localIdsOf(wanted);
+        const found = ids.map((id, i) => [id, wanted[i]]).filter(([id]) => id !== null && id !== undefined);
+        if (found.length === 0) {
+          continue;
+        }
+        const items = await entry.model.items(found.map(([id]) => id));
+        items.forEach((item, i) => {
+          if (item) {
+            item.file = entry.name;
+            out.set(found[i][1], item);
+            left.delete(found[i][1]);
+          }
+        });
+      }
+      return out;
+    },
+    /**
+     * What is under the CLIENT pixel (x, y): `{ point, normal, guid, model }` (scene
+     * coordinates; `model` the open's id; `guid` "" on a scan's point), or null. Selects nothing.
+     */
+    async pickAt(clientX, clientY) {
+      const hit = await surfaceUnder({ clientX, clientY });
+      if (!hit) {
+        return null;
+      }
+      let guid = "";
+      let model = null;
+      if (hit.model && models.has(hit.model.modelId)) {
+        model = models.get(hit.model.modelId).id;
+        const [item] = await hit.model.items([hit.localId]);
+        guid = item?.guid ?? "";
+      }
+      return { point: hit.point.toArray(), normal: hit.normal ? hit.normal.toArray() : null, guid, model, localId: hit.localId ?? null };
+    },
+    /** A face cut through `point` (`[x, y, z]`, scene) square to `normal`, its arrow there; `add` keeps the cuts already on. */
+    cutThrough({ point, normal }, { add = false } = {}) {
+      section.cutThrough({ point: new THREE.Vector3(...point), normal: normal ? new THREE.Vector3(...normal) : null }, add);
+    },
+    /** The section box at an extent (`{ min, max }`, scene), as given: a storey's band, say. `frame` also moves the view onto it. */
+    sectionBoxAround(extent, { frame = false } = {}) {
+      return section.boxTo({ min: [...extent.min], max: [...extent.max] }, frame);
+    },
+    /** Measuring on or off: while on, two clicks on the model give a length (a "measure" event). */
+    setMeasureMode(on) {
+      measure.set(on);
+    },
+    /** Whether measuring is on. */
+    get measureMode() {
+      return measure.on;
+    },
+    /** Takes away every length measured, and a half-made one. */
+    clearMeasurements() {
+      measure.clear();
+    },
+    /**
+     * A cut exactly where given (a BCF viewpoint's clipping planes): what lies on the side
+     * `normal` points to from `point` (scene) is cut away. `add` (default true) keeps the cuts
+     * already on. Returns its id, or null with nothing open.
+     */
+    addCut({ normal, point }, { add = true } = {}) {
+      return section.addCut(normal, point, add);
+    },
+    /** Hides the elements `guids` (as the menu's Dölj), on top of everything else drawn, until clearHidden(). */
+    hideGuids(guids) {
+      return hide([...guids]);
+    },
+    /** Takes one cut off, by id (getCuts, addCut). */
+    removeCut(id) {
+      return section.removeCut(id);
+    },
+    /** The cuts on, as addCut takes them: `[{ id, normal, point }]`, the active one first (not the section box). */
+    getCuts() {
+      return section.cuts();
+    },
+    /** The view as a PNG data URL, drawn now (a BCF snapshot); `tools` (default false) keeps the cut's arrows and measurements in it. */
+    capture({ tools = false } = {}) {
+      return engine.capture({ tools });
+    },
+    /** Takes every cut off (Plan, face cuts and the ones kept); the section box is clearSectionBox's. */
+    clearSections() {
+      section.off();
+    },
+    /** How many cuts are on: the active one and the ones kept by "+" (not the box). */
+    get sectionCount() {
+      return section.count;
+    },
     get camera() {
       return engine.camera;
+    },
+    /** three's WebGLRenderer. Advanced: the viewer sets its clipping planes and draws on demand (requestRender). */
+    get renderer() {
+      return engine.renderer;
+    },
+    /** camera-controls. Advanced: the viewer changes its buttons and limits by navigation mode. */
+    get controls() {
+      return engine.controls;
     },
     get canvas() {
       return engine.canvas;
@@ -2377,6 +3304,7 @@ export function createViewer(container, options = {}) {
       generation++;
       stopConversion?.();
       lifetime.abort();
+      menu.destroy();
       await clearModels().catch(() => {});
       engine.destroy();
       listeners.clear();
