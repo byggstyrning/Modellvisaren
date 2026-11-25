@@ -663,6 +663,20 @@ try {
     expect(drift < 4, `the pressed point moved ${drift.toFixed(1)} px on screen while orbiting about it`);
     expect(!(await page.evaluate(() => window.bench.pivot.visible)), "the ring stayed after the drag");
 
+    // A click on a wall NEARER than the orbit's least distance (6 m, from components):
+    // the camera stays put. It was pushed back to 6 m on the press, a jump on every click.
+    await page.evaluate(() => window.bench.lookAt([5, 1.5, 3], [5, 1.5, 0]));
+    await settle(page);
+    const near = await page.evaluate(() => window.bench.camera().position);
+    await page.mouse.move(canvas.x + canvas.width / 2 + 60, canvas.y + canvas.height / 2 + 20);
+    await page.mouse.down();
+    await page.waitForTimeout(80);
+    await page.mouse.up();
+    await settle(page, 600);
+    const afterClick = await page.evaluate(() => window.bench.camera().position);
+    const jump = Math.hypot(afterClick[0] - near[0], afterClick[1] - near[1], afterClick[2] - near[2]);
+    expect(jump < 0.01, `a click 3 m from a wall moved the camera ${jump.toFixed(3)} m`);
+
     // A right click on the wall: the menu, with the wall selected.
     await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
     await settle(page);
