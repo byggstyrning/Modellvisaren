@@ -1144,7 +1144,11 @@ export function createViewer(container, options = {}) {
      * `normal` points to from `point` is cut away. `add` keeps the cuts already on. Its id.
      */
     function addCut(normal, point, add = true) {
-      if (models.size === 0 && pointClouds.clouds.size === 0) {
+      const n = new THREE.Vector3(...normal);
+      const at = new THREE.Vector3(...point);
+      // Checked before anything changes: a refused plane leaves the cuts as they were.
+      if ((models.size === 0 && pointClouds.clouds.size === 0)
+          || !(n.length() > 1e-9) || ![...n.toArray(), ...at.toArray()].every(Number.isFinite)) {
         return null;
       }
       boxOff();
@@ -1154,9 +1158,15 @@ export function createViewer(container, options = {}) {
       } else {
         dropKept();
       }
-      const n = new THREE.Vector3(...normal).normalize();
-      const at = new THREE.Vector3(...point);
-      place("face", n.toArray(), n.dot(at), at);
+      n.normalize();
+      const s = n.dot(at);
+      place("face", n.toArray(), s, at);
+      // Exactly where given, also beyond the model (a BCF plane may lie outside it): the
+      // slider's range grows to take it, where a plane of the tool is held inside the model.
+      if (s < span.min || s > span.max) {
+        span = { min: Math.min(span.min, s), max: Math.max(span.max, s) };
+        moveTo(s);
+      }
       return activeId;
     }
 
@@ -3109,6 +3119,10 @@ export function createViewer(container, options = {}) {
     addCut({ normal, point }, { add = true } = {}) {
       return section.addCut(normal, point, add);
     },
+    /** Hides the elements `guids` (as the menu's Dölj), on top of everything else drawn, until clearHidden(). */
+    hideGuids(guids) {
+      return hide([...guids]);
+    },
     /** Takes one cut off, by id (getCuts, addCut). */
     removeCut(id) {
       return section.removeCut(id);
@@ -3117,9 +3131,9 @@ export function createViewer(container, options = {}) {
     getCuts() {
       return section.cuts();
     },
-    /** The view as a PNG data URL, drawn now (a BCF snapshot). */
-    capture() {
-      return engine.capture();
+    /** The view as a PNG data URL, drawn now (a BCF snapshot); `tools` (default false) keeps the cut's arrows and measurements in it. */
+    capture({ tools = false } = {}) {
+      return engine.capture({ tools });
     },
     /** Takes every cut off (Plan, face cuts and the ones kept); the section box is clearSectionBox's. */
     clearSections() {
