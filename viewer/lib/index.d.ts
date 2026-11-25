@@ -278,14 +278,16 @@ export interface Viewer {
   readonly measureMode: boolean;
   /** Takes away every length measured. */
   clearMeasurements(): void;
-  /** A cut exactly where given: what lies on the side `normal` points to from `point` (scene) is cut away. `add` (default true) keeps the cuts on. Its id. */
+  /** A cut exactly where given, also beyond the model: what lies on the side `normal` points to from `point` (scene) is cut away. `add` (default true) keeps the cuts on. Its id, or null for a zero or non-finite plane or nothing open. */
   addCut(plane: { normal: readonly [number, number, number]; point: readonly [number, number, number] }, options?: { add?: boolean }): string | null;
   /** Takes one cut off by id. */
   removeCut(id: string): boolean;
   /** The cuts on, as addCut takes them, the active one first (not the section box). */
   getCuts(): { id: string; normal: [number, number, number]; point: [number, number, number] }[];
-  /** The view as a PNG data URL, drawn now. */
-  capture(): string;
+  /** The view as a PNG data URL, drawn now; `tools` (default false) keeps the cut's arrows and measurements in it. */
+  capture(options?: { tools?: boolean }): string;
+  /** Hides these elements (as the right-click menu's Dölj) until clearHidden(). */
+  hideGuids(guids: readonly string[]): Promise<void>;
   /** Takes every cut off (not the section box). */
   clearSections(): void;
   /** How many cuts are on (the active one and those kept by "+"). */

@@ -1460,13 +1460,20 @@ try {
       b.clearSections();
       const first = b.addCut({ normal: [1, 0, 0], point: [3, 1, -2] }, { add: false });
       const second = b.addCut({ normal: [0, -1, 0], point: [0, 0.5, 0] });
+      const outside = b.addCut({ normal: [0, 0, 1], point: [0, 0, 500] });
+      const outsidePoint = b.getCuts().find((c) => c.id === outside)?.point;
+      b.removeCut(outside);
+      const bad = b.addCut({ normal: [0, 0, 0], point: [0, 0, 0] });
       const listed = b.getCuts();
       const planes = b.debug.engine.clippingPlanes().length;
+      await b.hideGuids(["1Canary0000000000000WA"]);
+      const hidden = b.hiddenGuids.join();
+      await b.clearHidden();
       const removed = b.removeCut(first);
       const left = b.getCuts();
       const png = b.capture();
       b.clearSections();
-      return { first, second, listed, planes, removed, left, png: png.slice(0, 22), pngLength: png.length, after: b.getCuts().length };
+      return { hidden, first, second, listed, planes, removed, left, png: png.slice(0, 22), pngLength: png.length, after: b.getCuts().length, outsidePoint, bad };
     });
     const byId = new Map(out.listed.map((c) => [c.id, c]));
     const a = byId.get(out.first);
@@ -1478,6 +1485,9 @@ try {
     expect(out.removed && out.left.length === 1 && out.left[0].id === out.second, `after removing the first: ${JSON.stringify(out.left)}`);
     expect(out.png === "data:image/png;base64," && out.pngLength > 1000, `capture gave ${out.png} (${out.pngLength} chars)`);
     expect(out.after === 0, "clearSections left cuts");
+    expect(out.outsidePoint && Math.abs(out.outsidePoint[2] - 500) < 1e-9, `a plane outside the model came back at ${out.outsidePoint}`);
+    expect(out.bad === null, `a zero normal gave cut ${out.bad}`);
+    expect(out.hidden === "1Canary0000000000000WA", `hideGuids hid ${out.hidden}`);
     return `two exact cuts, one removed, a ${out.pngLength}-char PNG`;
   });
 

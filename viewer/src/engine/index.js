@@ -574,10 +574,22 @@ export function createEngine(container, { assets, origin = null }) {
     /** Asks for a frame after the viewer changed something it draws itself (the cut, a label's colour). */
     requestRender,
     /** Draws a frame now and reads it as a PNG data URL, in the same task (no preserved buffer needed). */
-    capture() {
-      renderer.needsUpdate = true;
-      renderer.update();
-      return canvas.toDataURL("image/png");
+    capture({ tools = false } = {}) {
+      // The viewer's tools (the cut's arrows, measurements) left out unless asked: a snapshot is the model.
+      const shown = tools ? [] : overlay.children.filter((child) => child.visible);
+      for (const child of shown) {
+        child.visible = false;
+      }
+      try {
+        renderer.needsUpdate = true;
+        renderer.update();
+        return canvas.toDataURL("image/png");
+      } finally {
+        for (const child of shown) {
+          child.visible = true;
+        }
+        requestRender();
+      }
     },
     /** The viewer's tools, drawn on top of the model (the cut's outline and arrow). */
     overlay,
