@@ -416,8 +416,8 @@ export function createEngine(container, { assets, origin = null, lighting = "def
       minDistance: LOOK_DISTANCE / 2,
       maxDistance: LOOK_DISTANCE * 2,
       infinityDolly: false,
-      // Both positive, with the orbit point in front of the camera: the view
-      // turns the way it is dragged, right looks right and up looks up, at
+      // Both negative, with the orbit point in front of the camera: the drag
+      // takes the scene along, right looks left and up looks down, at
       // StreamBIM's speed (look.js lookSpeeds; canary look-mode).
       azimuthRotateSpeed: speeds.azimuth,
       polarRotateSpeed: speeds.polar,
