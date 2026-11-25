@@ -206,15 +206,16 @@ export function createEngine(container, { assets, origin = null }) {
   const sky = new THREE.HemisphereLight(0xffffff, 0x8c8c8c, 1.9);
   const key = new THREE.DirectionalLight(0xffffff, 1.1);
   world.scene.three.add(sky, key, key.target);
-  const target = new THREE.Vector3();
+  // The key light comes from behind the camera, up and to the left of the line of
+  // sight, and follows only how the camera is turned. Aimed at the orbit point it
+  // swung on every press (a press makes the point under it the orbit point) and the
+  // shading changed on a click. A directional light has a direction only, so a
+  // point ahead and the same direction back from it are enough.
+  const KEY_FROM = new THREE.Vector3(-0.35, 0.6, 1).normalize();
   const aimKey = () => {
-    controls.getTarget(target);
     const camera = world.camera.three;
-    // Up and to the left of the line of sight, at the camera's distance.
-    const offset = new THREE.Vector3(-0.35, 0.6, 0).applyQuaternion(camera.quaternion)
-      .multiplyScalar(camera.position.distanceTo(target));
-    key.position.copy(camera.position).add(offset);
-    key.target.position.copy(target);
+    key.target.position.set(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position);
+    key.position.copy(KEY_FROM).applyQuaternion(camera.quaternion).add(key.target.position);
   };
   controls.addEventListener("update", aimKey);
   aimKey();
