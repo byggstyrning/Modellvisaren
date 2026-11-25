@@ -52,6 +52,11 @@ export function createEngine(container, { assets, origin = null }) {
    */
   controls.smoothTime = 0;
   controls.draggingSmoothTime = 0;
+  /**
+   * The orbit's least distance as components sets it (6 m): with infinityDolly a
+   * wheel dolly that reaches it pushes the orbit point ahead instead of stopping.
+   */
+  const ORBIT_MIN_DISTANCE = controls.minDistance;
   /** camera-controls' smooth time for a jump: about half a second to land, as StreamBIM's 500 ms fly-to. */
   const FLY_TIME = 0.12;
   let gliding = 0;
@@ -441,6 +446,12 @@ export function createEngine(container, { assets, origin = null }) {
     // Not during a move: setOrbitPoint reads where the camera is NOW.
     controls.stop();
     controls.update(0);
+    // A point nearer than the least distance (a wall 3 m off): camera-controls would
+    // push the camera back to it on this very press, so the view jumped on a click.
+    // The limit comes down to the point for this orbit, and back with a farther one.
+    const eye = world.camera.three.position;
+    const distance = Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z);
+    controls.minDistance = Math.min(ORBIT_MIN_DISTANCE, Math.max(distance * 0.99, 0.001));
     controls.setOrbitPoint(point.x, point.y, point.z);
   }
 
