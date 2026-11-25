@@ -66,6 +66,9 @@ async function check(name, guards, body) {
     clearTimeout(timer);
     results.push({ name, ok: false, detail: String(error?.message ?? error), guards, ms: Date.now() - started });
   }
+  // Progress as it goes (stderr): the summary comes only at the end, and a run that stalls between checks said nothing.
+  const last = results.at(-1);
+  process.stderr.write(`${last.ok ? "ok  " : "FAIL"} ${name} (${(last.ms / 1000).toFixed(1)} s)\n`);
 }
 
 function expect(condition, message) {
@@ -670,6 +673,16 @@ try {
     for (const label of ["Snitt här", "Snittbox runt", "Isolera", "Dölj", "Zooma till", "Visa allt", "Zooma till allt"]) {
       expect(labels.includes(label), `the menu has no "${label}": ${labels.join(", ")}`);
     }
+    // The arrows step through the menu and do not move the camera (they are the viewer's move keys).
+    const eyeNow = () => page.evaluate(() => window.bench.engine.camera.position.toArray());
+    const beforeKeys = await eyeNow();
+    await page.keyboard.down("ArrowDown");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("ArrowDown");
+    await settle(page, 300);
+    const keyMoved = Math.hypot(...(await eyeNow()).map((v, i) => v - beforeKeys[i]));
+    expect(keyMoved < 1e-6, `ArrowDown in the menu moved the camera ${keyMoved.toFixed(3)} m`);
+    expect(await page.evaluate(() => window.bench.menu.open), "ArrowDown closed the menu");
     await page.locator(".mv-menu button", { hasText: /^Snitt här$/ }).click();
     await settle(page);
     const cut = await page.evaluate(() => ({ mode: window.bench.section.mode, at: window.bench.onScreen(window.bench.section.gizmo.centre.toArray()) }));
