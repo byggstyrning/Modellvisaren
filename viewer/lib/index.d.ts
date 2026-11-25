@@ -112,6 +112,11 @@ export interface ViewerOptions {
    * the IFC placement frame. Without it the first model's own coordinates are the origin.
    */
   origin?: readonly [number, number, number];
+  /**
+   * The light: "default", a sky light and a key light that follows the camera; "classic", an even
+   * light (0.55) and a fixed sun from above (1.0), darker, as a host's own viewer had it.
+   */
+  lighting?: "default" | "classic";
   /** A right click opens the viewer's menu: section here, box, isolate, hide, zoom, show all (default true). */
   contextMenu?: boolean;
 }

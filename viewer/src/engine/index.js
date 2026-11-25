@@ -30,7 +30,7 @@ import { LOOK_DISTANCE, lookSpeeds, polarRange } from "../look.js";
  * or autoSetWasm, which fetch them from unpkg.com, and the viewer is offline
  * by design (BESLUT 5).
  */
-export function createEngine(container, { assets, origin = null }) {
+export function createEngine(container, { assets, origin = null, lighting = "default" }) {
   const components = new OBC.Components();
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
@@ -203,9 +203,20 @@ export function createEngine(container, { assets, origin = null }) {
   for (const light of world.scene.three.children.filter((child) => child.isLight)) {
     world.scene.three.remove(light);
   }
+  // "classic": the light of the viewer a host had before (the hub's own, 2026-11):
+  // an even 0.55 all round and a sun at 1.0 from a fixed point above (5, 10, 7), not
+  // following the camera. Darker than the default, which shows the same model colours
+  // about 1.5 times brighter, so a host that had it keeps its colours.
+  if (lighting === "classic") {
+    const sun = new THREE.DirectionalLight(0xffffff, 1.0);
+    sun.position.set(5, 10, 7);
+    world.scene.three.add(new THREE.AmbientLight(0xffffff, 0.55), sun, sun.target);
+  }
   const sky = new THREE.HemisphereLight(0xffffff, 0x8c8c8c, 1.9);
   const key = new THREE.DirectionalLight(0xffffff, 1.1);
-  world.scene.three.add(sky, key, key.target);
+  if (lighting !== "classic") {
+    world.scene.three.add(sky, key, key.target);
+  }
   // The key light comes from behind the camera, up and to the left of the line of
   // sight, and follows only how the camera is turned. Aimed at the orbit point it
   // swung on every press (a press makes the point under it the orbit point) and the

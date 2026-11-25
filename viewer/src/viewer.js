@@ -177,7 +177,7 @@ export function createViewer(container, options = {}) {
   if (options.origin !== undefined && options.origin !== null && !origin) {
     console.warn("Modellvisaren: origin must be [x, y, z], three finite numbers; ignored", options.origin);
   }
-  const engine = createEngine(stage, { assets, origin });
+  const engine = createEngine(stage, { assets, origin, lighting: options.lighting === "classic" ? "classic" : "default" });
 
   /**
    * A colour from the theme's tokens (viewer.css): the accent for the cut,
