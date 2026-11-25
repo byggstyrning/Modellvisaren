@@ -515,6 +515,13 @@ export function createEngine(container, { assets }) {
       const eye = position.addScaledVector(way, distance);
       const ahead = eye.clone().addScaledVector(direction, LOOK_DISTANCE);
       controls.setLookAt(eye.x, eye.y, eye.z, ahead.x, ahead.y, ahead.z, true).catch((error) => console.warn("step", error));
+      // setLookAt's end heading is an atan2, in (-π, π]; the current one is
+      // whatever the drags have added up to. Every whole turn looked around
+      // since was a turn the smooth step spun back through - several, and a
+      // wheel notch in the spin aimed its ray from a spinning camera and stepped
+      // off somewhere else (user, 2026-11-19). This brings the current heading
+      // within half a turn of the end one, so the step does not turn at all.
+      controls.normalizeRotations();
     },
 
     /** Cuts the view with `plane` (a THREE.Plane, kept and followed as it moves), or stops cutting (null). */
@@ -554,6 +561,8 @@ export function createEngine(container, { assets }) {
       distance: controls.distance,
       maxDistance: controls.maxDistance,
       infinityDolly: controls.infinityDolly,
+      // camera-controls' heading, radians, NOT wrapped: drags add up to it.
+      azimuth: controls.azimuthAngle,
     }),
 
     /** How many fragments materials have a section cap, for the bench. */

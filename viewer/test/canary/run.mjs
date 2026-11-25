@@ -516,6 +516,7 @@ try {
     const back = await state();
     expect(apart(back.position, facing.position) < 0.05, `the wheel back did not return (${apart(back.position, facing.position).toFixed(3)} m off)`);
 
+
     // Right drag pans: the camera moves across, the view keeps its direction. Dragging right moves the camera left (+Z here).
     const panned = await drag(120, 0, "right");
     expect(apart(panned.direction, back.direction) < 1e-3, "the pan turned the view");
@@ -544,15 +545,58 @@ try {
     expect(orbit.infinityDolly === true, "infinityDolly did not come back");
     expect(!orbit.on, "the Titta runt button is still on");
 
-    // F from Titta runt is a fit, in Orbit.
+    // Titta runt again, for the turns.
     await canvas.focus();
     await page.keyboard.press("g");
     await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page);
+    // After turning round twice, a wheel step does not spin back through the turns
+    // (setLookAt's heading is an atan2; camera-controls' own adds up; user, 2026-11-19).
+    // A turn is 2 x the view's height of drag at azimuthRotateSpeed 0.5.
+    for (let left = 4 * box.height; left > 0; left -= box.width * 0.4) {
+      const dx = Math.min(left, box.width * 0.4);
+      await page.mouse.move(centre.x - dx / 2, centre.y);
+      await page.mouse.down();
+      // A move per frame: camera-controls reads the drag once a frame.
+      for (let i = 1; i <= 12; i++) {
+        await page.mouse.move(centre.x - dx / 2 + (dx * i) / 12, centre.y);
+        await page.waitForTimeout(20);
+      }
+      await page.mouse.up();
+    }
+    await settle(page, 700);
+    const spun = await state();
+    const turns = Math.abs(spun.azimuth) / (2 * Math.PI);
+    expect(turns > 1.2, `the drags turned camera-controls' heading ${turns.toFixed(2)} turns, not past a whole one`);
+    await page.evaluate(() => {
+      window.__lookSamples = [];
+      const sample = () => {
+        // The camera as drawn (view() reads where the move ends): its -Z column.
+        const m = window.bench.engine.camera.matrixWorld.elements;
+        const length = Math.hypot(m[8], m[9], m[10]);
+        window.__lookSamples.push([-m[8] / length, -m[9] / length, -m[10] / length]);
+        if (window.__lookSamples.length < 60) {
+          requestAnimationFrame(sample);
+        }
+      };
+      requestAnimationFrame(sample);
+    });
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.wheel(0, -100);
+    await settle(page, 1200);
+    const samples = await page.evaluate(() => window.__lookSamples);
+    const worst = Math.max(...samples.map((d) => apart(d, spun.direction)));
+    expect(worst < 0.01, `a wheel step after two turns swung the view ${worst.toFixed(3)} off its heading`);
+    const spunStep = await state();
+    expect(apart(spunStep.direction, spun.direction) < 1e-3, "a wheel step after two turns ended looking another way");
+
+    // F from Titta runt is a fit, in Orbit.
+    await canvas.focus();
     await page.keyboard.press("f");
     await settle(page, 900);
     const fitted = await state();
     expect(fitted.mode === "orbit" && fitted.distance > 5, `after F: ${fitted.mode}, ${fitted.distance} m out`);
-    return `entered in place, keys moved nothing, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead`;
+    return `entered in place, keys moved nothing, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead, a step after ${turns.toFixed(1)} turns swung ${worst.toFixed(4)}`;
   });
 
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
