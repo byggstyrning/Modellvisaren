@@ -50,11 +50,13 @@ export function wrapModel(model, engine) {
     }
     for (const { definition, localIds: group } of await model.getItemsMaterialDefinition(ids)) {
       // The colour comes from the fragments worker as a structured-cloned
-      // THREE.Color: `isColor` and r/g/b (linear) survive the copy, its
-      // methods do not, so it is read by its fields.
+      // THREE.Color: `isColor` and r/g/b survive the copy, its methods do not,
+      // so it is read by its fields. Those are the model's sRGB values (the
+      // material is built from them as sRGB): read as linear, every tinted
+      // colour came out lighter and pinker, a brick-red column salmon.
       const own = definition?.color;
       const colour = typeof own?.r === "number"
-        ? new THREE.Color().setRGB(own.r, own.g, own.b)
+        ? new THREE.Color().setRGB(own.r, own.g, own.b, THREE.SRGBColorSpace)
         : new THREE.Color(0.8, 0.8, 0.8);
       await model.setColor(group, colour.lerp(tint.colour, tint.strength));
     }

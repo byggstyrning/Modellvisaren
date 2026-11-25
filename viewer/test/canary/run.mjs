@@ -704,6 +704,20 @@ try {
     const arrowOff = off(pixel(cut.at), spot);
     expect(arrowOff < 4, `the cut's arrow is ${arrowOff.toFixed(1)} px from the click`);
 
+    // SHIFT + drag on the cut's face, away from its arrow: the cut moves, the camera stays.
+    const shiftFrom = await page.evaluate(() => ({ offset: window.bench.section.offset, eye: window.bench.camera().position }));
+    await page.keyboard.down("Shift");
+    await page.mouse.move(spot[0] + 40, spot[1] - 25);
+    await page.mouse.down();
+    await page.mouse.move(spot[0] + 40, spot[1] - 95, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await settle(page);
+    const shiftTo = await page.evaluate(() => ({ offset: window.bench.section.offset, eye: window.bench.camera().position }));
+    const eyeMoved = Math.hypot(...shiftTo.eye.map((v, i) => v - shiftFrom.eye[i]));
+    expect(Math.abs(shiftTo.offset - shiftFrom.offset) > 0.05, `shift+drag on the cut's face left it at ${shiftTo.offset.toFixed(3)} (was ${shiftFrom.offset.toFixed(3)})`);
+    expect(eyeMoved < 0.01, `shift+drag on the cut's face moved the camera ${eyeMoved.toFixed(3)} m`);
+
     // "+" and the slab from above: the wall's cut is kept, its arrow still shown.
     await page.locator("[data-mv='section-add']").click();
     await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [ROOM_FROM_ABOVE.eye, ROOM_FROM_ABOVE.target]);

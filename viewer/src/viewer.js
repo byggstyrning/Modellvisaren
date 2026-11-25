@@ -1470,7 +1470,84 @@ export function createViewer(container, options = {}) {
       return caster.ray;
     };
 
+    /**
+     * SHIFT + DRAG on a cut face moves that cut, as the arrow would, from anywhere on
+     * its face (the hub's viewer had it). The face under the pointer is where the ray
+     * goes INTO what the cuts keep: of the planes it enters (their kept side, the
+     * normal's, ahead), the last one. A kept cut grabbed this way becomes the active
+     * one, as a press on its arrow makes it. With the section box on, the side the
+     * ray enters the box through. Null: nothing to grab there.
+     */
+    function shiftGrab(ray) {
+      if (boxOn) {
+        const point = ray.intersectBox(boxExtent, new THREE.Vector3());
+        if (!point) {
+          return null;
+        }
+        let best = null;
+        for (let axis = 0; axis < 3; axis++) {
+          for (const side of [0, 1]) {
+            const at = (side === 0 ? boxExtent.min : boxExtent.max).getComponent(axis);
+            const off = Math.abs(point.getComponent(axis) - at);
+            if (!best || off < best.off) {
+              best = { axis, side, off };
+            }
+          }
+        }
+        return { kind: "box", axis: best.axis, side: best.side, point };
+      }
+      const planes = direction ? [{ index: -1, plane: cut }] : [];
+      kept.forEach((one, index) => planes.push({ index, plane: one.plane }));
+      let best = null;
+      for (const candidate of planes) {
+        const facing = candidate.plane.normal.dot(ray.direction);
+        if (facing <= 1e-6) {
+          continue;
+        }
+        const t = -candidate.plane.distanceToPoint(ray.origin) / facing;
+        if (t > 0 && (!best || t > best.t)) {
+          best = { ...candidate, t };
+        }
+      }
+      if (!best) {
+        return null;
+      }
+      const point = ray.at(best.t, new THREE.Vector3());
+      const sceneBox = boxOfAll();
+      if (sceneBox.isEmpty() || !sceneBox.clone().expandByScalar(0.5).containsPoint(point)) {
+        return null;
+      }
+      return { kind: "cut", index: best.index, point };
+    }
+
     window.addEventListener("pointerdown", (event) => {
+      if (event.button === 0 && event.shiftKey && stage.contains(event.target)) {
+        const ray = rayOf(event);
+        const grab = shiftGrab(ray);
+        if (grab) {
+          event.stopImmediatePropagation();
+          event.preventDefault();
+          engine.setCameraEnabled(false);
+          stage.classList.add("dragging-cut");
+          if (grab.kind === "box") {
+            const along = offsetAlongAxis(grab.point.toArray(), new THREE.Vector3().setComponent(grab.axis, 1).toArray(),
+              ray.origin.toArray(), ray.direction.toArray());
+            boxDrag = { axis: grab.axis, side: grab.side, y: event.clientY,
+              from: (grab.side === 0 ? boxExtent.min : boxExtent.max).getComponent(grab.axis),
+              origin: grab.point, start: along ?? grab.point.getComponent(grab.axis) };
+            boxHandles.hot(grab.axis);
+            engine.requestRender();
+            return;
+          }
+          if (grab.index >= 0) {
+            activate(grab.index);
+          }
+          const along = offsetAlongAxis(grab.point.toArray(), direction, ray.origin.toArray(), ray.direction.toArray());
+          dragging = { y: event.clientY, from: offset, origin: grab.point, start: along ?? offset };
+          hot(true);
+          return;
+        }
+      }
       const arrow = event.button === 0 && stage.contains(event.target) ? boxHandles.hit(ndcOf(event), engine.camera) : null;
       if (arrow) {
         event.stopImmediatePropagation();
@@ -1505,10 +1582,14 @@ export function createViewer(container, options = {}) {
       if (boxDrag) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
-        const along = offsetAlongAxis(boxHandles.centre(boxDrag.axis, boxDrag.side).toArray(),
-          new THREE.Vector3().setComponent(boxDrag.axis, 1).toArray(), ray.origin.toArray(), ray.direction.toArray());
+        const axisLine = new THREE.Vector3().setComponent(boxDrag.axis, 1).toArray();
+        // A shift-drag holds on to the point pressed on the side: the side moves by what it moves.
+        const along = boxDrag.origin
+          ? offsetAlongAxis(boxDrag.origin.toArray(), axisLine, ray.origin.toArray(), ray.direction.toArray())
+          : offsetAlongAxis(boxHandles.centre(boxDrag.axis, boxDrag.side).toArray(), axisLine, ray.origin.toArray(), ray.direction.toArray());
+        const at = along === null ? null : boxDrag.origin ? boxDrag.from + (along - boxDrag.start) : along;
         // Looking straight along the axis there is no closest point: up and down the screen moves the side.
-        moveSide(boxDrag.axis, boxDrag.side, along ?? boxDrag.from
+        moveSide(boxDrag.axis, boxDrag.side, at ?? boxDrag.from
           + ((boxDrag.y - event.clientY) / canvas.clientHeight) * boxExtent.getSize(new THREE.Vector3()).length());
         return;
       }
@@ -1522,12 +1603,18 @@ export function createViewer(container, options = {}) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
         const along = offsetAlongAxis(
-          gizmo.centre.toArray(), direction, ray.origin.toArray(), ray.direction.toArray());
+          (dragging.origin ?? gizmo.centre).toArray(), direction, ray.origin.toArray(), ray.direction.toArray());
+        // A shift-drag holds on to the point pressed on the face: the cut moves by what it moves.
+        const moved = along === null ? null : dragging.origin ? dragging.from + (along - dragging.start) : along;
         // Looking straight along the axis (down on a plan cut) there is no
         // closest point: then up and down the screen moves the cut.
-        const at = along ?? dragging.from
+        const at = moved ?? dragging.from
           + ((dragging.y - event.clientY) / canvas.clientHeight) * (span.max - span.min);
         moveTo(at);
+        return;
+      }
+      if (event.shiftKey && event.buttons === 0 && stage.contains(event.target) && (direction || boxOn)) {
+        stage.classList.toggle("over-cut", shiftGrab(rayOf(event)) !== null);
         return;
       }
       if (direction && stage.contains(event.target) && event.buttons === 0) {
