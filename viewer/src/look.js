@@ -26,11 +26,12 @@ export const LOOK_TURN = 2.2;
 /**
  * camera-controls' azimuthRotateSpeed and polarRotateSpeed for LOOK_TURN in a view
  * `width` x `height` pixels. It turns 2π x speed for a drag the view's height, both
- * ways. Both POSITIVE: the view turns the way it is dragged - right looks right, up
- * looks up (StreamBIM; the inverted vertical of 2026-11-19 is undone, user 2026-11-24).
+ * ways. Both NEGATIVE: the drag takes the scene with it, as StreamBIM's walk camera
+ * does - a drag right turns the view left, a drag up turns it down (user 2026-11-25,
+ * against StreamBIM itself; this replaces "the way it is dragged" of 2026-11-24).
  */
 export function lookSpeeds(width, height) {
-  const polar = LOOK_TURN / (2 * Math.PI);
+  const polar = -LOOK_TURN / (2 * Math.PI);
   const aspect = width > 0 && height > 0 ? height / width : 1;
   return { azimuth: polar * aspect, polar };
 }
