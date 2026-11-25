@@ -658,7 +658,9 @@ export function createViewer(container, options = {}) {
     filter.refresh();
     cloudPanel.refresh();
     await inTurn(async () => {
-      await applyVisibility(model);
+      // Opening: frames are not held while the model streams in (engine/model.js, setHidden),
+      // so its tiles go to the GPU as they arrive (engine/index.js, keepDraining).
+      await applyVisibility(model, { opening: true });
       await applyColours(entry);
     });
     debug.stage = "updating";
@@ -755,7 +757,7 @@ export function createViewer(container, options = {}) {
    * elements are not picked either; one that is selected when it is hidden is
    * let go. Never fails a model: one that will not answer is drawn whole.
    */
-  async function applyVisibility(only) {
+  async function applyVisibility(only, { opening = false } = {}) {
     for (const entry of only ? [models.get(only.modelId)] : [...models.values()]) {
       if (!entry) {
         continue;
@@ -787,7 +789,7 @@ export function createViewer(container, options = {}) {
             }
           }
         }
-        await model.setHidden(hidden);
+        await model.setHidden(hidden, { holdFrames: !opening });
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
         }

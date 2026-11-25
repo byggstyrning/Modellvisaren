@@ -433,7 +433,15 @@ export function wrapModel(model, engine) {
     },
 
     /** Shows everything except `hidden` (a Set of local ids). Hidden items are not picked either. */
-    async setHidden(hidden) {
+    /**
+     * `holdFrames: false` is for a model that is opening: the two calls are still made with no
+     * frame between them, but the view update after them - which, as the model opens, is the
+     * whole model streaming in - is waited for with frames going on. Held, no frame is drawn
+     * until fragments has sent and built every tile, so all of it sits in the page at once with
+     * its GPU copy on top; drawn as it comes, the tiles go to the GPU as they arrive, the way
+     * they do while the camera moves (engine/index.js, keepDraining).
+     */
+    async setHidden(hidden, { holdFrames = true } = {}) {
       // Only what changes: showing everything first would show it, between the two calls.
       const show = [...hiddenNow].filter((id) => !hidden.has(id));
       const hide = [...hidden].filter((id) => !hiddenNow.has(id));
@@ -446,8 +454,13 @@ export function wrapModel(model, engine) {
           if (hide.length > 0) {
             await model.setVisible(hide, false);
           }
-          await engine.update();
+          if (holdFrames) {
+            await engine.update();
+          }
         });
+        if (!holdFrames) {
+          await engine.update();
+        }
       }
     },
 

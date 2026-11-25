@@ -97,7 +97,7 @@ const browser = await chromium.launch({
 /** A fresh page on the bench, with what it says and fetches recorded. */
 async function newPage({ url = bench.url(NAME), before, options = {} } = {}) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, ...options });
-  const record = { errors: [], offsite: [] };
+  const record = { errors: [], warnings: [], offsite: [] };
   // With where it came from: an error after a destroy() is otherwise a riddle.
   page.on("pageerror", (error) => {
     const where = String(error.stack ?? "").split("\n").slice(1, 4).map((line) => line.trim()).join(" | ");
@@ -107,6 +107,9 @@ async function newPage({ url = bench.url(NAME), before, options = {} } = {}) {
     // A request the checks make fail on purpose (lib-fragments-fallback) is not an error.
     if (message.type() === "error" && !/no-such\.frag/.test(message.location()?.url ?? "")) {
       record.errors.push(message.text());
+    }
+    if (message.type() === "warning") {
+      record.warnings.push(message.text());
     }
   });
   await page.route("**/*", (route) => {
@@ -447,6 +450,32 @@ try {
     const moved = await page.evaluate(() => window.bench.engine.renderStats().frames);
     expect(moved > still, "a camera move drew nothing");
     return `0 frames idle, ${moved - still} for a camera move`;
+  });
+
+  await check("tiles-lean", "fragments' MeshManager has setFaceIds, setItemIds, setNormals, setIndex, applyCompactIndex and cleanAttributeMemory, and its requests queue add/arePending, so tiles go up without face or item ids, with Int8 x4 normals and one index copy, built as they stream in", async () => {
+    const moved = record.warnings.filter((w) => /^(keepDraining|dropUnreadAttributes|shareTileIndex|packNormals):/.test(w));
+    expect(moved.length === 0, moved.join("; "));
+    const t = await page.evaluate(() => {
+      const out = { tiles: 0, color: 0, id: 0, normal4: 0, normal3: 0, shared: 0 };
+      window.bench.engine.scene.traverse((o) => {
+        if (!o.isMesh || o.userData?.tileId === undefined) {
+          return;
+        }
+        out.tiles++;
+        const a = o.geometry.attributes;
+        out.color += a.color ? 1 : 0;
+        out.id += a.id ? 1 : 0;
+        out.normal4 += a.normal?.itemSize === 4 && a.normal.normalized ? 1 : 0;
+        out.normal3 += a.normal?.itemSize === 3 ? 1 : 0;
+        out.shared += o.geometry.index && o.geometry.index.array === o.geometry.userData.fullIndex ? 1 : 0;
+      });
+      return out;
+    });
+    expect(t.tiles > 0, "no fragments tiles in the scene");
+    expect(t.color === 0 && t.id === 0, `${t.color} tiles with face ids, ${t.id} with item ids`);
+    expect(t.normal3 === 0 && t.normal4 > 0, `${t.normal4} tiles with Int8 x4 normals, ${t.normal3} with three components`);
+    expect(t.shared > 0, "no tile shares its index with fragments' copy");
+    return `${t.tiles} tiles: no face or item ids, ${t.normal4} with Int8 x4 normals, ${t.shared} sharing one index`;
   });
 
   await check("no-lod-at-rest", "every model in LodMode.ALL_GEOMETRY: in DEFAULT fragments swaps items for wire boxes once they are a few pixels across (BESLUT 19)", async () => {

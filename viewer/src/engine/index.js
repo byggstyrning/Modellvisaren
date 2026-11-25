@@ -174,6 +174,42 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
   };
 
   /**
+   * Fragments' tiles and the bytes of their geometry still held in the page (arrays three.js
+   * has not uploaded yet, and the index fragments keeps a copy of), for the bench.
+   */
+  const tileMemory = () => {
+    let tiles = 0;
+    let waiting = 0;
+    let cpuBytes = 0;
+    for (const [, model] of fragments.core.models.list) {
+      for (const [, tile] of model.tiles) {
+        tiles++;
+        const geometry = tile.geometry;
+        let held = false;
+        for (const attribute of Object.values(geometry.attributes)) {
+          if (attribute.array) {
+            cpuBytes += attribute.array.byteLength;
+            held = true;
+          }
+        }
+        const gpuIndex = geometry.index?.array;
+        const fullIndex = geometry.userData.fullIndex;
+        cpuBytes += (gpuIndex?.byteLength ?? 0) + (fullIndex && fullIndex !== gpuIndex ? fullIndex.byteLength : 0);
+        waiting += held ? 1 : 0;
+      }
+    }
+    let queued = 0;
+    let queuedBytes = 0;
+    for (const request of fragments.core.models.requests?.list ?? []) {
+      queued++;
+      for (const name of ["indices", "positions", "normals", "itemIds", "faceIds"]) {
+        queuedBytes += request[name]?.byteLength ?? 0;
+      }
+    }
+    return { tiles, waiting, cpuBytes, queued, queuedBytes };
+  };
+
+  /**
    * The light. components' scene comes with an ambient light and a fixed
    * directional one, both strong: every face got nearly the same light and the
    * model read as one flat grey. Instead, a sky light from above with a darker
@@ -226,6 +262,10 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
   // loads and never appears.
   controls.addEventListener("rest", update);
   world.onCameraChanged.add(update);
+  keepDraining(fragments.core, requestRender);
+  dropUnreadAttributes(fragments.core);
+  shareTileIndex(fragments.core);
+  packNormals(fragments.core);
 
   // A cut fills the solids it goes through (./caps.js). Every material
   // fragments makes passes through this list, highlights included, so hooking
@@ -487,11 +527,15 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     requestRender,
     /** The viewer's tools, drawn on top of the model (the cut's outline and arrow). */
     overlay,
-    /** What has been drawn so far, for the bench: frames, overlays, LOD meshes on screen. */
+    /**
+     * What has been drawn so far, for the bench: frames, overlays, LOD meshes on screen, and
+     * fragments' tiles with the geometry still held in the page (tileMemory).
+     */
     renderStats: () => ({
       frames: renderer.three.info.render.frame,
       overlayFrames,
       lodTiles: lodTiles(),
+      ...tileMemory(),
     }),
     fit,
     /** Puts the camera at `eye` looking at `target`, at once. */
@@ -589,6 +633,174 @@ export function createEngine(container, { assets, lowMemory = false, tileCacheBy
     },
   };
   return engine;
+}
+
+/**
+ * Leaves two of fragments' per-vertex attributes off the GPU, which nothing on this page reads.
+ * three.js uploads every attribute a geometry has, and on an iPad that memory is the page's,
+ * which iOS stops at 2867 MB (2026-11-24).
+ *
+ * - "color": face ids, three Float32 per vertex (VirtualTilesController.getFaceIds in
+ *   @thatopen/fragments 3.4.8) - 12 of a vertex's 34 bytes. No fragments material and no
+ *   three.js material here has vertexColors.
+ * - "id": item ids, four Uint8 per vertex, for GPU read-back pickers (components'
+ *   FastModelPicker, VisibilityCuller), which this viewer does not create.
+ *
+ * Picking, a face included, is a raycast in the worker; highlights and visibility work on
+ * index ranges. So MeshManager.setFaceIds and setItemIds attach nothing; the bytes go with the
+ * request. Together they were 16 of 34 bytes a vertex: the original BEVARAS's GPU buffers went
+ * from 749 to 501 MB with the face ids gone (headless Edge).
+ *
+ * A fragments version without those methods keeps the attributes and says so.
+ */
+function dropUnreadAttributes(core) {
+  const meshes = core.models;
+  for (const name of ["setFaceIds", "setItemIds"]) {
+    if (typeof meshes?.[name] !== "function") {
+      console.warn(`dropUnreadAttributes: this fragments version has no MeshManager.${name}; that attribute stays on the GPU`);
+      continue;
+    }
+    meshes[name] = () => {};
+  }
+}
+
+/**
+ * Normals as four Int8 a vertex instead of three Int16: 4 bytes instead of 6, and 4-byte
+ * aligned. Fragments sends them as Int16 x3 normalized (6 bytes a vertex, a stride Metal does
+ * not take as it is: on an iPad, ANGLE may have to convert them on top). For lighting a normal
+ * needs no more than 8 bits a component (1/127, under half a degree); the fourth byte is
+ * padding the shader does not read (its `normal` is a vec3). MeshManager.setNormals is
+ * replaced with the same steps on the packed array.
+ *
+ * A fragments version without setNormals or cleanAttributeMemory keeps its normals and says so.
+ */
+function packNormals(core) {
+  const meshes = core.models;
+  if (typeof meshes?.setNormals !== "function" || typeof meshes?.cleanAttributeMemory !== "function") {
+    console.warn("packNormals: this fragments version has no MeshManager.setNormals; normals stay Int16 x3");
+    return;
+  }
+  const setNormals = meshes.setNormals.bind(meshes);
+  meshes.setNormals = (normals, geometry) => {
+    if (!(normals instanceof Int16Array) || normals.length % 3 !== 0) {
+      setNormals(normals, geometry);
+      return;
+    }
+    const count = normals.length / 3;
+    const packed = new Int8Array(count * 4);
+    const scale = 127 / 32767;
+    for (let i = 0, j = 0; i < normals.length; i += 3, j += 4) {
+      packed[j] = Math.round(normals[i] * scale);
+      packed[j + 1] = Math.round(normals[i + 1] * scale);
+      packed[j + 2] = Math.round(normals[i + 2] * scale);
+    }
+    geometry.setAttribute("normal", new THREE.BufferAttribute(packed, 4, true));
+    meshes.cleanAttributeMemory(geometry, "normal");
+  };
+}
+
+/**
+ * One copy of a tile's index in the page, not two, until a second is needed. Fragments keeps the
+ * index it was sent (geometry.userData.fullIndex) AND a copy as the GPU attribute's array
+ * (MeshManager.setIndex: `full.slice()`), because it may rewrite the attribute's array to draw
+ * only the visible runs in one call (applyCompactIndex) and then needs the full one back. Most
+ * tiles are never compacted - everything in them is shown, or they have fewer runs than
+ * MeshManager.compactMinRuns - so their copy is never written. Here the attribute starts on the
+ * very array fragments keeps, and gets its own copy the first time fragments is about to write
+ * into it (the same test applyCompactIndex makes). three.js re-uploads it as it would anyway.
+ *
+ * A fragments version without those methods keeps its two copies and says so.
+ */
+function shareTileIndex(core) {
+  const meshes = core.models;
+  const compactMin = meshes?.constructor?.compactMinRuns;
+  if (typeof meshes?.setIndex !== "function" || typeof meshes?.applyCompactIndex !== "function" || typeof compactMin !== "number") {
+    console.warn("shareTileIndex: this fragments version has no MeshManager.setIndex / applyCompactIndex; tiles keep two index copies");
+    return;
+  }
+  meshes.setIndex = (geometry, indices) => {
+    if (!indices) {
+      throw new Error("Fragments: no indices provided to create the mesh.");
+    }
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    geometry.userData.fullIndex = indices;
+    geometry.userData.compactIndex = false;
+  };
+  const applyCompactIndex = meshes.applyCompactIndex.bind(meshes);
+  meshes.applyCompactIndex = (geometry, visibilityData, hasHighlight) => {
+    const full = geometry.userData.fullIndex;
+    const index = geometry.index;
+    const runs = visibilityData ? visibilityData.position.length : 0;
+    // About to be written (applyCompactIndex's own test): from now on the attribute has its own copy.
+    if (full && index && index.array === full && !hasHighlight && runs >= compactMin) {
+      index.array = full.slice();
+    }
+    return applyCompactIndex(geometry, visibilityData, hasHighlight);
+  };
+}
+
+/**
+ * Builds streamed tiles AS THEY ARRIVE and asks for a frame, so a model's geometry goes to the
+ * GPU while it streams in and never piles up in the page.
+ *
+ * The worker sends tiles in small batches (meshConnectionRate) and the page queues them
+ * (core.models.requests). Fragments turns the queue into meshes a few milliseconds at a time
+ * (core.models.update(), MeshManager.updateThreshold) on its own update loop - but a FORCED
+ * update, `core.update(true)`, which is every update the viewer asks for, stops that loop until
+ * the worker's FINISH for the whole view, and only then builds the lot at once (drainAll;
+ * FragmentsModels.performUpdate in @thatopen/fragments 3.4.8). Opening a model is one such
+ * update: the original BEVARAS (A1-400-WL-AB018000-999-01) held 1438 tile requests, 962 MB, in
+ * the page before the first was built, and then that and its GPU copy at once - on the iPad 10
+ * the page was stopped at its 2867 MB limit while it opened (2026-11-24).
+ *
+ * So the queue is worked through in slices of SLICE_MS, tasks of their own (a MessageChannel,
+ * not once per animation frame, which falls behind where frames are slow), and each slice asks
+ * for a frame: three.js uploads a mesh the first time it draws it, and fragments drops the
+ * page's copy then (MeshManager.cleanAttributeMemory -> onUpload). Nothing is drawn that a
+ * frame on screen would not draw; while a model opens the frames are not held either
+ * (model.js setHidden, holdFrames). The same requests are processed in the same order fragments
+ * would process them, only earlier. On the iPad this was what let that model open at all
+ * (2026-11-24, every way of uploading early tried; fragments' own way died every time).
+ *
+ * A fragments version without the queue or the method leaves it as it was and says so.
+ */
+const SLICE_MS = 8;
+function keepDraining(core, requestRender) {
+  const meshes = core.models;
+  const requests = meshes?.requests;
+  if (typeof meshes?.update !== "function" || typeof requests?.add !== "function" || !("arePending" in requests)) {
+    console.warn("keepDraining: this fragments version has no MeshManager.update or RequestsManager.add; tiles are built when fragments builds them");
+    return;
+  }
+  const channel = new MessageChannel();
+  let scheduled = false;
+  const schedule = () => {
+    if (!scheduled) {
+      scheduled = true;
+      channel.port2.postMessage(0);
+    }
+  };
+  channel.port1.onmessage = () => {
+    scheduled = false;
+    if (!requests.arePending) {
+      return;
+    }
+    const start = performance.now();
+    while (requests.arePending && performance.now() - start < SLICE_MS) {
+      meshes.update();
+    }
+    requestRender();
+    if (requests.arePending) {
+      schedule();
+    }
+  };
+  const add = requests.add.bind(requests);
+  requests.add = (list) => {
+    add(list);
+    if (requests.arePending) {
+      schedule();
+    }
+  };
 }
 
 /**

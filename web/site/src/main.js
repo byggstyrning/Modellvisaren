@@ -70,12 +70,15 @@ const viewer = createViewer(viewEl, {
   showSpaces: spacesSetting(),
   cache: canUpload ? uploads.cache : undefined,
   progress: false,
-  // The cache of geometry not on screen: on the iPad fragments' own budget is ~770 MB in a page
-  // iOS stops at ~2.7 GB. ?tilecache=<MB> sets it in a browser, for measuring.
-  tileCacheBytes: (Number(new URLSearchParams(location.search).get("tilecache")) || (app ? 128 : 0)) * 2 ** 20,
+  // The cache of geometry not on screen, all models together: on the iPad fragments' own budget
+  // is ~770 MB in a page iOS stops at 2867 MB. 32 MB in the app (three Operan models and
+  // navigation, 2026-11-25). ?tilecache=<MB> sets it in a browser, for measuring.
+  tileCacheBytes: (Number(new URLSearchParams(location.search).get("tilecache")) || (app ? 32 : 0)) * 2 ** 20,
   // The meshes each fragments worker keeps decoded: fragments' own is 200 MB per worker in
-  // Safari (one worker per model). ?meshcache=<MB> sets it in a browser, for measuring.
-  meshCacheBytes: (Number(new URLSearchParams(location.search).get("meshcache")) || (app ? 64 : 0)) * 2 ** 20,
+  // Safari (one worker per model). 16 MB in the app: an evicted mesh is decoded again when a
+  // tile needs it (2026-11-25: three models, workers 785 -> 659 MB settled, the picture the
+  // same). ?meshcache=<MB> sets it in a browser, for measuring.
+  meshCacheBytes: (Number(new URLSearchParams(location.search).get("meshcache")) || (app ? 16 : 0)) * 2 ** 20,
   // lowMemory (pixel ratio 1) is not used in the app: on the iPad the canvas was ~0.1 GB of a
   // 2.7 GB page (WebKit.GPU vs WebContent physFootprint, 2026-11-24), and the user wanted the
   // full resolution back.
