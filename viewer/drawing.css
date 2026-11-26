@@ -124,3 +124,24 @@ html, body {
   color: var(--dw-muted);
   font-size: 11px;
 }
+/* The open drawings, above the layers: one row each, on/off as a whole, ✕ closes it. */
+.dw-drawing-list {
+  max-height: 30%;
+  overflow-y: auto;
+  flex-shrink: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--dw-line);
+}
+.dw-layers .dw-drawing-close {
+  border: none;
+  padding: 0 2px;
+  color: var(--dw-muted);
+  font-size: 11px;
+  line-height: 1;
+}
+.dw-layers .dw-drawing-close:hover {
+  color: var(--dw-text);
+}
+.dw-layer-off .dw-layer-name {
+  color: var(--dw-muted);
+}

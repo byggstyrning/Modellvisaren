@@ -65,6 +65,19 @@ public sealed partial class DwgPage : Page
             ShowEmpty();
             FileText.Text = Lang.T($"Kunde inte öppna: {reason}", $"Could not open: {reason}");
         };
+        Viewer.Closed += (_, path) =>
+        {
+            // The ✕ on a drawing in the page's list: that file only.
+            _paths.RemoveAll(open => string.Equals(open, path, StringComparison.OrdinalIgnoreCase));
+            if (_paths.Count == 0)
+            {
+                ShowEmpty();
+            }
+            else
+            {
+                ShowOpen();
+            }
+        };
         Viewer.Selected += (_, item) => ShowItem(item);
         ShowItem(null);
         PreviewKeyDown += (_, args) =>
@@ -200,8 +213,8 @@ public sealed partial class DwgPage : Page
         {
             ItemTitle.Visibility = Visibility.Collapsed;
             ItemSubtitle.Text = Lang.T(
-                "Klicka på en linje eller en text. Esc avmarkerar.\nDra: panorera · hjul: zooma · F eller dubbelklick: hela ritningen. Lagren slås av och på i listan till höger i ritningen.",
-                "Click a line or a text. Esc clears.\nDrag: pan · wheel: zoom · F or double-click: whole drawing. Layers are switched in the list at the right of the drawing.");
+                "Klicka på en linje eller en text. Esc avmarkerar.\nDra: panorera · hjul: zooma · F eller dubbelklick: hela ritningen. Ritningarna och deras lager slås av och på i listan till höger i ritningen; ✕ stänger en ritning.",
+                "Click a line or a text. Esc clears.\nDrag: pan · wheel: zoom · F or double-click: whole drawing. Drawings and their layers are switched in the list at the right of the drawing; ✕ closes one drawing.");
             return;
         }
         ItemTitle.Visibility = Visibility.Visible;

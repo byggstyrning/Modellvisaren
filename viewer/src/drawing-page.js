@@ -1,8 +1,9 @@
 /**
  * The DWG tab's page (app: Views/DwgPage): a DWG or DXF seen flat, from above,
  * as in a CAD program. Pan with any button, zoom with the wheel at the cursor,
- * F or a double-click for the whole drawing; the layers are switched in a list
- * at the right; a click on a line or a text shows what it is in the app's pane.
+ * F or a double-click for the whole drawing; the drawings and their layers are
+ * switched in a list at the right; a click on a line or a text shows what it is
+ * in the app's pane.
  *
  * The drawing is what the app's reader makes of it (app/Services/Drawings/
  * DrawingReader.cs), drawn by the annotations' renderer (annotation-view.js) in
@@ -14,6 +15,7 @@
  *                {type:"settings", theme}
  * page -> host   {type:"ready", format, protocol}   {type:"progress", id, share}   {type:"opened", id, name, from}
  *                {type:"failed", id?, message}   {type:"select", item}   (item null = nothing)
+ *                {type:"closed", id}   (one drawing closed with its ✕ in the list; the others stay)
  */
 
 import * as THREE from "three";
@@ -45,6 +47,10 @@ host.innerHTML = `
   </button>
   <div class="dw-layers" hidden>
     <div class="dw-layers-head">
+      <span class="dw-layers-title dw-drawings-title"></span>
+    </div>
+    <div class="dw-drawing-list"></div>
+    <div class="dw-layers-head">
       <span class="dw-layers-title"></span>
       <button class="dw-all" type="button"></button>
       <button class="dw-none" type="button"></button>
@@ -55,8 +61,10 @@ host.innerHTML = `
 const stage = host.querySelector(".dw-stage");
 const layersPanel = host.querySelector(".dw-layers");
 const layerList = host.querySelector(".dw-layer-list");
+const drawingList = host.querySelector(".dw-drawing-list");
 const search = host.querySelector(".dw-search");
-host.querySelector(".dw-layers-title").textContent = t("Lager", "Layers");
+host.querySelector(".dw-drawings-title").textContent = t("Ritningar", "Drawings");
+host.querySelector(".dw-layers-title:not(.dw-drawings-title)").textContent = t("Lager", "Layers");
 host.querySelector(".dw-all").textContent = t("Alla", "All");
 host.querySelector(".dw-none").textContent = t("Inga", "None");
 search.placeholder = t("Sök lager", "Search layers");
@@ -92,7 +100,7 @@ function applyTheme() {
   requestRender();
 }
 
-/** The open drawings, by id: `{ id, name, data, view }`. */
+/** The open drawings, by id, in the order opened: `{ id, name, data, view, visible }`. */
 const drawings = new Map();
 /** Where the first drawing's origin is; every drawing is laid relative to it (metres). */
 let base = null;
@@ -112,7 +120,9 @@ function requestRender() {
     pending = false;
     const height = stage.clientHeight || 1;
     for (const drawing of drawings.values()) {
-      drawing.view.update(camera, height);
+      if (drawing.visible) {
+        drawing.view.update(camera, height);
+      }
     }
     renderer.render(scene, camera);
   });
@@ -142,10 +152,13 @@ function setView(cx, cy, half, aspect = (stage.clientWidth || 1) / (stage.client
 }
 new ResizeObserver(resize).observe(stage);
 
-/** The whole of what is shown. */
+/** The whole of what is shown: the drawings switched on. */
 function fit() {
   const box = new THREE.Box3();
   for (const drawing of drawings.values()) {
+    if (!drawing.visible) {
+      continue;
+    }
     const { min, max } = drawing.data;
     box.expandByPoint(new THREE.Vector3(min[0] - base[0], min[1] - base[1], 0));
     box.expandByPoint(new THREE.Vector3(max[0] - base[0], max[1] - base[1], 0));
@@ -243,6 +256,9 @@ function pick(event) {
   const perPixel = (2 * halfHeight) / (stage.clientHeight || 1);
   let best = null;
   for (const drawing of drawings.values()) {
+    if (!drawing.visible) {
+      continue;
+    }
     const found = drawing.view.hit(ray, { lineThreshold: 4 * perPixel });
     if (found && (!best || found.distance < best.distance)) {
       best = { ...found, drawing };
@@ -297,13 +313,105 @@ function choose(found) {
   });
 }
 
+// ---------------------------------------------------------------- drawings
+
+/**
+ * One row per open drawing: on or off as a whole, whatever its layers say (the
+ * layers' ticks are kept for when it is switched on again), and a ✕ that closes
+ * that one alone.
+ */
+function refreshDrawings() {
+  drawingList.replaceChildren(...[...drawings.values()].map((drawing) => {
+    const label = document.createElement("label");
+    label.className = "dw-layer dw-drawing";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = drawing.visible;
+    box.addEventListener("change", () => setDrawingVisible(drawing.id, box.checked));
+    const text = document.createElement("span");
+    text.className = "dw-layer-name";
+    text.textContent = drawing.name;
+    text.title = drawing.name;
+    const number = document.createElement("span");
+    number.className = "dw-layer-count";
+    number.textContent = String(drawing.data.annotations.length);
+    const shut = document.createElement("button");
+    shut.type = "button";
+    shut.className = "dw-drawing-close";
+    shut.textContent = "✕";
+    shut.title = t(`Stäng ${drawing.name}`, `Close ${drawing.name}`);
+    shut.setAttribute("aria-label", shut.title);
+    shut.addEventListener("click", (event) => {
+      // Inside the label: without this the click would also toggle the box.
+      event.preventDefault();
+      closeOne(drawing.id);
+    });
+    label.append(box, text, number, shut);
+    return label;
+  }));
+}
+
+function setDrawingVisible(id, on) {
+  const drawing = drawings.get(id);
+  if (!drawing) {
+    return;
+  }
+  drawing.visible = Boolean(on);
+  drawing.view.group.visible = drawing.visible;
+  if (!drawing.visible && selected?.drawing === drawing) {
+    choose(null);
+  }
+  refreshDrawings();
+  refreshLayers();
+  requestRender();
+}
+
+/** Closes one drawing; the app is told, so it forgets the file too. */
+function closeOne(id) {
+  const drawing = drawings.get(id);
+  if (!drawing) {
+    return;
+  }
+  if (selected?.drawing === drawing) {
+    choose(null);
+  }
+  drawing.view.dispose();
+  drawings.delete(id);
+  if (drawings.size === 0) {
+    base = null;
+    hiddenLayers.clear();
+  } else {
+    // A layer no drawing has any more is not kept switched off.
+    const left = new Set(layerCounts().map(([name]) => name));
+    for (const name of [...hiddenLayers]) {
+      if (!left.has(name)) {
+        hiddenLayers.delete(name);
+      }
+    }
+  }
+  refreshDrawings();
+  refreshLayers();
+  requestRender();
+  post({ type: "closed", id });
+}
+
 // ---------------------------------------------------------------- layers
 
+/**
+ * The layers of every open drawing, merged by name: `[name, { shown, total, by }]`.
+ * `shown` counts in the drawings switched on, `by` is each drawing's own count.
+ */
 function layerCounts() {
   const counts = new Map();
   for (const drawing of drawings.values()) {
     for (const [layer, count] of Object.entries(drawing.data.layers ?? {})) {
-      counts.set(layer, (counts.get(layer) ?? 0) + count);
+      const entry = counts.get(layer) ?? { shown: 0, total: 0, by: [] };
+      entry.total += count;
+      if (drawing.visible) {
+        entry.shown += count;
+      }
+      entry.by.push([drawing.name, count]);
+      counts.set(layer, entry);
     }
   }
   return [...counts].sort((a, b) => a[0].localeCompare(b[0], "sv"));
@@ -323,9 +431,11 @@ function refreshLayers() {
   const layers = layerCounts();
   layersPanel.hidden = layers.length === 0;
   const filter = search.value.trim().toLowerCase();
-  layerList.replaceChildren(...layers.filter(([name]) => !filter || name.toLowerCase().includes(filter)).map(([name, count]) => {
+  const several = drawings.size > 1;
+  layerList.replaceChildren(...layers.filter(([name]) => !filter || name.toLowerCase().includes(filter)).map(([name, { shown, total, by }]) => {
     const label = document.createElement("label");
-    label.className = "dw-layer";
+    // A layer only drawings switched off have: still listed, greyed, its tick kept.
+    label.className = shown === 0 ? "dw-layer dw-layer-off" : "dw-layer";
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = !hiddenLayers.has(name);
@@ -340,10 +450,11 @@ function refreshLayers() {
     const text = document.createElement("span");
     text.className = "dw-layer-name";
     text.textContent = name;
-    text.title = `${name} · ${count}`;
+    // Which drawing a layer is from is in its tooltip: a layer of one name in two drawings is one row.
+    text.title = several ? [name, ...by.map(([file, count]) => `${file} · ${count}`)].join("\n") : `${name} · ${total}`;
     const number = document.createElement("span");
     number.className = "dw-layer-count";
-    number.textContent = String(count);
+    number.textContent = String(shown === 0 ? total : shown);
     label.append(box, text, number);
     return label;
   }));
@@ -388,8 +499,9 @@ async function open({ id, name, url, data }) {
     holder.updateMatrixWorld(true);
     const view = drawAnnotations(data, { object: holder }, { theme, markLines: true, linesFrom: 0, hairlines: true, cadText: true });
     scene.add(view.group);
-    drawings.set(id, { id, name: name ?? data.name, data, view });
+    drawings.set(id, { id, name: name ?? data.name, data, view, visible: true });
     view.setHidden(hiddenLayers);
+    refreshDrawings();
     refreshLayers();
     fit();
     post({ type: "opened", id, name: name ?? data.name, from: "drawing" });
@@ -406,6 +518,7 @@ function close() {
   base = null;
   hiddenLayers.clear();
   selected = null;
+  refreshDrawings();
   refreshLayers();
   requestRender();
 }
@@ -444,7 +557,7 @@ listen(receive);
 reportErrors();
 applyTheme();
 resize();
-window.bench = { receive, drawings, camera, fit, sent };
+window.bench = { receive, drawings, camera, fit, sent, setDrawingVisible, closeOne, layerCounts };
 if (!webview) {
   window.viewer = { receive, protocol: PROTOCOL };
 }

@@ -182,8 +182,13 @@ solids, raster images (a logo in a namnruta). Measured: the Operan A-40 plans (2
 
 *DWG* in the menu shows a DWG or DXF flat, from above, as a CAD program does: *Öppna* or drag one in (several lie
 on each other in their own coordinates). Drag to pan, the wheel zooms at the cursor, `F` or a double-click shows
-the whole drawing. The layers are listed at the right of the drawing with how many objects each holds: tick them
-off and on, *Alla* / *Inga*, or search. A click on a line or a text shows its type, layer, block and handle in the
+the visible drawings. The panel at the right of the drawing lists, under *Ritningar*, each open drawing with how many
+objects it holds: tick one off and the whole drawing goes, whatever its layers say (it is not fitted to or clicked on
+while off, and its layers keep their ticks for when it comes back), and its ✕ closes that drawing alone. Under
+*Lager* are the layers of all the drawings, merged by name (one tick switches a layer in every drawing that has it),
+with how many objects each holds in the drawings shown: tick them off and on, *Alla* / *Inga*, or search. A layer
+only hidden drawings have is greyed, and with several drawings open a layer's tooltip says which drawings it is in
+and how many objects in each. A click on a line or a text shows its type, layer, block and handle in the
 pane. The moon button at the top left switches the background between dark and white (the file's black and white
 lines follow), and the choice is kept for next time. It is its own page (`drawing.html`, `src/drawing-page.js`): no IFC engine is loaded for it.
 

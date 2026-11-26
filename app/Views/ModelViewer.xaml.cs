@@ -186,6 +186,9 @@ public sealed partial class ModelViewer : UserControl
     /// <summary>The picked element as the page describes it (viewer/src/props.js); null when nothing is.</summary>
     public event EventHandler<JsonElement?>? Selected;
 
+    /// <summary>The page closed one file of its own accord (the DWG page's ✕); its path. It is no longer served.</summary>
+    public event EventHandler<string>? Closed;
+
     /// <summary>A sheet is on screen: its file, the ElementIds it draws something under, and those it marks at all.</summary>
     public event EventHandler<(string Path, int Elements, int Marked)>? SheetOpened;
 
@@ -894,6 +897,14 @@ public sealed partial class ModelViewer : UserControl
                     _models.Remove(failed);
                 }
                 Failed?.Invoke(this, (failed?.Path, reason));
+                break;
+            case "closed":
+                // One drawing closed from the DWG page's own list; the others stay open.
+                if (EntryOf(message) is { } closed)
+                {
+                    _models.Remove(closed);
+                    Closed?.Invoke(this, closed.Path);
+                }
                 break;
             case "cached":
                 DiagnosticLog.Write("frag-cache: sparad", null, new[]
