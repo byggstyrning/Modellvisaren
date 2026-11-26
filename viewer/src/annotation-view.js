@@ -220,25 +220,13 @@ const fontOf = (t) => {
  * canvas, with white vertices. `runs`: `{ annotation, first, count, file, fixed }`,
  * the vertices of each label.
  */
-function drawLabels(texts, material, theme, cad = false) {
+function drawLabels(texts, material, theme) {
   const measure = document.createElement("canvas").getContext("2d");
   const boxes = texts.map(({ t, annotation }) => {
     measure.font = fontOf(t);
     const lines = String(t.text).split(/\r?\n/);
-    const widths = lines.map((line) => Math.ceil(measure.measureText(line).width));
-    const width = Math.min(ATLAS, Math.max(1, ...widths) + 8);
-    if (!cad) {
-      return { t, annotation, lines, w: width, h: PIXELS * lines.length };
-    }
-    // CAD: the height is the capital letters' (as AutoCAD and a print draw it), the
-    // origin a baseline; lines 5/3 of it apart (MTEXT's default spacing). Drawn as a
-    // font box, a DWG's labels came out at little over half their size (2026-11-26).
-    const cap = Math.max(1, measure.measureText("H").actualBoundingBoxAscent || PIXELS * 0.56);
-    const gap = (cap * 5) / 3;
-    const top = Math.ceil(cap * 0.45);
-    const last = top + cap + gap * (lines.length - 1);
-    const h = Math.min(ATLAS, Math.ceil(last + PIXELS * 0.25));
-    return { t, annotation, lines, widths, w: width, h, cad: { cap, gap, top, last, text: width - 8 } };
+    const width = Math.min(ATLAS, Math.max(1, ...lines.map((line) => Math.ceil(measure.measureText(line).width))) + 8);
+    return { t, annotation, lines, w: width, h: PIXELS * lines.length };
   });
   // Shelves: left to right, a new row when the line is full, a new page when the canvas is.
   const pages = [];
@@ -284,30 +272,14 @@ function drawLabels(texts, material, theme, cad = false) {
         context.fillStyle = "#ffffff";
       }
       context.font = fontOf(t);
+      box.lines.forEach((line, i) => context.fillText(line, box.x + 4, box.y + PIXELS * (i + 0.5)));
+      const h = t.height * box.lines.length;
+      const w = (h * box.w) / box.h;
       const [ax, ay] = anchor(t.align);
-      // The label's corners about its origin, in metres before `matrix`: (u, v) 0..1 across the box, v up.
-      let cornerOf;
-      if (box.cad) {
-        const { cap, gap, top, last, text } = box.cad;
-        context.textBaseline = "alphabetic";
-        box.lines.forEach((line, i) =>
-          context.fillText(line, box.x + 4 + (text - box.widths[i]) * ax, box.y + top + cap + gap * i));
-        context.textBaseline = "middle";
-        const s = t.height / cap;
-        const ox = 4 + text * ax;
-        const oy = top + (last - top) * (1 - ay);
-        cornerOf = (u, v) => [(u * box.w - ox) * s, (oy - (1 - v) * box.h) * s];
-      } else {
-        box.lines.forEach((line, i) => context.fillText(line, box.x + 4, box.y + PIXELS * (i + 0.5)));
-        const h = t.height * box.lines.length;
-        const w = (h * box.w) / box.h;
-        cornerOf = (u, v) => [w * (u - ax), h * (v - ay)];
-      }
       matrix.fromArray(t.matrix);
       const first = positions.length / 3;
       for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-        const [cx, cy] = cornerOf(u, v);
-        corner.set(cx, cy, 0).applyMatrix4(matrix);
+        corner.set(w * (u - ax), h * (v - ay), 0).applyMatrix4(matrix);
         positions.push(corner.x, corner.y, corner.z);
         uvs.push((box.x + u * box.w) / canvas.width, 1 - (box.y + (1 - v) * box.h) / canvas.height);
         colours.push(1, 1, 1);
@@ -334,6 +306,298 @@ function drawLabels(texts, material, theme, cad = false) {
 }
 
 /**
+ * A DWG's labels (cadText) are drawn as CAD draws text: each character a quad cut from
+ * a SIGNED DISTANCE FIELD of its glyph, not the label as a picture. The field holds, for
+ * each texel, how far it is from the edge of the ink (0.5 on the edge, SPREAD texels to
+ * 0 or 1); the shader cuts the edge where it falls between texels, so magnified the edge
+ * stays one sharp line, as the lines beside it do. As a picture a label zoomed in was a
+ * blurred raster ("Varför är DWG-kvaliteten så dålig när jag zoomar in?", user,
+ * 2026-11-26). Each character of a font is drawn once, GLYPH pixels high, whatever the
+ * number of labels: a field per label took 0.5-3.9 s for 439-725 labels. No font and no
+ * library is fetched. An IFC sheet's labels stay pictures (drawLabels: they may carry a
+ * background in their colours).
+ *
+ * GLYPH is large because a thin font's stems must be several texels wide in the field:
+ * at 64 px (drawn 2x finer and averaged down) isocp's stems were under a texel, their
+ * distance came out outside the ink, and 1, B and L of the KB1 P&ID lost their stems.
+ * SUPER (drawn finer and averaged) stays in for a font that needs it; 1 here.
+ */
+const GLYPH = 128;
+const SPREAD = 12;
+const SUPER = 1;
+/** A glyph atlas page, in texels. */
+const GLYPH_ATLAS = 2048;
+
+/** The 1D squared distance transform (Felzenszwalb and Huttenlocher) of `n` values of `grid` from `offset` by `stride`, in place. */
+function edt1(grid, offset, stride, n, f, d, v, z) {
+  for (let q = 0; q < n; q++) {
+    f[q] = grid[offset + q * stride];
+  }
+  v[0] = 0;
+  z[0] = -Infinity;
+  z[1] = Infinity;
+  for (let q = 1, k = 0; q < n; q++) {
+    let s;
+    do {
+      const r = v[k];
+      s = (f[q] - f[r] + q * q - r * r) / (q - r) / 2;
+    } while (s <= z[k] && --k > -1);
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = Infinity;
+  }
+  for (let q = 0, k = 0; q < n; q++) {
+    while (z[k + 1] < q) {
+      k++;
+    }
+    const r = v[k];
+    d[q] = (q - r) * (q - r) + f[r];
+  }
+  for (let q = 0; q < n; q++) {
+    grid[offset + q * stride] = d[q];
+  }
+}
+
+/** The 2D squared distance transform of `grid` (w x h), in place. */
+function edt(grid, w, h) {
+  const n = Math.max(w, h);
+  const f = new Float64Array(n);
+  const d = new Float64Array(n);
+  const v = new Int32Array(n);
+  const z = new Float64Array(n + 1);
+  for (let x = 0; x < w; x++) {
+    edt1(grid, x, w, h, f, d, v, z);
+  }
+  for (let y = 0; y < h; y++) {
+    edt1(grid, y * w, 1, w, f, d, v, z);
+  }
+}
+
+/**
+ * The text shader on a distance field: the edge at 0.5, antialiased over about a pixel
+ * on screen, and moved out by up to half a pixel when the text is small, so a stroke is
+ * never thinner than about a pixel. A thin font (isocp, the KB1 P&ID's) has strokes a
+ * few texels wide: seen small, they fell under the edge and the labels vanished,
+ * leaving their underlines (2026-11-26).
+ */
+function sdfShader(shader) {
+  // `w`: one screen pixel in the field's units, from how many texels it spans (the
+  // field's own derivative is 0 where it is clamped, far from the ink, and the text
+  // lost its stems there).
+  shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+    float sdf = texture2D( map, vMapUv ).r;
+    vec2 texels = fwidth( vMapUv ) * ${GLYPH_ATLAS.toFixed(1)};
+    float w = max( max( texels.x, texels.y ) / ${(2 * SPREAD).toFixed(1)}, 1e-4 );
+    float edge = 0.5 - min( 0.5 * w, 0.2 );
+    diffuseColor.a *= smoothstep( edge - 0.6 * w, edge + 0.6 * w, sdf );`);
+}
+
+/**
+ * The glyphs of one drawing, on distance-field atlas pages (a canvas and a texture each):
+ * `glyph(font, char)` answers `{ advance, page, x0, y0, x1, y1, u0, v0, u1, v1 }`, the
+ * quad in GLYPH pixels about the pen on the baseline (y down) and its texels; `page` is
+ * null for a character without ink. `cap(font)` is the font's capital height in the same
+ * pixels. A glyph's place is fixed once drawn; a full page starts another.
+ */
+function glyphAtlas() {
+  const pages = [];
+  const glyphs = new Map();
+  const caps = new Map();
+  const measure = document.createElement("canvas").getContext("2d");
+  const scratch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  let page = null;
+  const newPage = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = GLYPH_ATLAS;
+    canvas.height = GLYPH_ATLAS;
+    const texture = new THREE.CanvasTexture(canvas);
+    // A distance field is data, not colour: read as it is.
+    texture.colorSpace = THREE.NoColorSpace;
+    // No mipmaps: averaged, a thin stroke's field falls under the edge and the text is
+    // lost when small; sampled as it is, the shader keeps it a pixel wide.
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+    page = { canvas, context: canvas.getContext("2d"), texture, x: 0, y: 0, row: 0 };
+    pages.push(page);
+  };
+  /** The tile (w x h GLYPH pixels) of `char`, drawn with its pen at (px, py): its distance field. */
+  const field = (font, char, px, py, w, h) => {
+    const W = w * SUPER;
+    const H = h * SUPER;
+    scratch.canvas.width = W;
+    scratch.canvas.height = H;
+    scratch.setTransform(SUPER, 0, 0, SUPER, 0, 0);
+    scratch.font = font;
+    scratch.fillStyle = "#ffffff";
+    scratch.textBaseline = "alphabetic";
+    scratch.fillText(char, px, py);
+    const ink = scratch.getImageData(0, 0, W, H).data;
+    const outer = new Float64Array(W * H);
+    const inner = new Float64Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      // The edge between texels from the antialiased alpha, as TinySDF does.
+      const a = ink[i * 4 + 3] / 255;
+      const e = 0.5 - a;
+      outer[i] = a >= 1 ? 0 : a <= 0 ? 1e20 : e > 0 ? e * e : 0;
+      inner[i] = a >= 1 ? 1e20 : a <= 0 ? 0 : e < 0 ? e * e : 0;
+    }
+    edt(outer, W, H);
+    edt(inner, W, H);
+    const image = new ImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const bx = (i % w) * SUPER;
+      const by = Math.floor(i / w) * SUPER;
+      let sum = 0;
+      for (let dy = 0; dy < SUPER; dy++) {
+        for (let dx = 0; dx < SUPER; dx++) {
+          const j = (by + dy) * W + bx + dx;
+          sum += Math.sqrt(outer[j]) - Math.sqrt(inner[j]);
+        }
+      }
+      // In GLYPH pixels: the fine grid's distances averaged, over SUPER.
+      const distance = sum / (SUPER * SUPER * SUPER);
+      const value = Math.round(255 * Math.min(1, Math.max(0, 0.5 - distance / (2 * SPREAD))));
+      image.data[i * 4] = value;
+      image.data[i * 4 + 1] = value;
+      image.data[i * 4 + 2] = value;
+      image.data[i * 4 + 3] = 255;
+    }
+    return image;
+  };
+  return {
+    pages,
+    cap(font) {
+      if (!caps.has(font)) {
+        measure.font = font;
+        caps.set(font, Math.max(1, measure.measureText("H").actualBoundingBoxAscent || GLYPH * 0.7));
+      }
+      return caps.get(font);
+    },
+    glyph(font, char) {
+      const key = `${font}\u0000${char}`;
+      const known = glyphs.get(key);
+      if (known) {
+        return known;
+      }
+      measure.font = font;
+      const m = measure.measureText(char);
+      const left = Math.ceil(m.actualBoundingBoxLeft || 0);
+      const right = Math.ceil(m.actualBoundingBoxRight || 0);
+      const ascent = Math.ceil(m.actualBoundingBoxAscent || 0);
+      const descent = Math.ceil(m.actualBoundingBoxDescent || 0);
+      let glyph = { advance: m.width, page: null };
+      if (char.trim() && left + right > 0 && ascent + descent > 0) {
+        // The tile: the ink's box and SPREAD round it, in GLYPH pixels about the pen (y down).
+        const x0 = -left - SPREAD;
+        const y0 = -ascent - SPREAD;
+        const w = Math.min(GLYPH_ATLAS, left + right + 2 * SPREAD);
+        const h = Math.min(GLYPH_ATLAS, ascent + descent + 2 * SPREAD);
+        if (page && page.x + w > GLYPH_ATLAS) {
+          page.x = 0;
+          page.y += page.row;
+          page.row = 0;
+        }
+        if (!page || page.y + h > GLYPH_ATLAS) {
+          newPage();
+        }
+        page.context.putImageData(field(font, char, -x0, -y0, w, h), page.x, page.y);
+        page.texture.needsUpdate = true;
+        // Half a texel in from the tile's edge, so its neighbours are never sampled.
+        glyph = {
+          advance: m.width, page, x0: x0 + 0.5, y0: y0 + 0.5, x1: x0 + w - 0.5, y1: y0 + h - 0.5,
+          u0: (page.x + 0.5) / GLYPH_ATLAS, u1: (page.x + w - 0.5) / GLYPH_ATLAS,
+          v0: 1 - (page.y + 0.5) / GLYPH_ATLAS, v1: 1 - (page.y + h - 0.5) / GLYPH_ATLAS,
+        };
+        page.x += w;
+        page.row = Math.max(page.row, h);
+      }
+      glyphs.set(key, glyph);
+      return glyph;
+    },
+    dispose() {
+      for (const p of pages) {
+        p.texture.dispose();
+      }
+    },
+  };
+}
+
+/** The font a DWG label's glyphs are drawn in, GLYPH pixels high. */
+const glyphFontOf = (t) => fontOf(t).replace(`${PIXELS * 0.8}px`, `${GLYPH}px`);
+
+/**
+ * A chunk's DWG labels (cadText) as glyph quads, one mesh per atlas page they use:
+ * `[{ mesh, runs }]` as drawLabels answers, `materialOf(page)` the material of an atlas
+ * page. Text as CAD has it: the height is the
+ * capitals' (as AutoCAD and a print draw it), the origin a baseline, lines 5/3 of the
+ * height apart (MTEXT's default spacing). Drawn as a font box, a DWG's labels came out
+ * at little over half their size.
+ */
+function drawGlyphLabels(texts, materialOf, atlas) {
+  const parts = new Map();
+  const corner = new THREE.Vector3();
+  const matrix = new THREE.Matrix4();
+  for (const { t, annotation } of texts) {
+    const font = glyphFontOf(t);
+    const cap = atlas.cap(font);
+    const gap = (cap * 5) / 3;
+    const lines = String(t.text).split(/\r?\n/);
+    const widths = lines.map((line) => [...line].reduce((sum, c) => sum + atlas.glyph(font, c).advance, 0));
+    const text = Math.max(0, ...widths);
+    const [ax, ay] = anchor(t.align);
+    // The origin in the label's own pixels, y down from the top of the first line's capitals.
+    const ox = text * ax;
+    const oy = (cap + gap * (lines.length - 1)) * (1 - ay);
+    const s = t.height / cap;
+    matrix.fromArray(t.matrix);
+    const started = new Map();
+    lines.forEach((line, i) => {
+      let pen = (text - widths[i]) * ax;
+      const baseline = cap + gap * i;
+      for (const char of line) {
+        const g = atlas.glyph(font, char);
+        if (g.page) {
+          if (!parts.has(g.page)) {
+            parts.set(g.page, { positions: [], uvs: [], colours: [], index: [], owners: [], runs: [] });
+          }
+          const part = parts.get(g.page);
+          const first = part.positions.length / 3;
+          if (!started.has(part)) {
+            started.set(part, first);
+          }
+          for (const [x, y, u, v] of [[g.x0, g.y1, g.u0, g.v1], [g.x1, g.y1, g.u1, g.v1], [g.x1, g.y0, g.u1, g.v0], [g.x0, g.y0, g.u0, g.v0]]) {
+            corner.set((pen + x - ox) * s, (oy - baseline - y) * s, 0).applyMatrix4(matrix);
+            part.positions.push(corner.x, corner.y, corner.z);
+            part.uvs.push(u, v);
+            part.colours.push(1, 1, 1);
+          }
+          part.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+          part.owners.push(annotation, annotation);
+        }
+        pen += g.advance;
+      }
+    });
+    // A label's glyphs on one page are one run: they follow each other in that page's mesh.
+    for (const [part, first] of started) {
+      part.runs.push({ annotation, first, count: part.positions.length / 3 - first, file: t.colour ?? null, fixed: false });
+    }
+  }
+  return [...parts].map(([page, part]) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(part.positions, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(part.uvs, 2));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(part.colours, 3));
+    geometry.setIndex(part.index);
+    geometry.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geometry, materialOf(page));
+    mesh.userData.owners = part.owners;
+    mesh.renderOrder = 3;
+    return { mesh, runs: part.runs };
+  });
+}
+
+/**
  * The drawing of one model's annotations: `{ group, count, labels, left, chunks,
  * update(camera, height), setHidden(localIds), hit(raycaster), mark, setTheme, dispose }`.
  * `data` is readAnnotations' answer; `model` is the fragments model it belongs to. Call
@@ -351,7 +615,8 @@ export function neutral(rgb) {
 /**
  * `cadText` (a DWG's, src/drawings.js and src/drawing-page.js): a text's height is its
  * capitals' and its origin a baseline, as CAD has them, and text is drawn at every
- * zoom, as CAD and a PDF show it; an IFC sheet's labels keep the font box and the LOD.
+ * zoom, as CAD and a PDF show it, sharp however near (glyphs from a distance field,
+ * glyphAtlas); an IFC sheet's labels keep the font box, the picture and the LOD.
  */
 export function drawAnnotations(data, model, { theme = "dark", ink = null, markLines = false, linesFrom = LOD.lines, cadText = false } = {}) {
   const group = new THREE.Group();
@@ -398,7 +663,21 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null, markL
     color: "#ffffff", vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
     polygonOffset: true, ...DEPTH.text,
   });
-  const thinMaterial = new THREE.LineBasicMaterial({ color: "#ffffff", vertexColors: true, toneMapped: false });
+  // A DWG's labels: glyphs from a distance field (glyphAtlas), one material per atlas page.
+  const glyphs = cadText ? glyphAtlas() : null;
+  const glyphMaterials = new Map();
+  const glyphMaterial = (page) => {
+    if (!glyphMaterials.has(page)) {
+      const material = textMaterial.clone();
+      material.map = page.texture;
+      material.onBeforeCompile = sdfShader;
+      material.customProgramCacheKey = () => "sdf-label";
+      material.userData.glyphs = true;
+      glyphMaterials.set(page, material);
+    }
+    return glyphMaterials.get(page);
+  };
+  const thinMaterial =new THREE.LineBasicMaterial({ color: "#ffffff", vertexColors: true, toneMapped: false });
   thinMaterial.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>",
       `#include <project_vertex>\n\tgl_Position.z -= ${LINE_BIAS.toExponential()} * gl_Position.w;`);
@@ -444,7 +723,8 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null, markL
   function build(chunk) {
     for (const object of [...chunk.group.children]) {
       object.geometry.dispose();
-      if (object.material === textMaterial || object.material.map) {
+      // The glyph atlas's materials and pages serve every chunk: kept until dispose().
+      if (!object.material.userData.glyphs && (object.material === textMaterial || object.material.map)) {
         object.material.map?.dispose();
         if (object.material !== textMaterial) {
           object.material.dispose();
@@ -564,7 +844,8 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null, markL
       }
     }
     if (texts.length > 0) {
-      for (const page of drawLabels(texts, textMaterial, theme, cadText)) {
+      const labelled = glyphs ? drawGlyphLabels(texts, glyphMaterial, glyphs) : drawLabels(texts, textMaterial, theme);
+      for (const page of labelled) {
         for (const run of page.runs) {
           run.text = true;
         }
@@ -827,13 +1108,17 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null, markL
     dispose() {
       group.traverse((o) => {
         o.geometry?.dispose();
-        if (o.material && o.material !== textMaterial && o.material.map) {
+        if (o.material && o.material !== textMaterial && !o.material.userData.glyphs && o.material.map) {
           o.material.map.dispose();
           o.material.dispose();
         }
       });
       fillMaterial.dispose();
       textMaterial.dispose();
+      glyphs?.dispose();
+      for (const material of glyphMaterials.values()) {
+        material.dispose();
+      }
       thinMaterial.dispose();
       for (const material of lineMaterials.values()) {
         material.dispose();
