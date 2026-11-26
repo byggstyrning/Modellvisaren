@@ -386,7 +386,7 @@ async function open({ id, name, url, data }) {
     holder.matrixAutoUpdate = false;
     holder.matrix.makeTranslation(data.origin[0] - base[0], data.origin[1] - base[1], data.origin[2] - base[2]);
     holder.updateMatrixWorld(true);
-    const view = drawAnnotations(data, { object: holder }, { theme, markLines: true, linesFrom: 0, hairlines: true });
+    const view = drawAnnotations(data, { object: holder }, { theme, markLines: true, linesFrom: 0, hairlines: true, cadText: true });
     scene.add(view.group);
     drawings.set(id, { id, name: name ?? data.name, data, view });
     view.setHidden(hiddenLayers);

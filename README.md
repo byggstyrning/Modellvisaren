@@ -170,8 +170,11 @@ colours and line types (as hairlines, one pixel wide at any zoom, as CAD shows m
 off or frozen are left out. It is placed by its own coordinates, in metres from `$INSUNITS` (a unitless drawing is
 taken as millimetres), the way a scan is: in the first IFC's coordinates when one is open. A plan in SWEREF and a
 model in a local system land far apart; nothing bridges them. A click on a line or a text shows its type, layer,
-block and handle. It is shown and hidden in the *Lager* panel under *Modeller*. Not read: paper space, xrefs,
-MLEADER, points, 3D solids. Measured: the Operan A-40 plans (2-11 MB DWG) read in 0.4-1.3 s.
+block and handle. It is shown and hidden in the *Lager* panel under *Modeller*. Text is drawn as CAD and a print
+draw it: its height is the capitals', it stands on its baseline, at every zoom, stretched by its width factor; an
+MTEXT takes the colour, height and width its inline format (`\C`, `\c`, `\H`, `\W`) gives its first character. The
+font is the one the text style names when Windows has it, else Segoe UI. Not read: paper space, xrefs, MLEADER, points, 3D
+solids, raster images (a logo in a namnruta). Measured: the Operan A-40 plans (2-11 MB DWG) read in 0.4-1.3 s.
 
 ### The DWG tab
 

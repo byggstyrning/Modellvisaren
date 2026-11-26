@@ -596,7 +596,8 @@ public static class DrawingReader
             };
             var ocs = m * Affine.Ocs(text.Normal);
             var (s, c) = Math.SinCos(text.Rotation);
-            Label(value, ocs.Point(at.X, at.Y, at.Z), ocs.Vector(c, s, 0), ocs.Vector(-s, c, 0), text.Height, $"{vertical}-{horizontal}", colour, FontOf(text.Style));
+            Label(value, ocs.Point(at.X, at.Y, at.Z), ocs.Vector(c, s, 0), ocs.Vector(-s, c, 0), text.Height, $"{vertical}-{horizontal}", colour, FontOf(text.Style),
+                text.WidthFactor > 0 ? text.WidthFactor : 1);
         }
 
         private void MTextOut(MText mtext, Affine m, (byte, byte, byte) colour)
@@ -615,6 +616,10 @@ public static class DrawingReader
             {
                 return;
             }
+            // The plain text loses the inline format: the colour (\C, \c), height (\H) and width (\W) the text is
+            // written in, which is what CAD and a print show. A P&ID's labels are MTEXT whose colour is often only there.
+            var (inlineColour, height, widthFactor) = InlineFormat(mtext.Value, mtext.Height);
+            colour = inlineColour ?? colour;
             (double X, double Y, double Z) xAxis;
             (double X, double Y, double Z) normal = Normalise(mtext.Normal.X, mtext.Normal.Y, mtext.Normal.Z);
             var direction = mtext.AlignmentPoint;
@@ -643,12 +648,107 @@ public static class DrawingReader
             };
             var at = mtext.InsertPoint;
             Label(value, m.Point(at.X, at.Y, at.Z), m.Vector(xAxis.X, xAxis.Y, xAxis.Z), m.Vector(yAxis.X, yAxis.Y, yAxis.Z),
-                mtext.Height, align, colour, FontOf(mtext.Style));
+                height, align, colour, FontOf(mtext.Style), widthFactor * StyleWidth(mtext.Style));
+        }
+
+        /// <summary>A text style's width factor (1 when it has none).</summary>
+        private static double StyleWidth(TextStyle? style) => style is { Width: > 0 } ? style.Width : 1;
+
+        /// <summary>
+        /// The format an MTEXT's first visible character is written in: its inline colour (null: the entity's), its
+        /// height (drawing units; `height` the entity's) and width factor. Codes: \C index; \c true colour (0xRRGGBB);
+        /// \H height, absolute or "x" relative; \W width; braces scope them. Mixed formats in one MTEXT take the first.
+        /// </summary>
+        internal static ((byte R, byte G, byte B)? Colour, double Height, double Width) InlineFormat(string? raw, double height)
+        {
+            (byte, byte, byte)? colour = null;
+            var width = 1.0;
+            if (string.IsNullOrEmpty(raw))
+            {
+                return (null, height, width);
+            }
+            var stack = new Stack<((byte, byte, byte)?, double, double)>();
+            for (var i = 0; i < raw.Length; i++)
+            {
+                var ch = raw[i];
+                if (ch == '{')
+                {
+                    stack.Push((colour, height, width));
+                    continue;
+                }
+                if (ch == '}')
+                {
+                    if (stack.Count > 0)
+                    {
+                        (colour, height, width) = stack.Pop();
+                    }
+                    continue;
+                }
+                if (ch != '\\' || i + 1 >= raw.Length)
+                {
+                    if (!char.IsWhiteSpace(ch))
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                var code = raw[i + 1];
+                if (code is '\\' or '{' or '}')
+                {
+                    // An escaped character: visible text.
+                    break;
+                }
+                if (code is 'P' or 'L' or 'l' or 'O' or 'o' or 'K' or 'k' or 'N' or '~')
+                {
+                    i++;
+                    continue;
+                }
+                var end = raw.IndexOf(';', i + 2);
+                if (code is 'U' or 'M' || end < 0)
+                {
+                    // \U+XXXX, \M+NXXXX: a character.
+                    break;
+                }
+                var argument = raw.Substring(i + 2, end - i - 2);
+                i = end;
+                if (code == 'S')
+                {
+                    // A stacked fraction: visible text.
+                    break;
+                }
+                var number = argument.TrimEnd('x', 'X');
+                var relative = number.Length < argument.Length;
+                if (!double.TryParse(number, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n))
+                {
+                    continue;
+                }
+                switch (code)
+                {
+                    case 'C' when n is >= 1 and <= 255:
+                        colour = Rgb(new Color((short)n));
+                        break;
+                    case 'C':
+                        // 0 ByBlock, 256 ByLayer: the entity's own.
+                        colour = null;
+                        break;
+                    case 'c':
+                        var rgb = (int)n;
+                        colour = ((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF));
+                        break;
+                    case 'H' when n > 0:
+                        height = relative ? height * n : n;
+                        break;
+                    case 'W' when n > 0:
+                        width = relative ? width * n : n;
+                        break;
+                }
+            }
+            return (colour, height, width);
         }
 
         /// <summary>A label at `at` (world, drawing units) along `x` with `y` up; `height` is one line's, in the text's own units.</summary>
         private void Label(string value, (double X, double Y, double Z) at, (double X, double Y, double Z) x, (double X, double Y, double Z) y,
-            double height, string align, (byte, byte, byte) colour, string? font)
+            double height, string align, (byte, byte, byte) colour, string? font, double widthFactor = 1)
         {
             var sx = Length(x);
             var sy = Length(y);
@@ -661,10 +761,12 @@ public static class DrawingReader
             var n = Normalise(Cross(ux, y).X, Cross(ux, y).Y, Cross(ux, y).Z);
             var uy = Cross(n, ux);
             Extend(at.X, at.Y, at.Z);
+            // The width factor (TEXT, its style, MTEXT \W) stretches the label along X: the X column's length.
+            var wx = widthFactor > 0.01 && widthFactor < 100 ? widthFactor * sx / sy : sx / sy;
             // Column major, in metres; the origin is taken off when written.
             var matrix = new[]
             {
-                ux.Item1, ux.Item2, ux.Item3, 0,
+                ux.Item1 * wx, ux.Item2 * wx, ux.Item3 * wx, 0,
                 uy.Item1, uy.Item2, uy.Item3, 0,
                 n.X, n.Y, n.Z, 0,
                 at.X * _unit, at.Y * _unit, at.Z * _unit, 1,

@@ -220,13 +220,25 @@ const fontOf = (t) => {
  * canvas, with white vertices. `runs`: `{ annotation, first, count, file, fixed }`,
  * the vertices of each label.
  */
-function drawLabels(texts, material, theme) {
+function drawLabels(texts, material, theme, cad = false) {
   const measure = document.createElement("canvas").getContext("2d");
   const boxes = texts.map(({ t, annotation }) => {
     measure.font = fontOf(t);
     const lines = String(t.text).split(/\r?\n/);
-    const width = Math.min(ATLAS, Math.max(1, ...lines.map((line) => Math.ceil(measure.measureText(line).width))) + 8);
-    return { t, annotation, lines, w: width, h: PIXELS * lines.length };
+    const widths = lines.map((line) => Math.ceil(measure.measureText(line).width));
+    const width = Math.min(ATLAS, Math.max(1, ...widths) + 8);
+    if (!cad) {
+      return { t, annotation, lines, w: width, h: PIXELS * lines.length };
+    }
+    // CAD: the height is the capital letters' (as AutoCAD and a print draw it), the
+    // origin a baseline; lines 5/3 of it apart (MTEXT's default spacing). Drawn as a
+    // font box, a DWG's labels came out at little over half their size (2026-11-26).
+    const cap = Math.max(1, measure.measureText("H").actualBoundingBoxAscent || PIXELS * 0.56);
+    const gap = (cap * 5) / 3;
+    const top = Math.ceil(cap * 0.45);
+    const last = top + cap + gap * (lines.length - 1);
+    const h = Math.min(ATLAS, Math.ceil(last + PIXELS * 0.25));
+    return { t, annotation, lines, widths, w: width, h, cad: { cap, gap, top, last, text: width - 8 } };
   });
   // Shelves: left to right, a new row when the line is full, a new page when the canvas is.
   const pages = [];
@@ -272,14 +284,30 @@ function drawLabels(texts, material, theme) {
         context.fillStyle = "#ffffff";
       }
       context.font = fontOf(t);
-      box.lines.forEach((line, i) => context.fillText(line, box.x + 4, box.y + PIXELS * (i + 0.5)));
-      const h = t.height * box.lines.length;
-      const w = (h * box.w) / box.h;
       const [ax, ay] = anchor(t.align);
+      // The label's corners about its origin, in metres before `matrix`: (u, v) 0..1 across the box, v up.
+      let cornerOf;
+      if (box.cad) {
+        const { cap, gap, top, last, text } = box.cad;
+        context.textBaseline = "alphabetic";
+        box.lines.forEach((line, i) =>
+          context.fillText(line, box.x + 4 + (text - box.widths[i]) * ax, box.y + top + cap + gap * i));
+        context.textBaseline = "middle";
+        const s = t.height / cap;
+        const ox = 4 + text * ax;
+        const oy = top + (last - top) * (1 - ay);
+        cornerOf = (u, v) => [(u * box.w - ox) * s, (oy - (1 - v) * box.h) * s];
+      } else {
+        box.lines.forEach((line, i) => context.fillText(line, box.x + 4, box.y + PIXELS * (i + 0.5)));
+        const h = t.height * box.lines.length;
+        const w = (h * box.w) / box.h;
+        cornerOf = (u, v) => [w * (u - ax), h * (v - ay)];
+      }
       matrix.fromArray(t.matrix);
       const first = positions.length / 3;
       for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-        corner.set(w * (u - ax), h * (v - ay), 0).applyMatrix4(matrix);
+        const [cx, cy] = cornerOf(u, v);
+        corner.set(cx, cy, 0).applyMatrix4(matrix);
         positions.push(corner.x, corner.y, corner.z);
         uvs.push((box.x + u * box.w) / canvas.width, 1 - (box.y + (1 - v) * box.h) / canvas.height);
         colours.push(1, 1, 1);
@@ -320,7 +348,12 @@ export function neutral(rgb) {
   return !rgb || Math.max(...rgb) - Math.min(...rgb) < 0.08;
 }
 
-export function drawAnnotations(data, model, { theme = "dark", ink = null, markLines = false, linesFrom = LOD.lines } = {}) {
+/**
+ * `cadText` (a DWG's, src/drawings.js and src/drawing-page.js): a text's height is its
+ * capitals' and its origin a baseline, as CAD has them, and text is drawn at every
+ * zoom, as CAD and a PDF show it; an IFC sheet's labels keep the font box and the LOD.
+ */
+export function drawAnnotations(data, model, { theme = "dark", ink = null, markLines = false, linesFrom = LOD.lines, cadText = false } = {}) {
   const group = new THREE.Group();
   group.name = "IfcAnnotation";
   group.matrixAutoUpdate = false;
@@ -531,7 +564,7 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null, markL
       }
     }
     if (texts.length > 0) {
-      for (const page of drawLabels(texts, textMaterial, theme)) {
+      for (const page of drawLabels(texts, textMaterial, theme, cadText)) {
         for (const run of page.runs) {
           run.text = true;
         }
@@ -706,6 +739,9 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null, markL
         const lod = lodOf(chunk.sphere.radius * ppm, ppm, chunk.textHeight);
         // A DWG's lines are its drawing: drawn from further off than a sheet's (linesFrom, px/m).
         lod.lines = lod.shown && ppm >= linesFrom;
+        if (cadText) {
+          lod.text = lod.shown;
+        }
         chunk.lod = lod;
         chunk.ppm = ppm;
         if (chunk.group.visible !== lod.shown) {
