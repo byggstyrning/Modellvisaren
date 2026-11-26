@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32.SafeHandles;
+using Modellvisaren.Services.Drawings;
 using Modellvisaren.Services;
 using Modellvisaren.Services.PointClouds;
 
@@ -124,6 +126,9 @@ public sealed partial class ModelViewer : UserControl
         public string? Cloud { get; set; }
         public string? CloudSent { get; set; }
         public SafeFileHandle? CloudHandle { get; set; }
+        /// <summary>For a DWG or DXF: the JSON the reader made of it (Services/Drawings), served at Url once read.</summary>
+        public bool IsDrawing { get; init; }
+        public byte[]? Drawing { get; set; }
     }
 
     /// <summary>A point cloud's indexing, while it runs: its file, the stage ("reading", "building") and the share done.</summary>
@@ -316,6 +321,11 @@ public sealed partial class ModelViewer : UserControl
             OpenCloud(path);
             return;
         }
+        if (DrawingReader.Handles(path))
+        {
+            OpenDrawing(path);
+            return;
+        }
         var entry = new Entry
         {
             Id = _count,
@@ -331,6 +341,59 @@ public sealed partial class ModelViewer : UserControl
         if (_ready)
         {
             Send(entry);
+        }
+    }
+
+    /// <summary>
+    /// Opens a DWG or DXF beside what is open: read here, off the UI thread
+    /// (Services/Drawings/DrawingReader), and handed to the page as JSON.
+    /// </summary>
+    private void OpenDrawing(string path)
+    {
+        var entry = new Entry
+        {
+            Id = _count,
+            Path = path,
+            IsDrawing = true,
+            Url = $"https://{ViewerHost}/drawing/{_count}/{Uri.EscapeDataString(Path.GetFileNameWithoutExtension(path))}.json",
+        };
+        _models.Add(entry);
+        Progress?.Invoke(this, (path, 0));
+        _ = Task.Run(() => DrawingReader.Read(path)).ContinueWith(task => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed || !_models.Contains(entry))
+            {
+                return;
+            }
+            if (task.Exception is { } exception)
+            {
+                _models.Remove(entry);
+                var inner = exception.GetBaseException();
+                DiagnosticLog.Write("ritning: kunde inte läsas", inner, new[] { path });
+                Failed?.Invoke(this, (path, Lang.T($"ritningen kunde inte läsas: {inner.Message}", $"the drawing could not be read: {inner.Message}")));
+                return;
+            }
+            var (json, summary) = task.Result;
+            if (summary.Errors.Count > 0 || summary.Skipped.Count > 0)
+            {
+                DiagnosticLog.Write("ritning: läst", null, summary.Errors
+                    .Concat(summary.Skipped.Select(p => $"utelämnat: {p.Key} {p.Value}"))
+                    .Prepend($"fil    : {path}"));
+            }
+            entry.Drawing = json;
+            if (!_started)
+            {
+                _ = StartAsync();
+                return;
+            }
+            if (_ready)
+            {
+                Send(entry);
+            }
+        }), TaskScheduler.Default);
+        if (!_started)
+        {
+            _ = StartAsync();
         }
     }
 
@@ -461,6 +524,23 @@ public sealed partial class ModelViewer : UserControl
 
     private void Send(Entry entry)
     {
+        if (entry.IsDrawing)
+        {
+            if (entry.Drawing is null)
+            {
+                return;
+            }
+            entry.Sent = true;
+            Post(new JsonObject
+            {
+                ["type"] = "open",
+                ["kind"] = "drawing",
+                ["id"] = entry.Id,
+                ["url"] = entry.Url,
+                ["name"] = Path.GetFileName(entry.Path),
+            }.ToJsonString());
+            return;
+        }
         if (entry.IsCloud)
         {
             if (entry.Cloud is null || entry.CloudHandle is null)
@@ -964,6 +1044,17 @@ public sealed partial class ModelViewer : UserControl
     {
         foreach (var entry in _models)
         {
+            if (entry.IsDrawing)
+            {
+                if (entry.Drawing is { } drawing && string.Equals(args.Request.Uri, entry.Url, StringComparison.Ordinal))
+                {
+                    args.Response = sender.Environment.CreateWebResourceResponse(
+                        new MemoryStream(drawing, writable: false).AsRandomAccessStream(), 200, "OK",
+                        "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store");
+                    return;
+                }
+                continue;
+            }
             if (entry.IsCloud)
             {
                 if (args.Request.Uri.StartsWith(entry.Url, StringComparison.Ordinal) && args.Request.Uri.Contains('?'))

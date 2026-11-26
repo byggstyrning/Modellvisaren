@@ -222,10 +222,12 @@ export interface Viewer {
    * else around the first cloud's middle. Null when close() cancelled it; rejects when it fails.
    */
   openPointCloud(source: PointCloudSource): Promise<{ id: string | number; name: string; from: "pointcloud" | "pointcloud-preview" } | null>;
+  /** Adds a DWG/DXF drawing as Modellvisaren's reader gives it (JSON): `url` of it, or `data` itself. Placed with the point clouds. */
+  openDrawing(source: { id?: string | number; name?: string; url?: string; data?: unknown; keepView?: boolean }): Promise<{ id: string | number; name: string; from: "drawing" } | null>;
   /** How the point clouds are drawn; what is not given stays. The style now. */
   setPointCloudStyle(style: Partial<PointCloudStyle>): PointCloudStyle;
   /** The models and point clouds in the view: the models first, each in the order opened. */
-  getModels(): { id: string | number; name: string; shown: boolean; kind: "ifc" | "pointcloud" }[];
+  getModels(): { id: string | number; name: string; shown: boolean; kind: "ifc" | "pointcloud" | "drawing" }[];
   /** Shows a model or point cloud (by its open's id) or hides it; what is hidden is not picked. */
   setModelVisible(id: string | number, on: boolean): void;
   /** Tints a model toward `colour` (CSS colour), each material moved `strength` (default 0.35) of the way; null untints. */

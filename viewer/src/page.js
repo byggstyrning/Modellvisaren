@@ -10,6 +10,7 @@
  * host -> page   {type:"open", id, url, name, size, slice, cacheKey, frag?: {url, size}}
  *                {type:"open", kind:"pointcloud", id, url, name, size, keepView?}   an MVPC file;
  *                the same id again replaces it (the preview by the finished cloud)
+ *                {type:"open", kind:"drawing", id, url, name}   a DWG/DXF as the app's reader gives it (JSON)
  *                {type:"close"}   {type:"clear"}   {type:"fit"}
  *                {type:"settings", spaces, theme}
  * page -> host   {type:"ready", format, protocol}   {type:"progress", id, share}   {type:"opened", id, name, from}
@@ -58,6 +59,11 @@ viewer.on("cloud-opened", (detail) => post({ type: "opened", ...detail }));
 function receive(message) {
   switch (message.type) {
     case "open":
+      if (message.kind === "drawing") {
+        // A DWG or DXF the app has read: its JSON on this page's origin.
+        viewer.openDrawing({ id: message.id, name: message.name, url: message.url }).catch(() => {});
+        break;
+      }
       if (message.kind === "pointcloud") {
         // A point cloud's MVPC file, served in ranges like a model: opened, or
         // put in place of its preview (the same id), where the view stays.

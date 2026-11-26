@@ -24,6 +24,7 @@ against GitHub (below).
 | To | Do |
 |---|---|
 | Open a model or a scan | the *Öppna* button (several files at once), drag `.ifc` and `.e57` files onto the window, or double-click one in Explorer (the app registers both file types) |
+| Lay in a drawing | *Öppna* or drag a `.dwg` or `.dxf` onto the window: its model space is drawn in the 3D view by its own coordinates, as a scan is (below) |
 | Add another model | *Lägg till* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | Look around a room (*Titta runt*) | `G`, or the globe button on the rail, top right. The globe is lit in orbit (the default) and goes dark in *Titta runt*; `G` again or the button goes back to orbit. A drag turns the camera where it stands, the wheel moves it toward the cursor and back, right or middle drag pans. Switching moves nothing: back in orbit the camera turns about what is straight ahead. `F` fits and goes back to orbit. |
@@ -160,6 +161,17 @@ scans the colour by *Auto* (the scanner's colour where a point has one, its inte
 out, and the filter does not bring it back. The
 section tool cuts the points as it cuts the model, and a click on a point shows its file and its coordinates
 (the scan's own, metres) in the pane; *Klicka yta* works on a scan's surface too.
+
+### DWG and DXF
+
+A `.dwg` or `.dxf` opens beside the models and scans: its MODEL SPACE, read by the app with ACadSharp
+(`app/Services/Drawings/DrawingReader.cs`) and drawn by the same renderer as IfcAnnotation - lines in their
+colours and line types, text, solid fills and hatch patterns, blocks, attributes and dimensions; layers that are
+off or frozen are left out. It is placed by its own coordinates, in metres from `$INSUNITS` (a unitless drawing is
+taken as millimetres), the way a scan is: in the first IFC's coordinates when one is open. A plan in SWEREF and a
+model in a local system land far apart; nothing bridges them. A click on a line or a text shows its type, layer,
+block and handle. It is shown and hidden in the *Lager* panel under *Modeller*. Not read: paper space, xrefs,
+MLEADER, points, 3D solids. Measured: the Operan A-40 plans (2-11 MB DWG) read in 0.4-1.3 s.
 
 ## The Ritning tab
 

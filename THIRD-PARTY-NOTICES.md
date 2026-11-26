@@ -21,6 +21,7 @@ yet been checked against a built release package.
 | **.NET 8 runtime** (self-contained, ships in the package) | 8.0 | MIT | the .NET project's licence | <https://github.com/dotnet/runtime> |
 | **Windows App SDK** (`Microsoft.WindowsAppSDK`) | 1.8.260710003 | **Microsoft Software License Terms for the Windows App SDK** (proprietary) | the package's `license.txt` (`<license type="file">` in its nuspec) | <https://github.com/microsoft/WindowsAppSDK> |
 | **CommunityToolkit.WinUI.Controls.SettingsControls** | 8.2.251219 | MIT | `<license type="expression">MIT</license>` in its nuspec | <https://github.com/CommunityToolkit/Windows> |
+| **ACadSharp** (reads DWG and DXF; carries CSMath) | 3.8.35 | MIT | `<license type="expression">MIT</license>` in its nuspec | <https://github.com/DomCr/ACadSharp> |
 | **Microsoft Edge WebView2** (the runtime that hosts the model view) | the version installed on the machine | Microsoft's distribution terms; **not part of this package** | — | <https://developer.microsoft.com/microsoft-edge/webview2/> |
 
 The Windows App SDK's GitHub repository is MIT, but the NuGet package the app is built with carries

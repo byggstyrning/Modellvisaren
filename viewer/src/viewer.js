@@ -54,6 +54,7 @@ import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
 import { Z_UP, createPointClouds } from "./pointcloud/clouds.js";
 import { createCloudPanel } from "./pointcloud/panel.js";
+import { createDrawings } from "./drawings.js";
 import { MOVE_KEYS, isTyping, keySpeed, lookDirection, moveDirection, orbitDistance, panMetres, wheelStepToward } from "./look.js";
 
 /**
@@ -132,6 +133,7 @@ export function createViewer(container, options = {}) {
   }
   /** An error of the viewer's own, not of one open. */
   function report(error) {
+    console.error(error);
     emit("failed", { message: String(error?.message ?? error) });
   }
 
@@ -313,6 +315,7 @@ export function createViewer(container, options = {}) {
         },
       })),
       ...[...pointClouds.clouds.values()].map((cloud) => ({ shown: cloud.visible, box: () => pointClouds.boxOf(cloud, { fit: !whole }) })),
+      ...[...drawingSet.drawings.values()].map((drawing) => ({ shown: drawing.visible, box: () => drawing.view.box().clone() })),
     ];
     const shown = all.filter((entry) => entry.shown);
     const box = new THREE.Box3();
@@ -331,11 +334,17 @@ export function createViewer(container, options = {}) {
    */
   const pointClouds = createPointClouds({ scene: engine.scene, requestRender: engine.requestRender });
   debug.pointClouds = pointClouds;
+  /** DWG and DXF drawings (src/drawings.js), placed with the clouds. */
+  const drawingSet = createDrawings({ scene: engine.scene, theme: root.dataset.theme });
+  debug.drawings = drawingSet;
+  /** Nothing to look at: no model, scan or drawing. */
+  const nothingOpen = () => models.size === 0 && pointClouds.clouds.size === 0 && drawingSet.drawings.size === 0;
   engine.onBeforeFrame(() => {
     // The annotations' level of detail: what each chunk shows by its size on screen (annotation-view.js LOD).
     for (const entry of models.values()) {
       entry.annotations?.update(engine.camera, engine.canvas.clientHeight);
     }
+    drawingSet.update(engine.camera, engine.canvas.clientHeight);
     const size = engine.drawingSize();
     pointClouds.frame({ camera: engine.camera, width: size.x, height: size.y, planes: engine.clippingPlanes() });
   });
@@ -344,7 +353,10 @@ export function createViewer(container, options = {}) {
     $,
     t,
     pointClouds,
-    models: () => [...models.values()].map(({ id, name, model }) => ({ id, name, shown: model.shown })),
+    models: () => [
+      ...[...models.values()].map(({ id, name, model }) => ({ id, name, shown: model.shown })),
+      ...[...drawingSet.drawings.values()].map(({ id, name, visible }) => ({ id, name, shown: visible })),
+    ],
     setModelVisible: (id, on) => setModelVisible(id, on),
     setVisible: (id, on) => pointClouds.setVisible(id, on),
     closeOthers: () => filter?.close(),
@@ -370,14 +382,17 @@ export function createViewer(container, options = {}) {
     }
     if (!cloudPlacement) {
       const cloud = [...pointClouds.clouds.values()][0];
-      if (!cloud) {
+      const drawing = [...drawingSet.drawings.values()][0];
+      if (!cloud && !drawing) {
         return;
       }
-      const { min, max } = cloud.header.fit;
+      // With no model, the first scan's middle is the origin, else the first drawing's.
+      const [min, max] = cloud ? [cloud.header.fit.min, cloud.header.fit.max] : [drawing.data.origin, drawing.data.origin];
       const centre = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2).applyMatrix4(Z_UP);
       cloudPlacement = new THREE.Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z).multiply(Z_UP);
     }
     pointClouds.place(cloudPlacement);
+    drawingSet.place(cloudPlacement);
   }
 
   /**
@@ -420,12 +435,89 @@ export function createViewer(container, options = {}) {
   }
 
   /**
+   * Opens a DWG or DXF the app has read (app/Services/Drawings/DrawingReader.cs):
+   * `{ id, name, url }` of its JSON, or `{ data }` itself. Placed with the scans.
+   */
+  async function openDrawingNow(source, id, mine) {
+    emit("progress", { id, share: 0 });
+    let data = source.data;
+    if (!data) {
+      const response = await fetch(source.url);
+      if (!response.ok) {
+        throw new Error(`${response.status} ${response.statusText}`);
+      }
+      data = await response.json();
+    }
+    if (mine !== generation) {
+      return null;
+    }
+    const name = source.name ?? data.name ?? "ritning";
+    if ((data.annotations?.length ?? 0) === 0) {
+      throw new Error(t("ritningen har inget i modellrymden som kan visas", "the drawing has nothing in model space that can be shown"));
+    }
+    drawingSet.add({ id, name, data });
+    await placeClouds();
+    cloudPanel.refresh();
+    if (!source.keepView) {
+      fit(false);
+      goHome(false);
+      section.reset();
+    }
+    engine.requestRender();
+    emit("opened", { id, name, from: "drawing" });
+    return { id, name, from: "drawing" };
+  }
+
+  /** A DWG entity clicked: what the properties pane shows of it. */
+  async function selectDrawing({ annotation, drawing }) {
+    await select(null);
+    drawingSet.mark(annotation, selectionColour());
+    engine.requestRender();
+    const attributes = [
+      { name: t("Typ", "Type"), value: annotation.type ?? "" },
+      { name: t("Lager", "Layer"), value: annotation.layer ?? "" },
+    ];
+    if (annotation.block) {
+      attributes.push({ name: "Block", value: annotation.block });
+    }
+    if (annotation.text) {
+      attributes.push({ name: "Text", value: annotation.text });
+    }
+    attributes.push({ name: "Handle", value: annotation.handle ?? "" });
+    emit("select", {
+      item: {
+        localId: null,
+        category: t("Ritning", "Drawing"),
+        guid: "",
+        name: annotation.block ?? annotation.type ?? "",
+        type: null,
+        file: drawing.name,
+        attributes,
+        groups: [{
+          name: t("Ritning", "Drawing"),
+          origin: "instance",
+          properties: [
+            { name: t("Enhet", "Units"), value: `${drawing.data.units}${drawing.data.unitless ? t(" (antagen: filen anger ingen)", " (assumed: the file gives none)") : ""}` },
+            { name: t("Objekt", "Entities"), value: String(drawing.data.annotations.length) },
+          ],
+        }],
+      },
+    });
+  }
+
+  /**
    * Shows the model or point cloud of open `id`, or hides it (the library's
    * setModelVisible, and the layers panel's checkboxes). A model is hidden
    * whole, apart from what the filter hides item by item, so a filter change
    * leaves it hidden; what is hidden is not picked, and Fit leaves it out.
    */
   function setModelVisible(id, on) {
+    if (drawingSet.drawings.has(id)) {
+      drawingSet.setVisible(id, on);
+      cloudPanel.refresh();
+      engine.requestRender();
+      return;
+    }
     if (pointClouds.clouds.has(id)) {
       pointClouds.setVisible(id, on);
       cloudPanel.refresh();
@@ -482,6 +574,7 @@ export function createViewer(container, options = {}) {
     const gone = [...models.values()];
     models.clear();
     pointClouds.clear();
+    drawingSet.clear();
     cloudPlacement = null;
     cloudPlacementFromModel = false;
     cloudPanel.refresh();
@@ -1162,7 +1255,7 @@ export function createViewer(container, options = {}) {
       const n = new THREE.Vector3(...normal);
       const at = new THREE.Vector3(...point);
       // Checked before anything changes: a refused plane leaves the cuts as they were.
-      if ((models.size === 0 && pointClouds.clouds.size === 0)
+      if ((nothingOpen())
           || !(n.length() > 1e-9) || ![...n.toArray(), ...at.toArray()].every(Number.isFinite)) {
         return null;
       }
@@ -1239,7 +1332,7 @@ export function createViewer(container, options = {}) {
 
     function choose(name) {
       // A model or a scan to cut: a cut through a scan alone is as useful as through a model.
-      if (models.size === 0 && pointClouds.clouds.size === 0) {
+      if (nothingOpen()) {
         return;
       }
       if (name !== "face") {
@@ -1743,7 +1836,11 @@ export function createViewer(container, options = {}) {
    * item says which file it is from.
    */
   async function select(target) {
+    drawingSet.mark(null, selectionColour());
     if (models.size === 0) {
+      if (target === null && drawingSet.drawings.size > 0) {
+        emit("select", { item: null });
+      }
       return;
     }
     const previous = picked;
@@ -1917,7 +2014,7 @@ export function createViewer(container, options = {}) {
    * camera wins - a model in front hides the one behind it, as on screen.
    */
   async function pick(event) {
-    if (models.size === 0 && pointClouds.clouds.size === 0) {
+    if (nothingOpen()) {
       return;
     }
     const eye = engine.camera.position;
@@ -1965,6 +2062,13 @@ export function createViewer(container, options = {}) {
       if (found && (!label || found.distance < label.distance)) {
         label = { ...found, model: entry.model };
       }
+    }
+    const drawn = drawingSet.hit(ray, (at) => (engine.camera.isOrthographicCamera
+      ? (engine.camera.top - engine.camera.bottom) / engine.camera.zoom / rect.height
+      : (2 * Math.tan(THREE.MathUtils.degToRad(engine.camera.fov) / 2) * engine.camera.position.distanceTo(at)) / rect.height));
+    if (drawn && (!label || drawn.distance < label.distance) && (!hit || drawn.distance <= hit.point.distanceTo(eye))) {
+      await selectDrawing(drawn);
+      return;
     }
     if (label && (!hit || label.distance <= hit.point.distanceTo(eye))) {
       await select({ model: label.model, localId: label.annotation.id, annotation: label.annotation });
@@ -2368,7 +2472,7 @@ export function createViewer(container, options = {}) {
   }, { capture: true, signal });
 
   async function openMenu(at) {
-    if (models.size === 0 && pointClouds.clouds.size === 0) {
+    if (nothingOpen()) {
       return;
     }
     const hit = await surfaceUnder(at);
@@ -2551,7 +2655,7 @@ export function createViewer(container, options = {}) {
     if (event.key === "Shift") {
       keys.fast = true;
     }
-    if (plain && MOVE_KEYS[event.code] && models.size + pointClouds.clouds.size > 0) {
+    if (plain && MOVE_KEYS[event.code] && !nothingOpen()) {
       // The arrows and Page Up/Down would scroll the host's page.
       event.preventDefault();
       keys.fast = event.shiftKey;
@@ -2638,6 +2742,29 @@ export function createViewer(container, options = {}) {
       const mine = generation;
       const id = source.id ?? `open-${++serial}`;
       const task = cloudQueue.then(() => openCloudNow(source, id, mine));
+      cloudQueue = task.catch(() => {});
+      return task.catch((error) => {
+        if (mine !== generation) {
+          return null;
+        }
+        emit("failed", { id, message: String(error?.message ?? error) });
+        throw error;
+      });
+    },
+
+    /**
+     * ADDS a DWG or DXF drawing to the view, as the app's reader gives it
+     * (app/Services/Drawings/DrawingReader.cs): `{ id?, name?, url }` of its
+     * JSON, or `{ data }`. Placed by its own coordinates, with the scans.
+     * Resolves to `{ id, name, from: "drawing" }`.
+     */
+    openDrawing(source) {
+      if (destroyed) {
+        return Promise.reject(new Error("the viewer was destroyed"));
+      }
+      const mine = generation;
+      const id = source.id ?? `open-${++serial}`;
+      const task = cloudQueue.then(() => openDrawingNow(source, id, mine));
       cloudQueue = task.catch(() => {});
       return task.catch((error) => {
         if (mine !== generation) {
@@ -2740,6 +2867,7 @@ export function createViewer(container, options = {}) {
       return [
         ...[...models.values()].map(({ id, name, model }) => ({ id, name, shown: model.shown, kind: "ifc" })),
         ...[...pointClouds.clouds.values()].map(({ id, name, visible }) => ({ id, name, shown: visible, kind: "pointcloud" })),
+        ...[...drawingSet.drawings.values()].map(({ id, name, visible }) => ({ id, name, shown: visible, kind: "drawing" })),
       ];
     },
 
@@ -2852,6 +2980,7 @@ export function createViewer(container, options = {}) {
       for (const entry of models.values()) {
         entry.annotations?.setInk(annotationInk);
       }
+      drawingSet.setInk(annotationInk);
       engine.requestRender();
     },
     /** Draws again what the right-click menu's Dölj hid (a "hidden" event says so). */
@@ -3072,6 +3201,7 @@ export function createViewer(container, options = {}) {
       for (const entry of models.values()) {
         entry.annotations?.setTheme(root.dataset.theme);
       }
+      drawingSet.setTheme(root.dataset.theme);
       section.retint();
     },
     /** Draws IfcSpace, or not. */

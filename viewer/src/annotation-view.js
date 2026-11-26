@@ -320,7 +320,7 @@ export function neutral(rgb) {
   return !rgb || Math.max(...rgb) - Math.min(...rgb) < 0.08;
 }
 
-export function drawAnnotations(data, model, { theme = "dark", ink = null } = {}) {
+export function drawAnnotations(data, model, { theme = "dark", ink = null, markLines = false, linesFrom = LOD.lines } = {}) {
   const group = new THREE.Group();
   group.name = "IfcAnnotation";
   group.matrixAutoUpdate = false;
@@ -388,7 +388,7 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null } = {}
   /** Fills one colour attribute from `runs` (`{ file, first, count }`, in vertices), `fixed` runs white, the selected one in its colour. */
   function paint(array, runs) {
     for (const run of runs) {
-      if (selected && run.annotation === selected.annotation && run.text) {
+      if (selected && run.annotation === selected.annotation && (run.text || (markLines && run.line))) {
         colour.set(selected.colour);
       } else if (ink && !run.fixed && (run.text || (run.line && run.file && neutral(run.file)))) {
         // The ink colour (setInk), as a PDF viewer replaces a document's colours: every label,
@@ -682,6 +682,13 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null } = {}
       }
       return sceneBox;
     },
+    /** Lays the drawing where `matrix` (THREE.Matrix4, its frame to the scene) says: a DWG placed again once a model opens. */
+    place(matrix) {
+      group.matrix.copy(matrix);
+      group.matrixWorldNeedsUpdate = true;
+      group.updateMatrixWorld(true);
+      sceneBox = null;
+    },
     /**
      * Before a frame: each chunk shows what its size on screen allows (LOD). Returns
      * whether anything changed.
@@ -696,6 +703,8 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null } = {}
         const ppm = pixelsPerMetre(camera, height, world);
         // Culled or not as a whole by its sphere (three's frustum test); its detail by what is in it.
         const lod = lodOf(chunk.sphere.radius * ppm, ppm, chunk.textHeight);
+        // A DWG's lines are its drawing: drawn from further off than a sheet's (linesFrom, px/m).
+        lod.lines = lod.shown && ppm >= linesFrom;
         chunk.lod = lod;
         chunk.ppm = ppm;
         if (chunk.group.visible !== lod.shown) {
@@ -739,13 +748,13 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null } = {}
       return changed;
     },
     /** The nearest label, line or fill under the ray that is drawn now: `{ annotation, distance }`, or null. */
-    hit(raycaster) {
+    hit(raycaster, { lineThreshold = 0.03 } = {}) {
       if (!group.visible) {
         return null;
       }
       raycaster.params.Line2 = { threshold: 4 };
-      // Plain lines: a few centimetres either side (their threshold is in metres).
-      raycaster.params.Line = { threshold: 0.03 };
+      // Plain lines: a few centimetres either side (their threshold is in metres), or what the caller says.
+      raycaster.params.Line = { threshold: lineThreshold };
       for (const material of lineMaterials.values()) {
         // A raycast before the first frame: the resolution its width is measured in.
         if (material.resolution.x <= 1) {
@@ -766,7 +775,7 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null } = {}
     /** Shows one annotation as selected (or none): its text in `colour`. */
     mark(annotation, markColour) {
       selected = annotation ? { annotation, colour: markColour } : null;
-      repaint(["text"]);
+      repaint(markLines ? ["text", "line"] : ["text"]);
     },
     /** Text and black, white or grey lines in `next` (a CSS colour, "#000000" for black), or null for the file's colours on the theme. */
     setInk(next) {

@@ -272,7 +272,7 @@ public sealed partial class ModelPage : Page
         try
         {
             // Several at once: a project's models and its scans, in the order the dialog gives them.
-            foreach (var path in await Pickers.OpenFilesAsync(".ifc", ".e57"))
+            foreach (var path in await Pickers.OpenFilesAsync(".ifc", ".e57", ".dwg", ".dxf"))
             {
                 Open(path);
             }
@@ -315,11 +315,13 @@ public sealed partial class ModelPage : Page
             var items = await args.DataView.GetStorageItemsAsync();
             var ifcs = items.OfType<StorageFile>()
                 .Where(file => file.FileType.Equals(".ifc", StringComparison.OrdinalIgnoreCase)
-                    || file.FileType.Equals(".e57", StringComparison.OrdinalIgnoreCase))
+                    || file.FileType.Equals(".e57", StringComparison.OrdinalIgnoreCase)
+                    || file.FileType.Equals(".dwg", StringComparison.OrdinalIgnoreCase)
+                    || file.FileType.Equals(".dxf", StringComparison.OrdinalIgnoreCase))
                 .ToList();
             if (ifcs.Count == 0)
             {
-                FileText.Text = Lang.T("Bara .ifc- och .e57-filer kan öppnas.", "Only .ifc and .e57 files can be opened.");
+                FileText.Text = Lang.T("Bara .ifc-, .e57-, .dwg- och .dxf-filer kan öppnas.", "Only .ifc, .e57, .dwg and .dxf files can be opened.");
                 return;
             }
             // Several at once are opened one after another, in the order dropped.

@@ -57,7 +57,7 @@ async function models() {
     await viewer.setModelTint(opened.id, null);
   }
   const shown: boolean[] = viewer.getModels().map((m) => m.shown);
-  const kinds: ("ifc" | "pointcloud")[] = viewer.getModels().map((m) => m.kind);
+  const kinds: ("ifc" | "pointcloud" | "drawing")[] = viewer.getModels().map((m) => m.kind);
   void kinds;
   const cloud = await viewer.openPointCloud({ name: "scan.mvpc", size: 10, read: async (offset, length) => new Uint8Array(length - offset) });
   if (cloud) {
