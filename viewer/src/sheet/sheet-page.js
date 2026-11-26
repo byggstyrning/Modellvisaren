@@ -134,10 +134,31 @@ let kept = { class: null, onlySheet: true, checked: [], layouts: {}, split: null
 let checked = new Set();
 /** Hidden with the eye: for this session only, like a filter. */
 let hidden = new Set();
+/**
+ * The page's work in flight that nobody awaits (a class read, the rows applied, the model shown, ...).
+ * The bench's idle() waits for it and for the viewer's own (viewer.debug.settled), so a check waits for what
+ * a click started rather than a guessed number of ms.
+ */
+const working = new Set();
+function busy(promise) {
+  working.add(promise);
+  promise.then(() => working.delete(promise), () => working.delete(promise));
+  return promise;
+}
+
 let saveTimer = 0;
+/** While a save waits for its timer: what it resolves (busy). */
+let savePending = null;
+let saveWritten = () => {};
 function save() {
   clearTimeout(saveTimer);
+  // Until it is written, the bench's idle() waits for it too.
+  savePending ??= busy(new Promise((done) => {
+    saveWritten = done;
+  }));
   saveTimer = setTimeout(() => {
+    savePending = null;
+    saveWritten();
     kept.checked = [...checked];
     if (webview) {
       post({ type: "state", value: kept });
@@ -451,11 +472,11 @@ function refreshClasses() {
   const found = classes.find((c) => c.key === wanted) ?? classes[0];
   select.value = found ? found.key : "";
   if (found && (found.key !== current.key || found.count !== current.count)) {
-    void readClass(found);
+    void busy(readClass(found));
   } else if (!found && current.key) {
     current = NOTHING();
     table.setData({ columns: [], rows: [], emptyText: emptyText() });
-    void applyRows();
+    void busy(applyRows());
   } else if (!found) {
     table.setData({ columns: [], rows: [], emptyText: emptyText() });
     describe();
@@ -642,17 +663,17 @@ function applyStates({ model = true } = {}) {
   table.setStates({ lit, checked, hidden, selected: pick?.guid ?? null });
   // The section tool's Box and Isolera are of what is lit: a row, a group of the table, what was clicked on the sheet.
   // Isolera, while on, moves to a new pick - but not to one clicked in the model, which is already inside what is isolated.
-  viewer.setBoxTarget(pick ? pick.guids : null, { follow: pickFrom !== "model" }).catch(report);
+  busy(viewer.setBoxTarget(pick ? pick.guids : null, { follow: pickFrom !== "model" })).catch(report);
   if (model && boxed) {
-    showModel().catch(report);
+    busy(showModel()).catch(report);
   }
   const mine = [...current.byGuid.keys()];
   const litOnly = mine.filter((guid) => lit.has(guid));
   const done = mine.filter((guid) => checked.has(guid) && !lit.has(guid));
-  viewer.setGuidColours([
+  busy(viewer.setGuidColours([
     ...(done.length > 0 ? [{ guids: done, colour: CHECKED }] : []),
     ...(litOnly.length > 0 ? [{ guids: litOnly, colour: LIT }] : []),
-  ]).catch(report);
+  ])).catch(report);
   const chip = $(".sp-pick");
   $(".sp-pickbar").hidden = !pick;
   if (pick) {
@@ -848,7 +869,7 @@ function setPanes(next) {
   describe();
   if (opened) {
     framed = "";
-    applyRows().then(() => (pick ? viewer.frameGuids(pick.guids) : null)).catch(report);
+    busy(applyRows().then(() => (pick ? viewer.frameGuids(pick.guids) : null))).catch(report);
   }
 }
 
@@ -867,7 +888,7 @@ function setPick(next, from) {
     sheet.frame(pick.guids);
   }
   if (from !== "model" && shown.model) {
-    viewer.frameGuids(pick.guids).catch(report);
+    busy(viewer.frameGuids(pick.guids)).catch(report);
   }
   if (from !== "table" && pick.guid) {
     table.reveal(pick.guid);
@@ -955,7 +976,7 @@ $(".sp-class").addEventListener("change", (event) => {
   const found = choices().find((c) => c.key === event.target.value);
   hidden = new Set();
   if (found) {
-    void readClass(found);
+    void busy(readClass(found));
   } else {
     reading++;
     current = NOTHING();
@@ -963,13 +984,13 @@ $(".sp-class").addEventListener("change", (event) => {
     save();
     pick = null;
     table.setData({ columns: [], rows: [], emptyText: emptyText() });
-    void applyRows();
+    void busy(applyRows());
   }
 });
 $(".sp-only-box").addEventListener("change", (event) => {
   kept.onlySheet = event.target.checked;
   save();
-  void applyRows();
+  void busy(applyRows());
 });
 $(".sp-clear").addEventListener("click", () => setPick(null, "table"));
 $(".sp-export").addEventListener("change", (event) => {
@@ -977,7 +998,7 @@ $(".sp-export").addEventListener("change", (event) => {
   const kind = event.target.value;
   event.target.value = "";
   if (kind) {
-    void exportTable(kind);
+    void busy(exportTable(kind));
   }
 });
 $(".sp-reveal").addEventListener("click", () => post({ type: "reveal" }));
@@ -986,7 +1007,7 @@ $(".sp-mall-file").addEventListener("change", (event) => {
   const [file] = event.target.files ?? [];
   event.target.value = "";
   if (file) {
-    void openMall(file);
+    void busy(openMall(file));
   }
 });
 $(".sp-mall-remove").addEventListener("click", removeMall);
@@ -1007,7 +1028,7 @@ tablePane.addEventListener("drop", (event) => {
     event.preventDefault();
   }
   if (file) {
-    void openMall(file);
+    void busy(openMall(file));
   }
 });
 window.addEventListener("keydown", (event) => {
@@ -1030,7 +1051,7 @@ viewer.on("opened", () => {
   refreshClasses();
   // Another model: the sheet is fitted to what is open now.
   if (sheetInfo) {
-    void refit();
+    void busy(refit());
   }
 });
 viewer.on("failed", () => {
@@ -1041,7 +1062,7 @@ viewer.on("failed", () => {
 viewer.on("section-box", ({ on }) => {
   if (Boolean(on) !== boxed) {
     boxed = Boolean(on);
-    showModel().catch(report);
+    busy(showModel()).catch(report);
   }
 });
 viewer.on("select", ({ item }) => {
@@ -1113,12 +1134,12 @@ function receive(message) {
       placed = new Map();
       tags = new Map();
       tagsFor = null;
-      viewer.close().then(refreshClasses).then(describeSheet).catch(report);
+      busy(viewer.close().then(refreshClasses).then(describeSheet)).catch(report);
       break;
     case "sheets":
       sheets = Array.isArray(message.sheets) ? message.sheets : [];
       // `current` null is a choice too: no sheet, the whole model.
-      void showSheet(message.current ?? null);
+      void busy(showSheet(message.current ?? null));
       break;
     case "panes":
       setPanes({ sheet: message.sheet !== false, model: message.model !== false, table: message.table !== false });
@@ -1159,6 +1180,21 @@ const bench = Object.assign(viewer.debug, {
   /** Opens a mall from its bytes, as the person's file would be: `name` is the file's. */
   openMall: (bytes, name) => openMall(new File([bytes], name)),
   removeMall,
+  /** Resolves once the page and the viewer have nothing left in flight, and a frame has been drawn after it. */
+  idle: async () => {
+    for (;;) {
+      if (working.size > 0) {
+        await Promise.allSettled([...working]);
+      } else if (viewer.debug.busy) {
+        await viewer.debug.settled();
+      } else {
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+        if (working.size === 0 && !viewer.debug.busy) {
+          return;
+        }
+      }
+    }
+  },
 });
 window.bench = bench;
 

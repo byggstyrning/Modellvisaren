@@ -272,6 +272,23 @@ export function createViewer(container, options = {}) {
    * (test/canary/run.mjs) drive the viewer through it.
    */
   const debug = { engine, stage: "starting" };
+  /**
+   * The viewer's work in flight that the host did not await: its queue (inTurn), a Box being laid
+   * (boxAround), a camera being turned onto elements (frameGuids). `debug.settled()` resolves once none
+   * is left, so a check waits for what a click started instead of for a guessed number of ms.
+   */
+  const pending = new Set();
+  const track = (promise) => {
+    pending.add(promise);
+    promise.then(() => pending.delete(promise), () => pending.delete(promise));
+    return promise;
+  };
+  debug.settled = async () => {
+    while (pending.size > 0) {
+      await Promise.allSettled([...pending]);
+    }
+  };
+  Object.defineProperty(debug, "busy", { get: () => pending.size > 0, enumerable: true });
 
   // ------------------------------------------------------------ the models
 
@@ -883,7 +900,7 @@ export function createViewer(container, options = {}) {
   /** One host call at a time: each rewrites a model's visibility or colours in several worker calls. */
   let hostWork = Promise.resolve();
   const inTurn = (work) => {
-    const task = hostWork.then(work);
+    const task = track(hostWork.then(work));
     hostWork = task.catch(() => {});
     return task;
   };
@@ -1398,7 +1415,10 @@ export function createViewer(container, options = {}) {
     }
 
     /** The box around `guids`: the cut's six planes, the outline, and the view moved onto it. */
-    async function boxAround(guids) {
+    function boxAround(guids) {
+      return track(boxAroundOf(guids));
+    }
+    async function boxAroundOf(guids) {
       const around = new THREE.Box3();
       for (const { model } of models.values()) {
         const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
@@ -2509,7 +2529,10 @@ export function createViewer(container, options = {}) {
   }
 
   /** Turns the camera onto the elements `guids`, wherever they are. False when no model shown holds any. */
-  async function frameGuids(guids) {
+  function frameGuids(guids) {
+    return track(frameGuidsOf(guids));
+  }
+  async function frameGuidsOf(guids) {
     const box = new THREE.Box3();
     for (const entry of models.values()) {
       if (!entry.model.shown) {

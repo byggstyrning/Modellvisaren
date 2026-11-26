@@ -1823,9 +1823,17 @@ try {
   const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf`;
   const ritning = await newPage({ url: sheetUrl });
   const sheetPage = ritning.page;
+  /**
+   * Until the page and the viewer have nothing in flight (bench.idle): what a click, a key or a choice started
+   * goes through the fragments worker, and how long that takes depends on how busy the machine is. A fixed
+   * pause of 600-900 ms read the state before it was done when it was (1.0.62's release), and the check that
+   * threw left the Box on and the class changed for every check after it.
+   */
+  const idle = () => sheetPage.evaluate(() => window.bench.idle());
   const choose = async (key) => {
     await sheetPage.selectOption(".sp-class", key);
     await sheetPage.waitForFunction((k) => window.bench.page().class === k && window.bench.page().rows.length > 0, key, { timeout: 60000 });
+    await idle();
   };
 
   await check("sheet-reads-element-marks", "pdf.js's operator list still gives /Element<id> marks, constructPath draw codes and the CTM the way sheet/pdf-elements.js reads them", async () => {
@@ -2163,45 +2171,52 @@ try {
     });
     const press = async () => {
       await sheetPage.click('#viewer [data-mv="section-isolate"]');
-      await sheetPage.waitForTimeout(600);
+      await idle();
     };
-    const before = await tools();
-    expect(!before.box && !before.isolate && before.lit === 0 && before.label === "Isolera", `with nothing lit: ${JSON.stringify(before)}`);
-    // One wall, lit from the table.
-    await sheetPage.locator(".tb-row[data-guid] .tb-cell").first().click({ modifiers: ["Alt"] });
-    await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
-    await sheetPage.waitForTimeout(300);
-    const lit = await tools();
-    expect(lit.box && lit.isolate && !lit.on && lit.lit === 1, `with a wall lit: ${JSON.stringify(lit)}`);
-    await press();
-    const alone = await tools();
-    expect(alone.on && alone.alone === 1 && alone.drawn === 1, `isolated: ${JSON.stringify(alone)}, of ${lit.drawn} drawn before`);
-    // Another row picked while it is on: that row is isolated instead of the first (reported from 1.0.54).
-    const first = await sheetPage.evaluate(() => window.bench.viewer.isolated?.[0]);
-    await sheetPage.locator(`.tb-row[data-guid]:not([data-guid="${first}"]) .tb-cell`).first().click({ modifiers: ["Alt"] });
-    await sheetPage.waitForFunction((was) => window.bench.page().pick && window.bench.page().pick.guid !== was, first, { timeout: 10000 });
-    await sheetPage.waitForTimeout(600);
-    const moved = await tools();
-    const follows = await sheetPage.evaluate(() => ({ now: window.bench.viewer.isolated?.[0], lit: window.bench.page().pick?.guid }));
-    expect(moved.on && moved.alone === 1 && moved.drawn === 1 && follows.now === follows.lit && follows.now !== first,
-      `another row while isolated: ${JSON.stringify({ ...moved, ...follows, first })}`);
-    // A click in the model, which can only hit what is isolated, does not narrow it to the one element clicked.
-    await sheetPage.evaluate(([a, b]) => window.bench.viewer.isolate([a, b]), [follows.now, first]);
-    await sheetPage.evaluate((guid) => window.bench.viewer.selectGuid(guid), first);
-    await sheetPage.waitForFunction((guid) => window.bench.page().pick?.guid === guid, first, { timeout: 10000 });
-    await sheetPage.waitForTimeout(600);
-    const clicked = await tools();
-    expect(clicked.on && clicked.alone === 2 && clicked.drawn === 2 && clicked.lit === 1, `a click in the model while isolated: ${JSON.stringify(clicked)}`);
-    // Lit off, the isolation stays until its button is pressed again (the model's selection let go too, so nothing is left to isolate).
-    await sheetPage.evaluate(() => window.bench.viewer.clearSelection());
-    await sheetPage.keyboard.press("Escape");
-    await sheetPage.waitForTimeout(300);
-    const kept = await tools();
-    expect(kept.on && kept.isolate && kept.drawn === 2 && kept.alone === 2 && kept.lit === 0, `after Esc: ${JSON.stringify(kept)}`);
-    await press();
-    const after = await tools();
-    expect(!after.on && !after.isolate && after.drawn === lit.drawn && after.alone === 0, `pressed again: ${JSON.stringify(after)}`);
-    return `1 of ${lit.drawn} drawn while isolated, followed to another row, all back after`;
+    // Whatever fails below, the checks after this one start with nothing isolated and nothing lit.
+    try {
+      const before = await tools();
+      expect(!before.box && !before.isolate && before.lit === 0 && before.label === "Isolera", `with nothing lit: ${JSON.stringify(before)}`);
+      // One wall, lit from the table.
+      await sheetPage.locator(".tb-row[data-guid] .tb-cell").first().click({ modifiers: ["Alt"] });
+      await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
+      await idle();
+      const lit = await tools();
+      expect(lit.box && lit.isolate && !lit.on && lit.lit === 1, `with a wall lit: ${JSON.stringify(lit)}`);
+      await press();
+      const alone = await tools();
+      expect(alone.on && alone.alone === 1 && alone.drawn === 1, `isolated: ${JSON.stringify(alone)}, of ${lit.drawn} drawn before`);
+      // Another row picked while it is on: that row is isolated instead of the first (reported from 1.0.54).
+      const first = await sheetPage.evaluate(() => window.bench.viewer.isolated?.[0]);
+      await sheetPage.locator(`.tb-row[data-guid]:not([data-guid="${first}"]) .tb-cell`).first().click({ modifiers: ["Alt"] });
+      await sheetPage.waitForFunction((was) => window.bench.page().pick && window.bench.page().pick.guid !== was, first, { timeout: 10000 });
+      await idle();
+      const moved = await tools();
+      const follows = await sheetPage.evaluate(() => ({ now: window.bench.viewer.isolated?.[0], lit: window.bench.page().pick?.guid }));
+      expect(moved.on && moved.alone === 1 && moved.drawn === 1 && follows.now === follows.lit && follows.now !== first,
+        `another row while isolated: ${JSON.stringify({ ...moved, ...follows, first })}`);
+      // A click in the model, which can only hit what is isolated, does not narrow it to the one element clicked.
+      await sheetPage.evaluate(([a, b]) => window.bench.viewer.isolate([a, b]), [follows.now, first]);
+      await sheetPage.evaluate((guid) => window.bench.viewer.selectGuid(guid), first);
+      await sheetPage.waitForFunction((guid) => window.bench.page().pick?.guid === guid, first, { timeout: 10000 });
+      await idle();
+      const clicked = await tools();
+      expect(clicked.on && clicked.alone === 2 && clicked.drawn === 2 && clicked.lit === 1, `a click in the model while isolated: ${JSON.stringify(clicked)}`);
+      // Lit off, the isolation stays until its button is pressed again (the model's selection let go too, so nothing is left to isolate).
+      await sheetPage.evaluate(() => window.bench.viewer.clearSelection());
+      await sheetPage.keyboard.press("Escape");
+      await idle();
+      const kept = await tools();
+      expect(kept.on && kept.isolate && kept.drawn === 2 && kept.alone === 2 && kept.lit === 0, `after Esc: ${JSON.stringify(kept)}`);
+      await press();
+      const after = await tools();
+      expect(!after.on && !after.isolate && after.drawn === lit.drawn && after.alone === 0, `pressed again: ${JSON.stringify(after)}`);
+      return `1 of ${lit.drawn} drawn while isolated, followed to another row, all back after`;
+    } finally {
+      await sheetPage.evaluate(() => window.bench.viewer.isolated && window.bench.viewer.isolate(null));
+      await sheetPage.keyboard.press("Escape");
+      await idle();
+    }
   });
 
   await check("sheet-room-box", "nothing of a dependency's: a Box around rooms is the rooms' own - they are drawn whole, see-through and dashed (setUncutGuids) and not as elements, with the building around them cut to the Box, held with nothing lit until the Box is off; a Box around a wall draws nothing whole", async () => {
@@ -2222,7 +2237,7 @@ try {
       const page = window.bench.page();
       return { rooms, other, whole: window.bench.uncut.parts.length, boxed: page.boxed, held: page.boxRooms.length, on: window.bench.viewer.sectionBoxOn, lit: page.pick?.guids.length ?? 0 };
     });
-    const settle = () => sheetPage.waitForTimeout(900);
+    const settle = idle;
     const box = async () => {
       await sheetPage.click('#viewer [data-mv="section-box"]');
       await settle();
@@ -2232,50 +2247,63 @@ try {
       await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
       await settle();
     };
-    // A wall: the Box as it was.
-    await choose("IFCWALL");
-    await light();
-    const wallBefore = await state();
-    await box();
-    const wall = await state();
-    expect(wall.on && wall.boxed && wall.held === 0 && wall.whole === 0 && wall.other === wallBefore.other, `a Box around a wall: ${JSON.stringify(wall)}, before ${JSON.stringify(wallBefore)}`);
-    await box();
-    await sheetPage.keyboard.press("Escape");
-    // A room. The sheet shows none: the table is of the whole model while this is tried.
-    await sheetPage.uncheck(".sp-only-box");
-    await choose("IFCSPACE");
-    await settle();
-    const before = await state();
-    expect(before.rooms > 0 && before.other === 0 && before.whole === 0 && !before.boxed, `the rooms' table before: ${JSON.stringify(before)}`);
-    await light();
-    await box();
-    const boxedNow = await state();
-    expect(boxedNow.on && boxedNow.boxed && boxedNow.held === 1 && boxedNow.whole > 0 && boxedNow.rooms === 0 && boxedNow.other > 0, `a Box around a room: ${JSON.stringify(boxedNow)}`);
-    // Nothing lit: the Box keeps its room.
-    await sheetPage.keyboard.press("Escape");
-    await settle();
-    const kept = await state();
-    expect(kept.lit === 0 && kept.held === 1 && kept.whole === boxedNow.whole && kept.rooms === 0 && kept.other === boxedNow.other, `after Esc: ${JSON.stringify(kept)}`);
-    await box();
-    const after = await state();
-    expect(!after.on && !after.boxed && after.held === 0 && after.whole === 0 && after.rooms === before.rooms && after.other === 0, `the Box off: ${JSON.stringify(after)}`);
-    // In the whole building's table a room is a row and not drawn: in a Box it is, whole, the building as it was.
-    await choose("*");
-    await settle();
-    const guid = await sheetPage.evaluate(() => window.bench.page().rows.find((row) => row.category === "IFCSPACE")?.guid);
-    const wholeBefore = await state();
-    await sheetPage.evaluate((g) => window.bench.light(g), guid);
-    await settle();
-    await box();
-    const both = await state();
-    expect(both.boxed && both.held === 1 && both.whole > 0 && both.rooms === 0 && both.other === wholeBefore.other, `a room of the whole building in a Box: ${JSON.stringify(both)}, before ${JSON.stringify(wholeBefore)}`);
-    await box();
-    await sheetPage.keyboard.press("Escape");
-    await sheetPage.check(".sp-only-box");
-    await choose(was);
-    // The table's rows are in before its outlines are laid on the sheet: the next check clicks one.
-    await settle();
-    return `${boxedNow.whole} parts drawn whole, ${boxedNow.other} of the building around; the same for a room of the whole building's table`;
+    // Whatever fails below, the checks after this one get the walls' table on the sheet back, with no Box.
+    try {
+      // A wall: the Box as it was.
+      await choose("IFCWALL");
+      await light();
+      const wallBefore = await state();
+      await box();
+      const wall = await state();
+      expect(wall.on && wall.boxed && wall.held === 0 && wall.whole === 0 && wall.other === wallBefore.other, `a Box around a wall: ${JSON.stringify(wall)}, before ${JSON.stringify(wallBefore)}`);
+      await box();
+      await sheetPage.keyboard.press("Escape");
+      // A room. The sheet shows none: the table is of the whole model while this is tried.
+      await sheetPage.uncheck(".sp-only-box");
+      await choose("IFCSPACE");
+      await settle();
+      const before = await state();
+      expect(before.rooms > 0 && before.other === 0 && before.whole === 0 && !before.boxed, `the rooms' table before: ${JSON.stringify(before)}`);
+      await light();
+      await box();
+      const boxedNow = await state();
+      expect(boxedNow.on && boxedNow.boxed && boxedNow.held === 1 && boxedNow.whole > 0 && boxedNow.rooms === 0 && boxedNow.other > 0, `a Box around a room: ${JSON.stringify(boxedNow)}`);
+      // Nothing lit: the Box keeps its room.
+      await sheetPage.keyboard.press("Escape");
+      await settle();
+      const kept = await state();
+      expect(kept.lit === 0 && kept.held === 1 && kept.whole === boxedNow.whole && kept.rooms === 0 && kept.other === boxedNow.other, `after Esc: ${JSON.stringify(kept)}`);
+      await box();
+      const after = await state();
+      expect(!after.on && !after.boxed && after.held === 0 && after.whole === 0 && after.rooms === before.rooms && after.other === 0, `the Box off: ${JSON.stringify(after)}`);
+      // In the whole building's table a room is a row and not drawn: in a Box it is, whole, the building as it was.
+      await choose("*");
+      await settle();
+      const guid = await sheetPage.evaluate(() => window.bench.page().rows.find((row) => row.category === "IFCSPACE")?.guid);
+      const wholeBefore = await state();
+      await sheetPage.evaluate((g) => window.bench.light(g), guid);
+      await settle();
+      await box();
+      const both = await state();
+      expect(both.boxed && both.held === 1 && both.whole > 0 && both.rooms === 0 && both.other === wholeBefore.other, `a room of the whole building in a Box: ${JSON.stringify(both)}, before ${JSON.stringify(wholeBefore)}`);
+      await box();
+      await sheetPage.keyboard.press("Escape");
+      await sheetPage.check(".sp-only-box");
+      await choose(was);
+      // The table's rows are in before its outlines are laid on the sheet: the next check clicks one.
+      await settle();
+      return `${boxedNow.whole} parts drawn whole, ${boxedNow.other} of the building around; the same for a room of the whole building's table`;
+    } finally {
+      if (await sheetPage.evaluate(() => window.bench.viewer.sectionBoxOn)) {
+        await box();
+      }
+      await sheetPage.keyboard.press("Escape");
+      await sheetPage.check(".sp-only-box");
+      if (await sheetPage.evaluate(() => window.bench.page().class) !== was) {
+        await choose(was);
+      }
+      await settle();
+    }
   });
 
   await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {
@@ -2288,7 +2316,7 @@ try {
       const [guid] = page.pick.guids;
       const model = window.bench.models()[0].model;
       const [localId] = await model.localIdsOf([guid]);
-      await new Promise((done) => setTimeout(done, 500));
+      await window.bench.idle();
       return {
         guid,
         debug: JSON.stringify({ pick: page.pick, cls: page.class, listed: page.listed.map((r) => r.guid), hidden: page.hidden, items: document.querySelectorAll(".sv-item").length, rows: document.querySelectorAll(".tb-row[data-guid]").length, boxed: page.boxed }),
@@ -2311,10 +2339,10 @@ try {
       const name = [...add.options].find((o) => o.textContent === "Name");
       add.value = name.value;
       add.dispatchEvent(new Event("change"));
-      await new Promise((done) => setTimeout(done, 100));
+      await window.bench.idle();
       const groups = [...document.querySelectorAll(".tb-group .tb-value")].map((e) => e.textContent);
       document.querySelector(".tb-group input[data-check]").click();
-      await new Promise((done) => setTimeout(done, 700));
+      await window.bench.idle();
       return {
         groups,
         checked: window.bench.page().checked.length,
@@ -2395,7 +2423,7 @@ try {
       const [guid] = window.bench.page().pick.guids;
       const model = window.bench.models()[0].model;
       const [localId] = await model.localIdsOf([guid]);
-      await new Promise((done) => setTimeout(done, 500));
+      await window.bench.idle();
       const canvas = window.bench.viewer.canvas;
       return { colour: (await model.coloursOf([localId]))[0], canvas: [canvas.clientWidth, canvas.clientHeight], sheetZoom: window.bench.sheet.debug.view.zoom };
     });
