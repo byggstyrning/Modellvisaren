@@ -320,7 +320,7 @@ export function neutral(rgb) {
   return !rgb || Math.max(...rgb) - Math.min(...rgb) < 0.08;
 }
 
-export function drawAnnotations(data, model, { theme = "dark", ink = null, markLines = false, linesFrom = LOD.lines, hairlines = false } = {}) {
+export function drawAnnotations(data, model, { theme = "dark", ink = null, markLines = false, linesFrom = LOD.lines } = {}) {
   const group = new THREE.Group();
   group.name = "IfcAnnotation";
   group.matrixAutoUpdate = false;
@@ -585,8 +585,8 @@ export function drawAnnotations(data, model, { theme = "dark", ink = null, markL
     };
     for (const part of chunk.parts) {
       if (part.kind === "line") {
-        // Hairlines (a DWG, as CAD shows model space): one pixel at every zoom, never a width in the model.
-        const fat = !hairlines && lod.lines && part.width * ppm > FAT_PIXELS;
+        // linesFrom 0 is a DWG's (src/drawings.js): hairlines, one pixel at every zoom, as CAD shows model space.
+        const fat = linesFrom > 0 && lod.lines && part.width * ppm > FAT_PIXELS;
         if (fat) {
           fatOf(chunk, part);
         }
