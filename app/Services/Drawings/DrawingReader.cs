@@ -29,8 +29,8 @@ namespace Modellvisaren.Services.Drawings;
 /// Drawn as AutoCAD draws model space: blocks inserted (nested, arrays, their
 /// attributes), dimensions by their own block, layers that are off or frozen
 /// left out, colours ByLayer/ByBlock resolved (ACI 7 is black: the page turns it
-/// light on the dark theme), lineweights as widths (a 0.25 mm pen is 0.025 m,
-/// as at 1:100) and line types dashed. Read: LINE, ARC, CIRCLE, ELLIPSE,
+/// light on the dark theme), lineweights kept in the styles (a 0.25 mm pen is 0.025 m,
+/// as at 1:100; the page draws hairlines) and line types dashed. Read: LINE, ARC, CIRCLE, ELLIPSE,
 /// LWPOLYLINE, POLYLINE (2D and 3D), SPLINE, TEXT, MTEXT, ATTRIB, INSERT,
 /// DIMENSION, LEADER, HATCH (solid fill, and the pattern's lines), SOLID and
 /// 3DFACE. Anything else is counted in `skipped`, not guessed at.

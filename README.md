@@ -166,7 +166,7 @@ section tool cuts the points as it cuts the model, and a click on a point shows 
 
 A `.dwg` or `.dxf` opens beside the models and scans: its MODEL SPACE, read by the app with ACadSharp
 (`app/Services/Drawings/DrawingReader.cs`) and drawn by the same renderer as IfcAnnotation - lines in their
-colours and line types, text, solid fills and hatch patterns, blocks, attributes and dimensions; layers that are
+colours and line types (as hairlines, one pixel wide at any zoom, as CAD shows model space), text, solid fills and hatch patterns, blocks, attributes and dimensions; layers that are
 off or frozen are left out. It is placed by its own coordinates, in metres from `$INSUNITS` (a unitless drawing is
 taken as millimetres), the way a scan is: in the first IFC's coordinates when one is open. A plan in SWEREF and a
 model in a local system land far apart; nothing bridges them. A click on a line or a text shows its type, layer,

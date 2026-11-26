@@ -34,7 +34,7 @@ export function createDrawings({ scene, theme = "dark", ink = null }) {
       const drawing = { id, name, data, visible: true, view: null };
       holder.matrix.copy(matrixOf(drawing));
       holder.updateMatrixWorld(true);
-      drawing.view = drawAnnotations(data, { object: holder }, { theme, ink, markLines: true, linesFrom: 0 });
+      drawing.view = drawAnnotations(data, { object: holder }, { theme, ink, markLines: true, linesFrom: 0, hairlines: true });
       drawing.view.group.name = "Drawing";
       scene.add(drawing.view.group);
       drawings.set(id, drawing);
