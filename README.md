@@ -179,7 +179,8 @@ MLEADER, points, 3D solids. Measured: the Operan A-40 plans (2-11 MB DWG) read i
 on each other in their own coordinates). Drag to pan, the wheel zooms at the cursor, `F` or a double-click shows
 the whole drawing. The layers are listed at the right of the drawing with how many objects each holds: tick them
 off and on, *Alla* / *Inga*, or search. A click on a line or a text shows its type, layer, block and handle in the
-pane. It is its own page (`drawing.html`, `src/drawing-page.js`): no IFC engine is loaded for it.
+pane. The moon button at the top left switches the background between dark and white (the file's black and white
+lines follow), and the choice is kept for next time. It is its own page (`drawing.html`, `src/drawing-page.js`): no IFC engine is loaded for it.
 
 ## The Ritning tab
 

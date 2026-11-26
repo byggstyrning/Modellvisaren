@@ -24,12 +24,25 @@ import { listen, post, reportErrors, sent, webview } from "./host.js";
 const query = new URLSearchParams(location.search);
 const english = query.get("lang") === "en";
 const t = (sv, en) => (english ? en : sv);
+const THEME_KEY = "mv.drawing.theme";
 let theme = query.get("theme") === "light" ? "light" : "dark";
+try {
+  // The choice made with the moon is kept; the app's own setting still arrives as a message.
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "light" || saved === "dark") {
+    theme = saved;
+  }
+} catch {
+  // storage blocked: the URL's theme stands
+}
 document.documentElement.lang = english ? "en" : "sv";
 
 const host = document.getElementById("app");
 host.innerHTML = `
   <div class="dw-stage"></div>
+  <button class="dw-theme" type="button" aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+  </button>
   <div class="dw-layers" hidden>
     <div class="dw-layers-head">
       <span class="dw-layers-title"></span>
@@ -47,6 +60,18 @@ host.querySelector(".dw-layers-title").textContent = t("Lager", "Layers");
 host.querySelector(".dw-all").textContent = t("Alla", "All");
 host.querySelector(".dw-none").textContent = t("Inga", "None");
 search.placeholder = t("Sök lager", "Search layers");
+const themeButton = host.querySelector(".dw-theme");
+themeButton.title = t("Vit eller mörk bakgrund", "White or dark background");
+themeButton.setAttribute("aria-label", themeButton.title);
+themeButton.addEventListener("click", () => {
+  theme = theme === "light" ? "dark" : "light";
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // not kept
+  }
+  applyTheme();
+});
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
@@ -59,6 +84,7 @@ camera.lookAt(0, 0, 0);
 
 function applyTheme() {
   document.documentElement.dataset.theme = theme;
+  themeButton.setAttribute("aria-pressed", String(theme === "light"));
   renderer.setClearColor(theme === "light" ? 0xffffff : 0x1b1b1b);
   for (const drawing of drawings.values()) {
     drawing.view.setTheme(theme);

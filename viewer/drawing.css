@@ -37,6 +37,28 @@ html, body {
   display: block;
   cursor: crosshair;
 }
+.dw-theme {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--dw-text);
+  background: var(--dw-panel);
+  border: 1px solid var(--dw-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dw-theme:hover {
+  border-color: var(--dw-muted);
+}
+.dw-theme[aria-pressed="true"] {
+  background: var(--dw-text);
+  color: var(--dw-bg);
+}
 .dw-layers {
   position: absolute;
   top: 10px;
