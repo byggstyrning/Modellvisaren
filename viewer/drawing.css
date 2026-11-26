@@ -1,0 +1,104 @@
+/* The DWG tab's page (src/drawing-page.js). */
+:root {
+  --dw-bg: #1b1b1b;
+  --dw-panel: rgba(32, 32, 32, 0.94);
+  --dw-text: #e8e8e8;
+  --dw-muted: #9a9a9a;
+  --dw-line: rgba(255, 255, 255, 0.1);
+  --dw-selection: #2f80ff;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --dw-bg: #ffffff;
+  --dw-panel: rgba(250, 250, 250, 0.96);
+  --dw-text: #1b1b1b;
+  --dw-muted: #666666;
+  --dw-line: rgba(0, 0, 0, 0.12);
+  color-scheme: light;
+}
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--dw-bg);
+  color: var(--dw-text);
+  font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif;
+}
+.dw-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.dw-stage {
+  position: absolute;
+  inset: 0;
+}
+.dw-stage canvas {
+  display: block;
+  cursor: crosshair;
+}
+.dw-layers {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--dw-panel);
+  border: 1px solid var(--dw-line);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+.dw-layers[hidden] {
+  display: none;
+}
+.dw-layers-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dw-layers-title {
+  flex: 1;
+  font-weight: 600;
+}
+.dw-layers button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--dw-line);
+  border-radius: 4px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.dw-search {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--dw-line);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+.dw-layer-list {
+  flex: 1;
+  overflow-y: auto;
+}
+.dw-layer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.dw-layer-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dw-layer-count {
+  color: var(--dw-muted);
+  font-size: 11px;
+}

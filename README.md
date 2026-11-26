@@ -173,6 +173,14 @@ model in a local system land far apart; nothing bridges them. A click on a line 
 block and handle. It is shown and hidden in the *Lager* panel under *Modeller*. Not read: paper space, xrefs,
 MLEADER, points, 3D solids. Measured: the Operan A-40 plans (2-11 MB DWG) read in 0.4-1.3 s.
 
+### The DWG tab
+
+*DWG* in the menu shows a DWG or DXF flat, from above, as a CAD program does: *Öppna* or drag one in (several lie
+on each other in their own coordinates). Drag to pan, the wheel zooms at the cursor, `F` or a double-click shows
+the whole drawing. The layers are listed at the right of the drawing with how many objects each holds: tick them
+off and on, *Alla* / *Inga*, or search. A click on a line or a text shows its type, layer, block and handle in the
+pane. It is its own page (`drawing.html`, `src/drawing-page.js`): no IFC engine is loaded for it.
+
 ## The Ritning tab
 
 A table beside the model, and a sheet beside both. Open an IFC and choose an IFC class: its elements are shown

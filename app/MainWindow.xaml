@@ -45,6 +45,12 @@
                         <FontIcon Glyph="&#xF158;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="DwgItem" Tag="dwg"
+                                    AutomationProperties.AutomationId="NavDwg">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE81E;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem x:Name="SheetItem" Tag="sheet"
                                     AutomationProperties.AutomationId="NavSheet">
                     <NavigationViewItem.Icon>

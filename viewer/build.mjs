@@ -34,7 +34,7 @@ const RUNTIME_FILES = [
   ["node_modules/@thatopen/fragments/dist/Worker/worker.min.mjs", "fragments-worker.mjs"],
 ];
 
-const STATIC_FILES = ["index.html", "viewer.css", "sheet.html", "sheet.css"];
+const STATIC_FILES = ["index.html", "viewer.css", "sheet.html", "sheet.css", "drawing.html", "drawing.css"];
 
 /**
  * pdf.js's own files, for the Ritning page (src/sheet/sheet-view.js), under
@@ -112,6 +112,17 @@ await build({
   legalComments: "none",
   outfile: join(out, "sheet.js"),
 });
+// The DWG tab's page (src/drawing-page.js): a drawing seen flat, without fragments or web-ifc.
+await build({
+  entryPoints: [join(here, "src", "drawing-page.js")],
+  bundle: true,
+  format: "iife",
+  target: "chrome110",
+  minify: true,
+  sourcemap: false,
+  legalComments: "none",
+  outfile: join(out, "drawing.js"),
+});
 await mkdir(join(out, "pdfjs"), { recursive: true });
 for (const file of PDFJS_FILES) {
   await cp(join(here, "node_modules", "pdfjs-dist", file), join(out, "pdfjs", file.split("/").pop()));
@@ -171,13 +182,14 @@ await writeFile(
 // matter are the ones a code path would fetch.
 const bundle = (await readFile(join(out, "viewer.js"), "utf8"))
   + (await readFile(join(out, "convert-worker.js"), "utf8"))
-  + (await readFile(join(out, "sheet.js"), "utf8"));
+  + (await readFile(join(out, "sheet.js"), "utf8"))
+  + (await readFile(join(out, "drawing.js"), "utf8"));
 const remote = [...new Set(
   [...bundle.matchAll(/https?:\/\/[^"'`\s)]+/g)].map((match) => match[0]),
 )].sort();
 await writeFile(
   join(out, "REMOTE-REFERENCES.txt"),
-  "Every http(s) address in viewer.js, convert-worker.js and sheet.js, listed by build.mjs.\n"
+  "Every http(s) address in viewer.js, convert-worker.js, sheet.js and drawing.js, listed by build.mjs.\n"
   + "None can be reached: the package asks for no internet capability.\n"
   + "A NEW line here means a dependency grew a network call — read it.\n\n"
   + `${remote.join("\n")}\n`,
