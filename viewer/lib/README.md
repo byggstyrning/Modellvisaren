@@ -168,6 +168,11 @@ arrow drags its side along the turned axis.
 - `viewer.sectionBoxExtent` (and `section-box`'s `box`) is `{ min, max, rotation, centre, halfSize }`, `centre` in the
   scene; null with no box.
 
+The box's drag arrows are a fixed length on screen, 90 CSS pixels by default, whatever the size of the view or of the
+box. `boxArrows: { visible, pixels }` (a `createViewer` option) and `viewer.setBoxArrows({ visible, pixels })` change
+that, also while a box is on. Hidden arrows leave the box cutting and outlined, with nothing to grab (a small preview
+window, say, that shows them when maximized). A box placed later keeps the setting.
+
 A host that
 shows the selection through its own colours creates it with `drawSelection: false`: a click still gives `select`, but
 draws nothing over them.

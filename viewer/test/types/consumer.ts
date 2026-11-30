@@ -83,7 +83,10 @@ async function models() {
   const own = await viewer.orientedBoxOfGuids([item?.guid ?? ""]);
   if (own) viewer.sectionBoxAround(own, { rotation: own.rotation });
   const now: number | undefined = viewer.sectionBoxExtent?.halfSize[0];
-  console.log(turned, now);
+  viewer.setBoxArrows({ visible: false });
+  viewer.setBoxArrows({ pixels: 48 });
+  const arrows: { visible: boolean; pixels: number } = viewer.boxArrows;
+  console.log(turned, now, arrows);
   viewer.clearSectionBox();
   await viewer.setUncutGuids([{ guids: [item?.guid ?? ""], colour: "#f59e0b", edge: "#b45309", opacity: 0.2 }]);
   viewer.on("section-box", ({ on, box }) => console.log(on, box?.min[0], box?.rotation, box?.centre[1], viewer.sectionBoxOn));

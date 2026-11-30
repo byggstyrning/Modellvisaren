@@ -78,7 +78,7 @@ function buildArrow(material) {
  * drawn over the model, keeping their size on screen as the camera moves. Any of the
  * axes can have them at once.
  */
-export function createBoxHandles(scene) {
+export function createBoxHandles(scene, { pixels = 90 } = {}) {
   /** The usual colours of the axes: IFC's X red, Y green, Z blue, and IFC's Y is the scene's Z (markup.js, viewer.css). */
   const AXIS_COLOURS = ["#d9302c", "#2f6fdb", "#2a9d4b"];
   const axes = AXIS_COLOURS.map((colour) => {
@@ -95,8 +95,8 @@ export function createBoxHandles(scene) {
   const yAxis = new THREE.Vector3(0, 1, 0);
   /** The arrows on show, each with its axis and side (0 the low one, 1 the high one). */
   const shown = () => axes.flatMap(({ arrows }, axis) => arrows.flatMap((arrow, side) => (arrow.visible ? [{ arrow, axis, side }] : [])));
-  /** Arrows this long on screen, in CSS pixels. */
-  const SCREEN_PIXELS = 90;
+  /** Arrows this long on screen, in CSS pixels (the viewer's `boxArrows.pixels`; 90 unless asked). */
+  let screenPixels = pixels;
   return {
     /**
      * On the sides of `box` (THREE.Box3, in its own frame) along each axis (0, 1, 2) in `on` (a Set), hidden on the
@@ -126,7 +126,7 @@ export function createBoxHandles(scene) {
       for (const { arrow } of shown()) {
         const distance = camera.position.distanceTo(arrow.position);
         const metresPerPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportHeight;
-        arrow.scale.setScalar((SCREEN_PIXELS / 2) * metresPerPixel);
+        arrow.scale.setScalar((screenPixels / 2) * metresPerPixel);
       }
     },
     /** The nearest arrow the pointer is on, as `{ axis, side }`, or null. */
@@ -144,6 +144,13 @@ export function createBoxHandles(scene) {
       return nearest;
     },
     centre: (axis, side) => axes[axis].arrows[side].position,
+    /** Their length on screen, CSS pixels. */
+    get pixels() {
+      return screenPixels;
+    },
+    set pixels(value) {
+      screenPixels = value;
+    },
     get visible() {
       return shown().length > 0;
     },

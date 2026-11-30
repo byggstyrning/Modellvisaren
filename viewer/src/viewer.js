@@ -1062,7 +1062,10 @@ export function createViewer(container, options = {}) {
     const accent = () => `#${token("--_mv-accent", "#e8735a").getHexString()}`;
     const gizmo = createGizmo(engine.overlay, accent());
     const boxOutline = createBoxOutline(engine.overlay, accent());
-    const boxHandles = createBoxHandles(engine.overlay);
+    /** How long the box's arrows are on screen (CSS px) and whether they show at all (boxArrows, setBoxArrows). */
+    const arrowPixels = (value) => (Number.isFinite(value) && value > 0 ? value : 90);
+    const boxHandles = createBoxHandles(engine.overlay, { pixels: arrowPixels(options.boxArrows?.pixels) });
+    let boxArrowsShown = options.boxArrows?.visible ?? true;
     const axisButtons = [...tool.querySelectorAll("button[data-box-axis]")];
     /** The box as it is drawn and cut now, in its own frame: turned `boxRotation` radians about scene Y (section.js). */
     const boxExtent = new THREE.Box3();
@@ -1553,7 +1556,8 @@ export function createViewer(container, options = {}) {
         boxCut[i].constant = constant;
       });
       boxOutline.place(boxExtent, boxRotation);
-      boxHandles.place(boxExtent, boxAxes, boxRotation);
+      // Hidden arrows (setBoxArrows): the box cuts and is outlined as ever, with nothing to grab.
+      boxHandles.place(boxExtent, boxArrowsShown ? boxAxes : new Set(), boxRotation);
       boxHandles.fitToView(engine.camera, engine.canvas.clientHeight);
       engine.update();
       emit("section-box", { on: true, box: boxState() });
@@ -1903,6 +1907,23 @@ export function createViewer(container, options = {}) {
       boxAround,
       boxTo,
       orientedOf,
+      /** The box's arrows shown or hidden, and their length on screen; a box that is on follows at once. */
+      setBoxArrows({ visible, pixels } = {}) {
+        if (typeof visible === "boolean") {
+          boxArrowsShown = visible;
+        }
+        if (pixels !== undefined) {
+          boxHandles.pixels = arrowPixels(pixels);
+        }
+        if (boxOn) {
+          showExtent();
+        } else {
+          engine.requestRender();
+        }
+      },
+      get boxArrows() {
+        return { visible: boxArrowsShown, pixels: boxHandles.pixels };
+      },
       /** The box on now (boxState), or null. */
       get box() { return boxOn ? boxState() : null; },
       /** The theme changed: the cut in the new accent. */
@@ -3280,6 +3301,17 @@ export function createViewer(container, options = {}) {
     /** The section box on now: `{ min, max, rotation, centre, halfSize }` (min and max in its own frame), or null. */
     get sectionBoxExtent() {
       return section.box;
+    },
+    /**
+     * The section box's drag arrows: `visible` false hides them (the box still cuts and is outlined), `pixels` is
+     * their length on screen in CSS pixels. Either may be left out; a box that is on follows at once.
+     */
+    setBoxArrows(arrows) {
+      section.setBoxArrows(arrows);
+    },
+    /** The section box's arrows now: `{ visible, pixels }`. */
+    get boxArrows() {
+      return section.boxArrows;
     },
     /**
      * Draws only the elements `guids` (the tool's Isolera, from code), on top of showOnlyGuids, the

@@ -1694,6 +1694,35 @@ try {
     return `turned 30°: six turned planes, X arrows along the box, the X side dragged ${(after.extent[1][0] - before.extent[1][0]).toFixed(2)} m`;
   });
 
+  await check("lib-section-box-arrows-hidden", "setBoxArrows: hidden, the box still cuts with its outline and no arrow can be grabbed; shown again, they are back; pixels sizes them on screen", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const s = b.debug.section;
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      await b.sectionBox(["1Canary0000000000000WA"]);
+      await wait(1200);
+      const r = { start: { ...b.boxArrows }, shown: s.boxHandles.visible };
+      const scale = () => s.boxHandles.centre(0, 1) && b.debug.engine.overlay.children.find((c) => c.visible && c.children.length === 4)?.scale.x;
+      r.scale90 = scale();
+      b.setBoxArrows({ pixels: 45 });
+      r.scale45 = scale();
+      b.setBoxArrows({ visible: false });
+      r.hidden = { arrows: s.boxHandles.visible, axes: s.boxHandles.axes.length, planes: b.debug.engine.clippingPlanes().length, on: b.sectionBoxOn, state: { ...b.boxArrows } };
+      // A box placed while hidden comes without arrows too.
+      await b.sectionBox(["1Canary0000000000000WB"]);
+      r.hiddenAfterMove = s.boxHandles.visible;
+      b.setBoxArrows({ visible: true, pixels: 90 });
+      r.back = s.boxHandles.visible && s.boxHandles.axes.length === 3;
+      b.clearSectionBox();
+      return r;
+    });
+    expect(out.start.visible === true && out.start.pixels === 90 && out.shown, `defaults ${JSON.stringify(out.start)}, shown ${out.shown}`);
+    expect(out.scale90 > 0 && Math.abs(out.scale45 / out.scale90 - 0.5) < 1e-6, `scale at 90 px ${out.scale90}, at 45 px ${out.scale45}`);
+    expect(!out.hidden.arrows && out.hidden.axes === 0 && out.hidden.planes === 6 && out.hidden.on && out.hidden.state.visible === false, `hidden: ${JSON.stringify(out.hidden)}`);
+    expect(out.hiddenAfterMove === false && out.back, `after a move ${out.hiddenAfterMove}, back ${out.back}`);
+    return "hidden and shown again, the box cutting throughout; 45 px is half of 90";
+  });
+
   await check("lib-home-view", "getView / setView / setHome: a model-frame home (the project hub's viewer_home) comes back after a fit, by goHome, the house and H (BESLUT 28)", async () => {
     const out = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;

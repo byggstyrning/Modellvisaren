@@ -97,6 +97,11 @@ export interface ViewerOptions {
    * See {@link BoxOrient}.
    */
   boxOrient?: BoxOrient;
+  /**
+   * The section box's drag arrows: `visible` (default true) and `pixels`, their length on screen in CSS pixels
+   * (default 90, whatever the size of the view or the box). Changed later with `setBoxArrows`.
+   */
+  boxArrows?: { visible?: boolean; pixels?: number };
   /** Draw the selected element in the selection colour (default true). Off when you colour it yourself: "select" still follows a click. */
   drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
@@ -362,6 +367,10 @@ export interface Viewer {
   orientedBoxOfGuids(guids: readonly string[], options?: { orient?: BoxOrient }): Promise<{ min: [number, number, number]; max: [number, number, number]; rotation: number } | null>;
   /** The section box on now, or null. */
   readonly sectionBoxExtent: SectionBoxExtent | null;
+  /** Shows or hides the section box's drag arrows (the box still cuts and is outlined), or sets their length on screen in CSS pixels. A box that is on follows at once. */
+  setBoxArrows(arrows: { visible?: boolean; pixels?: number }): void;
+  /** The section box's arrows now. */
+  readonly boxArrows: { visible: boolean; pixels: number };
   clearSectionBox(): void;
   /** The elements' boxes in the scene, by GlobalId, from every model. */
   boxesOfGuids(guids: readonly string[]): Promise<Map<string, { min: [number, number, number]; max: [number, number, number] }>>;
