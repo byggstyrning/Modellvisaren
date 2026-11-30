@@ -79,9 +79,14 @@ async function models() {
   await viewer.setBoxTarget(null);
   await viewer.setBoxTarget(["2O2Fr$t4X7Zf8NOew3FLOH"], { follow: false });
   const boxed: boolean = await viewer.sectionBox([item?.guid ?? ""]);
+  const turned: boolean = await viewer.sectionBox([item?.guid ?? ""], { orient: "auto", margin: 1, top: 0.5, bottom: 0.5, frame: false });
+  const own = await viewer.orientedBoxOfGuids([item?.guid ?? ""]);
+  if (own) viewer.sectionBoxAround(own, { rotation: own.rotation });
+  const now: number | undefined = viewer.sectionBoxExtent?.halfSize[0];
+  console.log(turned, now);
   viewer.clearSectionBox();
   await viewer.setUncutGuids([{ guids: [item?.guid ?? ""], colour: "#f59e0b", edge: "#b45309", opacity: 0.2 }]);
-  viewer.on("section-box", ({ on, box }) => console.log(on, box?.min[0], viewer.sectionBoxOn));
+  viewer.on("section-box", ({ on, box }) => console.log(on, box?.min[0], box?.rotation, box?.centre[1], viewer.sectionBoxOn));
   console.log((await viewer.boxesOfGuids([item?.guid ?? ""])).size);
   await viewer.open({ url: "/c.ifc", keepView: true, showSpaces: false });
   console.log(shown, framed, found, boxed);

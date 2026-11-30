@@ -1620,6 +1620,80 @@ try {
     return `the high side from ${before.extent[1][0].toFixed(2)} to ${after.extent[1][0].toFixed(2)}, nothing selected`;
   });
 
+  await check("lib-section-box-turned", "a box turned about Y: planes, outline and arrows in its own frame, a drag moves one side along its turned axis; orient auto on a square wall is the world box exactly", async () => {
+    const before = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const r = {};
+      await b.sectionBox([WA]);
+      const plain = b.sectionBoxExtent;
+      await b.sectionBox([WA], { orient: "auto" });
+      const auto = b.sectionBoxExtent;
+      r.autoSame = auto.rotation === 0 && auto.min.join() === plain.min.join() && auto.max.join() === plain.max.join();
+      r.own = await b.orientedBoxOfGuids([WA]);
+      // The same box turned 30°: its own frame is the scene turned back by 30° about Y.
+      const turn = Math.PI / 6;
+      const events = [];
+      const stop = b.on("section-box", ({ box }) => events.push(box));
+      b.sectionBoxAround(plain, { rotation: turn });
+      stop();
+      await wait(300);
+      const s = b.debug.section;
+      r.rotation = b.sectionBoxExtent.rotation;
+      r.eventRotation = events.at(-1)?.rotation;
+      r.normals = b.debug.engine.clippingPlanes().map((p) => p.normal.toArray().map((v) => Number(v.toFixed(6))));
+      const centre = b.sectionBoxExtent.centre;
+      r.keepsCentre = b.debug.engine.clippingPlanes().every((p) => p.distanceToPoint(new window.lib.THREE.Vector3(...centre)) >= 0);
+      // A point just inside the turned box's corner in its own X, put into the scene; and one beyond it.
+      const toScene = ([x, y, z]) => [x * Math.cos(turn) + z * Math.sin(turn), y, -x * Math.sin(turn) + z * Math.cos(turn)];
+      const kept = (p) => b.debug.engine.clippingPlanes().every((q) => q.distanceToPoint(new window.lib.THREE.Vector3(...p)) >= 0);
+      const mid = [0, 1, 2].map((i) => (plain.min[i] + plain.max[i]) / 2);
+      r.inX = kept(toScene([plain.max[0] - 0.05, mid[1], mid[2]]));
+      r.outX = kept(toScene([plain.max[0] + 0.05, mid[1], mid[2]]));
+      // The X arrows point along the box's own X.
+      const arrow = s.boxHandles.centre(0, 1);
+      const low = s.boxHandles.centre(0, 0);
+      const dir = arrow.clone().sub(low).normalize().toArray();
+      r.arrowDir = dir.map((v) => Number(v.toFixed(6)));
+      const canvas = b.canvas.getBoundingClientRect();
+      const to = (p) => {
+        const [x, y] = b.debug.onScreen(p);
+        return [canvas.left + ((x + 1) / 2) * canvas.width, canvas.top + ((1 - y) / 2) * canvas.height];
+      };
+      const far = arrow.clone().addScaledVector(new window.lib.THREE.Vector3(...dir), 0.5);
+      r.from = to(arrow.toArray());
+      r.far = to(far.toArray());
+      r.extent = [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()];
+      return r;
+    });
+    await libPage.mouse.move(...before.from);
+    await libPage.mouse.down();
+    await libPage.mouse.move(...before.far, { steps: 5 });
+    await libPage.mouse.up();
+    const after = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const s = b.debug.section;
+      const out = { extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()], rotation: s.boxRotation };
+      b.clearSectionBox();
+      out.planes = b.debug.engine.clippingPlanes().length;
+      return out;
+    });
+    const c = Math.cos(Math.PI / 6);
+    const sn = Math.sin(Math.PI / 6);
+    const has = (n) => before.normals.some((m) => m.every((v, i) => Math.abs(v - n[i]) < 1e-5));
+    expect(before.autoSame, "orient auto on an unturned wall is not exactly the world box");
+    expect(before.own && before.own.rotation === 0, `orientedBoxOfGuids: ${JSON.stringify(before.own)}`);
+    expect(Math.abs(before.rotation - Math.PI / 6) < 1e-12 && Math.abs(before.eventRotation - Math.PI / 6) < 1e-12, `rotation ${before.rotation}, event ${before.eventRotation}`);
+    expect(has([c, 0, -sn]) && has([-c, 0, sn]) && has([sn, 0, c]) && has([-sn, 0, -c]) && has([0, 1, 0]) && has([0, -1, 0]), `normals ${JSON.stringify(before.normals)}`);
+    expect(before.keepsCentre && before.inX && !before.outX, `centre kept ${before.keepsCentre}, inside X ${before.inX}, beyond X ${before.outX}`);
+    expect(Math.abs(before.arrowDir[0] - c) < 1e-5 && Math.abs(before.arrowDir[2] + sn) < 1e-5, `the X arrows point ${before.arrowDir}`);
+    expect(after.extent[1][0] > before.extent[1][0] + 0.2, `the turned high X side moved from ${before.extent[1][0]} to ${after.extent[1][0]}`);
+    expect(after.extent[0].join() === before.extent[0].join() && after.extent[1][1] === before.extent[1][1] && after.extent[1][2] === before.extent[1][2], "another side moved");
+    expect(after.planes === 0, `planes left ${after.planes}`);
+    return `turned 30°: six turned planes, X arrows along the box, the X side dragged ${(after.extent[1][0] - before.extent[1][0]).toFixed(2)} m`;
+  });
+
   await check("lib-home-view", "getView / setView / setHome: a model-frame home (the project hub's viewer_home) comes back after a fit, by goHome, the house and H (BESLUT 28)", async () => {
     const out = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;

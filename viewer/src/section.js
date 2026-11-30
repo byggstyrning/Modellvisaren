@@ -47,7 +47,7 @@ export function extentAround(around, margin, top = margin, bottom = margin) {
   return { min, max };
 }
 
-export function boxPlanes(box, margin = 0) {
+export function boxPlanes(box, margin = 0, rotation = 0) {
   const planes = [];
   for (let axis = 0; axis < 3; axis++) {
     const low = [0, 0, 0];
@@ -57,7 +57,152 @@ export function boxPlanes(box, margin = 0) {
     high[axis] = -1;
     planes.push({ normal: high, constant: box.max[axis] + margin });
   }
-  return planes;
+  if (!rotation) {
+    return planes;
+  }
+  // The box is in its own frame, turned `rotation` about scene Y through the origin: a turn about the origin keeps
+  // n·p, so the constants stand and only the normals turn.
+  return planes.map(({ normal, constant }) => ({ normal: toWorld(normal, rotation).map((v) => v + 0), constant }));
+}
+
+/*
+ * A ROTATED section box: a box in its own frame, `{ min, max }` in that frame, turned `rotation` radians about scene
+ * Y (up) through the scene's origin, as THREE.Matrix4.makeRotationY turns it. Seen from above in the IFC's plan (IFC X
+ * east, IFC Y north = scene -Z), a positive rotation turns the box's X axis counter-clockwise from IFC X. Rotation 0 is
+ * the world-axis box it always was.
+ */
+
+/** A scene point (or direction) in the box's frame: turned back by `rotation` about scene Y. */
+export function toLocal(p, rotation) {
+  const c = Math.cos(rotation);
+  const s = Math.sin(rotation);
+  return [p[0] * c - p[2] * s, p[1], p[0] * s + p[2] * c];
+}
+
+/** A point (or direction) in the box's frame, in the scene. */
+export function toWorld(p, rotation) {
+  const c = Math.cos(rotation);
+  const s = Math.sin(rotation);
+  return [p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c];
+}
+
+/** A rotated box's centre in the scene and its half-extents along its own axes. */
+export function boxFrame(box, rotation = 0) {
+  const centre = [0, 1, 2].map((i) => (box.min[i] + box.max[i]) / 2);
+  return {
+    centre: rotation ? toWorld(centre, rotation) : centre,
+    halfSize: [0, 1, 2].map((i) => (box.max[i] - box.min[i]) / 2),
+    rotation,
+  };
+}
+
+/** The convex hull of points in a plane (`[[u, v]]`), counter-clockwise (Andrew's monotone chain). */
+function hull(points) {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) {
+    return p;
+  }
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), q) <= 0) {
+      lower.pop();
+    }
+    lower.push(q);
+  }
+  const upper = [];
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), q) <= 0) {
+      upper.pop();
+    }
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/**
+ * The rotation (radians, in (-π/4, π/4]) whose box around `points` (`[[x, y, z]]`, scene) is the smallest in plan:
+ * the minimum-area rectangle around their plan (scene x and z), whose sides lie along one of the hull's edges. A box
+ * turned by 90° is the same box with its axes swapped, hence the quarter turn. A rotation that makes the box no
+ * smaller than the world-axis one by more than `tolerance` (a share of its area) is 0: what stands square to the
+ * world keeps the box it always had, and noise in a square element does not turn it.
+ */
+export function planHeading(points, tolerance = 0.01) {
+  const plan = hull(points.map((p) => [p[0], p[2]]));
+  if (plan.length < 3) {
+    // A point or a line in plan: a line has the heading of its direction.
+    if (plan.length === 2) {
+      return quarter(-Math.atan2(plan[1][1] - plan[0][1], plan[1][0] - plan[0][0]));
+    }
+    return 0;
+  }
+  const areaAt = (rotation) => {
+    let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+    const c = Math.cos(rotation);
+    const s = Math.sin(rotation);
+    for (const [x, z] of plan) {
+      const u = x * c - z * s;
+      const v = x * s + z * c;
+      uMin = Math.min(uMin, u);
+      uMax = Math.max(uMax, u);
+      vMin = Math.min(vMin, v);
+      vMax = Math.max(vMax, v);
+    }
+    return (uMax - uMin) * (vMax - vMin);
+  };
+  let best = { rotation: 0, area: areaAt(0) };
+  const square = best.area;
+  for (let i = 0; i < plan.length; i++) {
+    const [a, b] = [plan[i], plan[(i + 1) % plan.length]];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-9) {
+      continue;
+    }
+    // The box's X along this edge: its direction in plan (x, z) is (cos r, -sin r), so r = -atan2(dz, dx).
+    const rotation = quarter(-Math.atan2(b[1] - a[1], b[0] - a[0]));
+    const area = areaAt(rotation);
+    if (area < best.area - 1e-12 || (Math.abs(area - best.area) <= 1e-12 && Math.abs(rotation) < Math.abs(best.rotation))) {
+      best = { rotation, area };
+    }
+  }
+  return best.area < square * (1 - tolerance) ? best.rotation : 0;
+}
+
+/** An angle brought into (-π/4, π/4] by quarter turns. */
+function quarter(angle) {
+  const q = Math.PI / 2;
+  let a = angle - q * Math.round(angle / q);
+  if (a <= -Math.PI / 4 + 1e-12) {
+    a += q;
+  }
+  return Math.abs(a) < 1e-12 ? 0 : a;
+}
+
+/** The box around `points` (`[[x, y, z]]`, scene) in the frame turned `rotation`: `{ min, max }` in that frame. */
+export function extentIn(points, rotation) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    const q = rotation ? toLocal(p, rotation) : p;
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], q[i]);
+      max[i] = Math.max(max[i], q[i]);
+    }
+  }
+  return { min, max };
+}
+
+/**
+ * The box around `points` (`[[x, y, z]]`, scene) for `orient`: "auto" turns it to the points' own heading in plan
+ * (planHeading), a number is that rotation in radians, anything else (or 0) is the world-axis box. `{ min, max,
+ * rotation }`, min and max in the box's frame; null with no points.
+ */
+export function orientedExtent(points, orient = 0) {
+  if (points.length === 0) {
+    return null;
+  }
+  const rotation = orient === "auto" ? planHeading(points) : Number.isFinite(orient) ? orient : 0;
+  return { ...extentIn(points, rotation), rotation };
 }
 
 /** Preset directions. d·p <= s keeps the lower side. */

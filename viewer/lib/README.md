@@ -150,6 +150,24 @@ it larger or smaller; that moves the cut and nothing else. It is one cut among t
 draws elements whole whatever is cut, see-through with dashed edges: the room a box goes around, with the walls cut around it. They lie behind what is in front of them, so the model keeps its look. `edge` defaults to `colour`. A model
 brought in only for context opens with `{ keepView: true, showSpaces: false }`.
 
+A box can be TURNED about the vertical (scene Y), so one around a slanted wall, or a door in one, lies along it
+instead of being a world-axis box of mostly empty space. Its planes, outline and arrows are in its own frame, and an
+arrow drags its side along the turned axis.
+
+- `boxOrient: "auto"` (an option of `createViewer`) turns the Box button's box, "Snittbox runt" and `sectionBox` without
+  `orient` to the elements' own heading. The default, 0, is the world-axis box, as before.
+- `viewer.sectionBox(guids, { orient: "auto" | radians, margin, top, bottom, frame })`: "auto" takes the heading from
+  the elements' vertices, the smallest rectangle around them in plan, so a door gets its wall's heading. Up to 64
+  elements; more, or a heading within 1 % of the world box's area, is the world-axis box. `margin`, `top` and `bottom`
+  replace the viewer's for this box, along its own axes; `frame: false` leaves the camera alone.
+- `viewer.orientedBoxOfGuids(guids)` gives `{ min, max, rotation }` unpadded, for a box of your own margins:
+  `viewer.sectionBoxAround({ min, max }, { rotation })`.
+- In a turned box `min` and `max` are in the box's own frame: the scene turned `rotation` radians about Y through the
+  origin, a scene point p being at (p.x cos r − p.z sin r, p.y, p.x sin r + p.z cos r). Seen from above in the IFC's
+  plan, a positive rotation turns the box's X counter-clockwise from IFC X.
+- `viewer.sectionBoxExtent` (and `section-box`'s `box`) is `{ min, max, rotation, centre, halfSize }`, `centre` in the
+  scene; null with no box.
+
 A host that
 shows the selection through its own colours creates it with `drawSelection: false`: a click still gives `select`, but
 draws nothing over them.

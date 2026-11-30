@@ -199,6 +199,8 @@ const viewer = createViewer(document.getElementById("viewer"), {
   // The page colours what is lit and what is checked itself.
   drawSelection: false,
   progress: !webview,
+  // The Box and "Snittbox runt" turn to the element's own heading: a slanted wall gets a box along it.
+  boxOrient: "auto",
 });
 
 const sheet = createSheetView(document.getElementById("sheet"), {

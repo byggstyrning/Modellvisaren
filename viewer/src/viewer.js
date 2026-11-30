@@ -39,7 +39,7 @@
 
 import * as THREE from "three";
 import { createEngine } from "./engine/index.js";
-import { AXES, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, isolationFor, offsetAlongAxis, plane as cutAt, range as cutRange } from "./section.js";
+import { AXES, boxFrame, boxPlanes, cloudNormal, extentAround, fitPlane, fromFace, isolationFor, offsetAlongAxis, orientedExtent, plane as cutAt, range as cutRange, toLocal, toWorld } from "./section.js";
 import { createBoxHandles, createBoxOutline, createGizmo, createPivot } from "./gizmo.js";
 import { createContextMenu } from "./context-menu.js";
 import { fromScene, parseView, toScene } from "./view.js";
@@ -1064,8 +1064,11 @@ export function createViewer(container, options = {}) {
     const boxOutline = createBoxOutline(engine.overlay, accent());
     const boxHandles = createBoxHandles(engine.overlay);
     const axisButtons = [...tool.querySelectorAll("button[data-box-axis]")];
-    /** The box as it is drawn and cut now. */
+    /** The box as it is drawn and cut now, in its own frame: turned `boxRotation` radians about scene Y (section.js). */
     const boxExtent = new THREE.Box3();
+    let boxRotation = 0;
+    /** A direction along the box's own `axis` (0, 1, 2), in the scene. */
+    const boxAxis = (axis) => toWorld(new THREE.Vector3().setComponent(axis, 1).toArray(), boxRotation);
     /** The axes with arrows on their sides. */
     const boxAxes = new Set();
     /** While an arrow is being dragged: `{ side, y, from }`. */
@@ -1414,11 +1417,38 @@ export function createViewer(container, options = {}) {
       place("face", face.direction, face.offset + (hit.margin ?? 0), hit.point);
     }
 
-    /** The box around `guids`: the cut's six planes, the outline, and the view moved onto it. */
-    function boxAround(guids) {
-      return track(boxAroundOf(guids));
+    /**
+     * The box around `guids`: the cut's six planes, the outline, and the view moved onto it. `orient` (default the
+     * viewer's boxOrient, else 0): 0 the world-axis box; "auto" turned to the elements' own heading in plan (orientedOf); a number, that
+     * rotation in radians about scene Y. `margin` overrides the viewer's boxMargin (and then boxTop and boxBottom
+     * too), `top` and `bottom` those; `frame` false leaves the camera where it is.
+     */
+    function boxAround(guids, opts = {}) {
+      return track(boxAroundOf(guids, opts));
     }
-    async function boxAroundOf(guids) {
+    async function boxAroundOf(guids, { orient = options.boxOrient ?? 0, margin, top, bottom, frame = true } = {}) {
+      const own = margin !== undefined;
+      const pad = (extent) => extentAround(extent, own ? margin : options.boxMargin ?? 1,
+        top ?? (own ? undefined : options.boxTop), bottom ?? (own ? undefined : options.boxBottom));
+      if (orient) {
+        const oriented = await orientedOf(guids, orient);
+        if (!oriented) {
+          return false;
+        }
+        if (oriented.rotation) {
+          return boxTo(pad(oriented), frame, oriented.rotation);
+        }
+      }
+      // Unturned: the elements' boxes as fragments gives them, exactly as it always was.
+      const around = await worldBoxOf(guids);
+      if (around.isEmpty()) {
+        return false;
+      }
+      return boxTo(pad({ min: around.min.toArray(), max: around.max.toArray() }), frame);
+    }
+
+    /** The elements' world-axis box, the union of their boxes in every model. */
+    async function worldBoxOf(guids) {
       const around = new THREE.Box3();
       for (const { model } of models.values()) {
         const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
@@ -1426,17 +1456,59 @@ export function createViewer(container, options = {}) {
           around.union(await model.boxOf(ids));
         }
       }
-      if (around.isEmpty()) {
-        return false;
-      }
-      const extent = extentAround({ min: around.min.toArray(), max: around.max.toArray() }, options.boxMargin ?? 1, options.boxTop, options.boxBottom);
-      return boxTo(extent, true);
+      return around;
     }
 
-    /** The box at `extent` (`{ min, max }`, scene), as it is: its planes and outline; `frame` moves the view onto it. */
-    function boxTo(extent, frame = false) {
+    /** More elements than this and "auto" reads no geometry: the world-axis box (a whole table's group, say). */
+    const ORIENT_MOST = 64;
+
+    /**
+     * The elements' box in their own heading (`orient` "auto") or a given rotation (a number): `{ min, max, rotation }`,
+     * min and max in the box's frame, unpadded; null when no model holds any of them. "auto" takes the heading from
+     * the elements' vertices (section.js planHeading: the smallest rectangle around them in plan), not from an item
+     * placement, which fragments does not hand over for every element (a wall's geometry is mostly baked in place).
+     */
+    async function orientedOf(guids, orient = "auto") {
+      const unturned = async () => {
+        const around = await worldBoxOf(guids);
+        return around.isEmpty() ? null : { min: around.min.toArray(), max: around.max.toArray(), rotation: 0 };
+      };
+      if (!orient || (orient === "auto" && guids.length > ORIENT_MOST)) {
+        return unturned();
+      }
+      const points = [];
+      const point = new THREE.Vector3();
+      const matrix = new THREE.Matrix4();
+      for (const { model } of models.values()) {
+        const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+        if (ids.length === 0) {
+          continue;
+        }
+        const { parts, world } = await model.geometryOf(ids);
+        for (const part of parts) {
+          if (!part.positions) {
+            continue;
+          }
+          matrix.fromArray(part.transform.elements).premultiply(world);
+          for (let i = 0; i + 2 < part.positions.length; i += 3) {
+            point.set(part.positions[i], part.positions[i + 1], part.positions[i + 2]).applyMatrix4(matrix);
+            points.push([point.x, point.y, point.z]);
+          }
+        }
+      }
+      // Held, but without triangles fragments hands over: the world-axis box still goes around it.
+      const oriented = points.length > 0 ? orientedExtent(points, orient) : null;
+      return oriented && oriented.rotation ? oriented : unturned();
+    }
+
+    /**
+     * The box at `extent` (`{ min, max }`, in the box's frame), as it is: its planes and outline; `frame` moves the
+     * view onto it. `rotation` (radians about scene Y, section.js toWorld) turns it; 0 is the world-axis box.
+     */
+    function boxTo(extent, frame = false, rotation = 0) {
       boxExtent.min.fromArray(extent.min);
       boxExtent.max.fromArray(extent.max);
+      boxRotation = Number.isFinite(rotation) ? rotation : 0;
       if (!boxOn) {
         boxOn = true;
         arm(false);
@@ -1455,23 +1527,36 @@ export function createViewer(container, options = {}) {
       }
       showExtent();
       if (frame) {
-        engine.frame(boxExtent);
+        // Turned, a box of the same size about its centre in the scene: the same sphere to fit.
+        engine.frame(boxRotation ? boxExtent.clone().translate(centreOffset()) : boxExtent);
       }
       refreshBox();
       return true;
     }
 
+    /** What moves the box's own-frame centre to its centre in the scene (zero unturned). */
+    function centreOffset() {
+      const local = boxExtent.getCenter(new THREE.Vector3());
+      return new THREE.Vector3(...toWorld(local.toArray(), boxRotation)).sub(local);
+    }
+
+    /** The box as the host sees it: `{ min, max }` in its own frame, `rotation`, `centre` (scene), `halfSize`. */
+    function boxState() {
+      const box = { min: boxExtent.min.toArray(), max: boxExtent.max.toArray() };
+      return { ...box, ...boxFrame(box, boxRotation) };
+    }
+
     /** The cut, the outline and the arrows where `boxExtent` says. */
     function showExtent() {
-      boxPlanes({ min: boxExtent.min.toArray(), max: boxExtent.max.toArray() }).forEach(({ normal, constant }, i) => {
+      boxPlanes({ min: boxExtent.min.toArray(), max: boxExtent.max.toArray() }, 0, boxRotation).forEach(({ normal, constant }, i) => {
         boxCut[i].normal.set(...normal);
         boxCut[i].constant = constant;
       });
-      boxOutline.place(boxExtent);
-      boxHandles.place(boxExtent, boxAxes);
+      boxOutline.place(boxExtent, boxRotation);
+      boxHandles.place(boxExtent, boxAxes, boxRotation);
       boxHandles.fitToView(engine.camera, engine.canvas.clientHeight);
       engine.update();
-      emit("section-box", { on: true, box: { min: boxExtent.min.toArray(), max: boxExtent.max.toArray() } });
+      emit("section-box", { on: true, box: boxState() });
     }
 
     /** Arrows on `axis`'s sides, or, if it has them, none. The other axes keep theirs. */
@@ -1505,7 +1590,7 @@ export function createViewer(container, options = {}) {
       }
       boxOutline.hide();
       boxAxes.clear();
-      boxHandles.place(boxExtent, boxAxes);
+      boxHandles.place(boxExtent, boxAxes, boxRotation);
       for (const button of axisButtons) {
         button.classList.remove("on");
       }
@@ -1593,21 +1678,24 @@ export function createViewer(container, options = {}) {
      */
     function shiftGrab(ray) {
       if (boxOn) {
-        const point = ray.intersectBox(boxExtent, new THREE.Vector3());
-        if (!point) {
+        // In the box's own frame, where it is a Box3: the ray turned back by its rotation.
+        const local = new THREE.Ray(new THREE.Vector3(...toLocal(ray.origin.toArray(), boxRotation)),
+          new THREE.Vector3(...toLocal(ray.direction.toArray(), boxRotation)));
+        const inside = local.intersectBox(boxExtent, new THREE.Vector3());
+        if (!inside) {
           return null;
         }
         let best = null;
         for (let axis = 0; axis < 3; axis++) {
           for (const side of [0, 1]) {
             const at = (side === 0 ? boxExtent.min : boxExtent.max).getComponent(axis);
-            const off = Math.abs(point.getComponent(axis) - at);
+            const off = Math.abs(inside.getComponent(axis) - at);
             if (!best || off < best.off) {
               best = { axis, side, off };
             }
           }
         }
-        return { kind: "box", axis: best.axis, side: best.side, point };
+        return { kind: "box", axis: best.axis, side: best.side, point: new THREE.Vector3(...toWorld(inside.toArray(), boxRotation)), local: inside };
       }
       const planes = direction ? [{ index: -1, plane: cut }] : [];
       kept.forEach((one, index) => planes.push({ index, plane: one.plane }));
@@ -1643,11 +1731,12 @@ export function createViewer(container, options = {}) {
           engine.setCameraEnabled(false);
           stage.classList.add("dragging-cut");
           if (grab.kind === "box") {
-            const along = offsetAlongAxis(grab.point.toArray(), new THREE.Vector3().setComponent(grab.axis, 1).toArray(),
+            // Along the box's own axis: in the scene, d·p of a point is its coordinate in the box's frame.
+            const along = offsetAlongAxis(grab.point.toArray(), boxAxis(grab.axis),
               ray.origin.toArray(), ray.direction.toArray());
             boxDrag = { axis: grab.axis, side: grab.side, y: event.clientY,
               from: (grab.side === 0 ? boxExtent.min : boxExtent.max).getComponent(grab.axis),
-              origin: grab.point, start: along ?? grab.point.getComponent(grab.axis) };
+              origin: grab.point, start: along ?? grab.local.getComponent(grab.axis) };
             boxHandles.hot(grab.axis);
             engine.requestRender();
             return;
@@ -1695,7 +1784,7 @@ export function createViewer(container, options = {}) {
       if (boxDrag) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
-        const axisLine = new THREE.Vector3().setComponent(boxDrag.axis, 1).toArray();
+        const axisLine = boxAxis(boxDrag.axis);
         // A shift-drag holds on to the point pressed on the side: the side moves by what it moves.
         const along = boxDrag.origin
           ? offsetAlongAxis(boxDrag.origin.toArray(), axisLine, ray.origin.toArray(), ray.direction.toArray())
@@ -1777,6 +1866,9 @@ export function createViewer(container, options = {}) {
       gizmo,
       boxHandles,
       boxExtent,
+      get boxRotation() { return boxRotation; },
+      boxAround,
+      orientedOf,
       plane: cut,
       slider,
     };
@@ -1810,6 +1902,9 @@ export function createViewer(container, options = {}) {
       },
       boxAround,
       boxTo,
+      orientedOf,
+      /** The box on now (boxState), or null. */
+      get box() { return boxOn ? boxState() : null; },
       /** The theme changed: the cut in the new accent. */
       retint() {
         gizmo.setAccent(accent());
@@ -3071,9 +3166,21 @@ export function createViewer(container, options = {}) {
     setBoxTarget(guids, options) {
       return section.setBoxTarget(guids, options);
     },
-    /** Puts the section box around the elements `guids`. False when no model holds any. */
-    sectionBox(guids) {
-      return section.boxAround(guids);
+    /**
+     * Puts the section box around the elements `guids`. False when no model holds any. `orient`: "auto" turns the box
+     * to the elements' own heading in plan, a number turns it that many radians about scene Y, 0 keeps it on the
+     * world's axes; the default is the viewer's `boxOrient` option, else 0. `margin`, `top`, `bottom` override
+     * boxMargin, boxTop, boxBottom for this box; `frame` false leaves the camera alone.
+     */
+    sectionBox(guids, options) {
+      return section.boxAround(guids, options);
+    },
+    /**
+     * The elements' box in their own heading ("auto") or a given rotation, unpadded: `{ min, max, rotation }`, min and
+     * max in the box's frame (section.js toWorld). Null when no model holds any.
+     */
+    orientedBoxOfGuids(guids, { orient = "auto" } = {}) {
+      return section.orientedOf(guids, orient);
     },
     /** The elements' boxes in the scene, by GlobalId, from every model: `{ min, max }`, each `[x, y, z]`. */
     async boxesOfGuids(guids) {
@@ -3169,6 +3276,10 @@ export function createViewer(container, options = {}) {
     },
     get sectionBoxOn() {
       return section.boxOn;
+    },
+    /** The section box on now: `{ min, max, rotation, centre, halfSize }` (min and max in its own frame), or null. */
+    get sectionBoxExtent() {
+      return section.box;
     },
     /**
      * Draws only the elements `guids` (the tool's Isolera, from code), on top of showOnlyGuids, the
@@ -3338,9 +3449,13 @@ export function createViewer(container, options = {}) {
     cutThrough({ point, normal }, { add = false } = {}) {
       section.cutThrough({ point: new THREE.Vector3(...point), normal: normal ? new THREE.Vector3(...normal) : null }, add);
     },
-    /** The section box at an extent (`{ min, max }`, scene), as given: a storey's band, say. `frame` also moves the view onto it. */
-    sectionBoxAround(extent, { frame = false } = {}) {
-      return section.boxTo({ min: [...extent.min], max: [...extent.max] }, frame);
+    /**
+     * The section box at an extent (`{ min, max }`), as given: a storey's band, say. `frame` also moves the view onto
+     * it. `rotation` (radians about scene Y, default 0) turns the box, min and max being then in its own frame: a scene
+     * point p is at (p.x cos r - p.z sin r, p.y, p.x sin r + p.z cos r) in it.
+     */
+    sectionBoxAround(extent, { frame = false, rotation = 0 } = {}) {
+      return section.boxTo({ min: [...extent.min], max: [...extent.max] }, frame, rotation);
     },
     /** Measuring on or off: while on, two clicks on the model give a length (a "measure" event). */
     setMeasureMode(on) {

@@ -69,6 +69,7 @@ after an upgrade, this table says where to look.
 | `cloud-idle` | components' `renderer.onBeforeUpdate` fires once per drawn frame, after `needsUpdate` is cleared, so a request from inside it is the next frame and an idle view draws nothing | `engine/index.js` (`onBeforeFrame`) |
 | `planes-follow-scene` | components' camera keeps near 1 and far 1000 unless told; the engine sets them per frame | `engine/index.js` (`followScene`) |
 | `cloud-preview-replaced`, `cloud-close`, `lib-cloud` | the viewer's own cloud bookkeeping | `viewer.js`, `pointcloud/clouds.js` |
+| `lib-section-box-turned` | `getItemsGeometry` gives an element's vertices (`positions` and a `transform` per part), which `orient: "auto"` reads its heading from; three's `Quaternion.setFromAxisAngle` turns Y the way `section.js` `toWorld` does (makeRotationY), so planes, outline and arrows agree; `Ray.intersectBox` in the box's own frame for shift-drag | `viewer.js` (`orientedOf`, `boxTo`, `showExtent`, `shiftGrab`), `gizmo.js` (`createBoxHandles`, `createBoxOutline`), `section.js` (`planHeading`, `boxPlanes`) |
 
 A behaviour that moved is fixed in the file named, and the check stays. A new workaround gets a check of
 its own and a row here.

@@ -91,6 +91,12 @@ export interface ViewerOptions {
   boxTop?: number;
   /** How far below what it goes around its bottom lies, in metres (default `boxMargin`). */
   boxBottom?: number;
+  /**
+   * How a section box around elements is turned (the Box button, "Snittbox runt", sectionBox without `orient`):
+   * 0 (default) on the world's axes; "auto" to the elements' own heading in plan; a number, radians about scene Y.
+   * See {@link BoxOrient}.
+   */
+  boxOrient?: BoxOrient;
   /** Draw the selected element in the selection colour (default true). Off when you colour it yourself: "select" still follows a click. */
   drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
@@ -175,10 +181,31 @@ export interface Item {
   file: string;
 }
 
+/**
+ * How a section box is turned about scene Y (up): 0 on the world's axes, "auto" to the elements' own heading in plan
+ * (the smallest rectangle around their vertices, so a slanted wall or a door in one gets the wall's heading; more
+ * than 64 elements, or nothing turned by it, is the world-axis box), or a rotation in radians. Seen from above in the
+ * IFC's plan, a positive rotation turns the box's X axis counter-clockwise from IFC X.
+ */
+export type BoxOrient = 0 | "auto" | number;
+
+/**
+ * A section box: `min` and `max` in its own frame, which is the scene turned `rotation` radians about Y through the
+ * origin (a scene point p is at (p.x cos r - p.z sin r, p.y, p.x sin r + p.z cos r) in it); `centre` in the scene,
+ * `halfSize` along its own axes. Rotation 0: min and max are the scene's.
+ */
+export interface SectionBoxExtent {
+  min: [number, number, number];
+  max: [number, number, number];
+  rotation: number;
+  centre: [number, number, number];
+  halfSize: [number, number, number];
+}
+
 export interface ViewerEvents {
   ready: { format: string };
-  /** The section box was turned on, moved, resized or turned off. `box` is where it is, in the scene. */
-  "section-box": { on: boolean; box: { min: [number, number, number]; max: [number, number, number] } | null };
+  /** The section box was turned on, moved, resized or turned off. `box` is where it is (min and max in its own frame, see {@link SectionBoxExtent}). */
+  "section-box": { on: boolean; box: SectionBoxExtent | null };
   /** Isolera was pressed, or isolate() called: the elements that alone are drawn, or null. */
   isolate: { guids: string[] | null };
   /** The right-click menu's Dölj hid elements, or "Visa allt" / clearHidden() drew them again: every element hidden so, by GlobalId. */
@@ -278,8 +305,11 @@ export interface Viewer {
   pickAt(clientX: number, clientY: number): Promise<{ point: [number, number, number]; normal: [number, number, number] | null; guid: string; model: string | number | null; localId: number | null } | null>;
   /** A face cut through `point`, square to `normal` (scene), its arrow there; `add` keeps the cuts already on. */
   cutThrough(hit: { point: readonly [number, number, number]; normal: readonly [number, number, number] | null }, options?: { add?: boolean }): void;
-  /** The section box at an extent (scene), as given; `frame` also moves the view onto it. */
-  sectionBoxAround(extent: { min: readonly [number, number, number]; max: readonly [number, number, number] }, options?: { frame?: boolean }): boolean;
+  /**
+   * The section box at an extent, as given; `frame` also moves the view onto it. `rotation` (radians about scene Y,
+   * default 0) turns it, and min and max are then in the box's own frame (see {@link SectionBoxExtent}).
+   */
+  sectionBoxAround(extent: { min: readonly [number, number, number]; max: readonly [number, number, number] }, options?: { frame?: boolean; rotation?: number }): boolean;
   /** Measuring on or off (MV-13): while on, two clicks on the model give a length, drawn with its value, and a "measure" event. Esc drops a half-made one. */
   setMeasureMode(on: boolean): void;
   readonly measureMode: boolean;
@@ -319,8 +349,19 @@ export interface Viewer {
    * and so does `follow: false` (a pick clicked in the 3D view, which is already inside what is isolated).
    */
   setBoxTarget(guids: readonly string[] | null, options?: { follow?: boolean }): Promise<boolean>;
-  /** Puts the section box around these elements. False when no model holds any. */
-  sectionBox(guids: readonly string[]): Promise<boolean>;
+  /**
+   * Puts the section box around these elements. False when no model holds any. `orient` (default the `boxOrient`
+   * option, else 0) turns it; `margin`, `top`, `bottom` replace boxMargin, boxTop, boxBottom for this box (a `margin`
+   * alone is also its top and bottom), along the box's own axes; `frame: false` leaves the camera where it is.
+   */
+  sectionBox(guids: readonly string[], options?: { orient?: BoxOrient; margin?: number; top?: number; bottom?: number; frame?: boolean }): Promise<boolean>;
+  /**
+   * The elements' box, unpadded, turned by `orient` (default "auto"): min and max in the box's own frame, and its
+   * rotation. Null when no model holds any. For a box of your own margins and camera, with sectionBoxAround.
+   */
+  orientedBoxOfGuids(guids: readonly string[], options?: { orient?: BoxOrient }): Promise<{ min: [number, number, number]; max: [number, number, number]; rotation: number } | null>;
+  /** The section box on now, or null. */
+  readonly sectionBoxExtent: SectionBoxExtent | null;
   clearSectionBox(): void;
   /** The elements' boxes in the scene, by GlobalId, from every model. */
   boxesOfGuids(guids: readonly string[]): Promise<Map<string, { min: [number, number, number]; max: [number, number, number] }>>;

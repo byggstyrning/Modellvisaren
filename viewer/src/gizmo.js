@@ -92,15 +92,21 @@ export function createBoxHandles(scene) {
   });
   const raycaster = new THREE.Raycaster();
   const zAxis = new THREE.Vector3(0, 0, 1);
+  const yAxis = new THREE.Vector3(0, 1, 0);
   /** The arrows on show, each with its axis and side (0 the low one, 1 the high one). */
   const shown = () => axes.flatMap(({ arrows }, axis) => arrows.flatMap((arrow, side) => (arrow.visible ? [{ arrow, axis, side }] : [])));
   /** Arrows this long on screen, in CSS pixels. */
   const SCREEN_PIXELS = 90;
   return {
-    /** On the sides of `box` (THREE.Box3) along each axis (0, 1, 2) in `on` (a Set), hidden on the others. */
-    place(box, on) {
+    /**
+     * On the sides of `box` (THREE.Box3, in its own frame) along each axis (0, 1, 2) in `on` (a Set), hidden on the
+     * others. The box is turned `rotation` radians about scene Y (section.js toWorld): its arrows point along its own
+     * axes.
+     */
+    place(box, on, rotation = 0) {
+      const turn = new THREE.Quaternion().setFromAxisAngle(yAxis, rotation);
       axes.forEach(({ arrows }, axis) => {
-        const along = new THREE.Vector3().setComponent(axis, 1);
+        const along = new THREE.Vector3().setComponent(axis, 1).applyQuaternion(turn);
         arrows.forEach((arrow, side) => {
           arrow.visible = on.has(axis);
           if (!arrow.visible) {
@@ -109,6 +115,7 @@ export function createBoxHandles(scene) {
           arrow.quaternion.setFromUnitVectors(zAxis, along);
           box.getCenter(arrow.position);
           arrow.position.setComponent(axis, (side === 0 ? box.min : box.max).getComponent(axis));
+          arrow.position.applyQuaternion(turn);
         });
       });
     },
@@ -164,9 +171,10 @@ export function createBoxOutline(scene, accent = "#e8735a") {
   outline.visible = false;
   scene.add(outline);
   return {
-    /** Around `box` (THREE.Box3). */
-    place(box) {
-      box.getCenter(outline.position);
+    /** Around `box` (THREE.Box3, in its own frame), turned `rotation` radians about scene Y (section.js toWorld). */
+    place(box, rotation = 0) {
+      outline.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotation);
+      box.getCenter(outline.position).applyQuaternion(outline.quaternion);
       box.getSize(outline.scale);
       outline.visible = true;
     },

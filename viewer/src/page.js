@@ -48,6 +48,8 @@ const viewer = createViewer(document.getElementById("viewer"), {
   cache: appCache,
   // The app shows an open's progress itself, under its toolbar; the bench lets the viewer show it.
   progress: !webview,
+  // The Box and "Snittbox runt" turn to the element's own heading: a slanted wall gets a box along it.
+  boxOrient: "auto",
 });
 
 for (const type of ["progress", "opened", "failed", "select", "cached", "cache-bad"]) {
