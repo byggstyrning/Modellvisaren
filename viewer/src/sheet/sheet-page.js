@@ -64,11 +64,14 @@ import { boxOutline, fitModels, footprint, foreignModels, heightBand, inView, pl
 import { createSheetView } from "./sheet-view.js";
 import { DRAG_TYPE, createTable } from "./table.js";
 import {
-  OPERATORS, classesOf as classFacetsOf, columnOfFacet, fieldLabel, fieldOf, groupsOf, lookupCondition, queryOf, valueInput, valueOfInput, withClass,
+  OPERATORS, classesOf as classFacetsOf, columnOfFacet, fieldLabel, fieldOf, groupsOf, joinUp, lookupCondition, queryOf, splitAt, valueInput, valueOfInput,
+  withClass, withCondition,
 } from "./query-edit.js";
 import { ATTRIBUTES, columnKey, formatCell } from "./rows.js";
 import { areaOf, candidates, explain, faceAt, planeFaces, sameWays, trianglesOf, wayOf } from "./measure.js";
 import { createPropsPanel } from "./props-panel.js";
+import { createBrowserCache } from "./browser-cache.js";
+import { checkRules, failuresOf, filledRule, keptRules, newRuleId, withoutGlobal } from "./check.js";
 
 const query = new URLSearchParams(location.search);
 const lang = query.get("lang") === "en" ? "en" : "sv";
@@ -86,6 +89,11 @@ const SPACES = classKey("IfcSpace");
 const WHOLE = "*";
 /** What the key of a mall in the list begins with, before its name. No class's key does. */
 const MALL = "mall:";
+/** The tab of the model check (check.js), the global filter and a rule, as the filter panel edits them. */
+const CHECK = "check:";
+const GLOBAL = "global:";
+const RULE = "rule:";
+const FAIL = "#dc2626";
 const STATE_KEY = "modellvisaren.sheet.state";
 
 const app = document.getElementById("app");
@@ -124,6 +132,7 @@ app.innerHTML = `
       <button type="button" class="sp-ifc-close" title="${t("Stäng alla modeller", "Close every model")}" disabled>${t("Stäng", "Close")}</button>`}
       <select class="sp-class" title="${t("IFC-klass", "IFC class")}"></select>
       <button type="button" class="sp-filter-open" hidden title="${t("Filter: vilka element som är tabellens rader. Bygg det med knappar eller dra hit egenskaper; det sparas för klassen, eller mallen", "Filter: which elements are the table's rows. Build it with buttons or drag properties here; it is kept for the class, or the template")}">${t("Filter", "Filter")}</button>
+      <button type="button" class="sp-global-open" title="${t("Globalt filter: det som det väljer döljs överallt - i varje tabell, mall och kontroll, och i 3D (t.ex. BIP · OP_Skuggobjekt = Yes)", "Global filter: what it selects is hidden everywhere - in every table, template and check, and in 3D (e.g. BIP · OP_Skuggobjekt = Yes)")}">${t("Globalt filter", "Global filter")}</button>
       <label class="sp-only"><input type="checkbox" class="sp-only-box" checked /> <span class="sp-only-text"></span></label>
       <span class="sp-count"></span>
       <span class="sp-grow"></span>
@@ -147,14 +156,15 @@ app.innerHTML = `
         </optgroup>
       </select>
     </div>
+    <div class="sp-check" hidden></div>
     <div class="sp-filter" hidden>
       <div class="sp-filter-head"><span class="sp-filter-title"></span><span class="sp-grow"></span><button type="button" class="sp-filter-shut" title="${t("Stäng", "Close")}">×</button></div>
-      <div class="sp-fb"></div>
+      <div class="sp-fb-wrap"><div class="sp-fb"></div><button type="button" class="sp-filter-apply" title="${t("Använd filtret på tabellen", "Apply the filter to the table")}">${t("Använd", "Apply")}</button></div>
       <div class="sp-filter-ways" hidden></div>
       <div class="sp-filter-notes" hidden></div>
       <label class="sp-filter-label">${t("Frågan (IfcOpenShells selector, som mallens B1)", "The query (IfcOpenShell's selector, as the template's B1)")}</label>
       <textarea class="sp-filter-text" rows="2" spellcheck="false"></textarea>
-      <div class="sp-filter-actions"><span class="sp-filter-error"></span><span class="sp-grow"></span><button type="button" class="sp-filter-clear" hidden title="${t("Ta bort klassens filter: alla dess element igen", "Take the class's filter away: all its elements again")}">${t("Rensa filter", "Clear filter")}</button><button type="button" class="sp-filter-apply">${t("Använd", "Apply")}</button></div>
+      <div class="sp-filter-actions"><span class="sp-filter-error"></span><span class="sp-grow"></span><button type="button" class="sp-filter-clear" hidden title="${t("Ta bort klassens filter: alla dess element igen", "Take the class's filter away: all its elements again")}">${t("Rensa filter", "Clear filter")}</button></div>
     </div>
     <div class="sp-bar sp-pickbar" hidden>
       <span class="sp-pick"></span>
@@ -173,7 +183,7 @@ const $ = (selector) => app.querySelector(selector);
  * key in the list (MALL + name), each as readMall gave it - kept, so that one
  * set up once is there for every model after.
  */
-let kept = { class: null, onlySheet: true, checked: [], layouts: {}, split: null, malls: {}, lookups: defaultLookups() };
+let kept = { class: null, onlySheet: true, checked: [], layouts: {}, split: null, malls: {}, lookups: defaultLookups(), rules: keptRules(undefined), globalFilter: "" };
 
 /**
  * The lookups kept (lookup.js) as they can be used: those whole, and
@@ -206,7 +216,7 @@ function restore(value) {
   if (!value || typeof value !== "object") {
     return;
   }
-  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls: { ...(value.malls ?? {}) }, lookups: keptLookups(value.lookups) };
+  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls: { ...(value.malls ?? {}) }, lookups: keptLookups(value.lookups), rules: keptRules(value.rules), globalFilter: typeof value.globalFilter === "string" ? value.globalFilter : "" };
   // A BSAB table kept before there were lookups: it is opened again in Uppslag, as any other table.
   delete kept.bsab;
   checked = new Set(Array.isArray(kept.checked) ? kept.checked : []);
@@ -226,12 +236,41 @@ function restore(value) {
 // ------------------------------------------------------------------- parts
 
 const { offered, cache: appCache } = createAppCache();
+/**
+ * Out of the app, an IFC opened from the disk is kept converted in the browser
+ * (browser-cache.js) and opened again by itself when the page is (LOCAL_KEY):
+ * no new conversion on a reload. What the app (or the bench's ?model=) offers
+ * is the app's cache, as before.
+ */
+const browserCache = webview ? null : createBrowserCache();
+const LOCAL_KEY = "modellvisaren.sheet.models";
+const modelCache = browserCache ? {
+  get: (key) => (offered.has(key) ? appCache.get(key) : browserCache.get(key)),
+  put: (key, bytes) => (offered.has(key) ? appCache.put(key, bytes) : browserCache.put(key, bytes)),
+  drop: (key) => (offered.has(key) ? undefined : browserCache.drop(key)),
+} : appCache;
+/** The IFCs opened from the disk, `[{ key, name }]`, as kept for the next time the page opens. */
+function localModels() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LOCAL_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((one) => one && typeof one.key === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function keepLocalModels(list) {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
+  } catch {
+    // No storage: nothing is opened again.
+  }
+}
 
 const viewer = createViewer(document.getElementById("viewer"), {
   assets: "./",
   lang,
   theme: app.dataset.theme,
-  cache: appCache,
+  cache: modelCache,
   // The page colours what is lit and what is checked itself.
   drawSelection: false,
   progress: !webview,
@@ -366,9 +405,11 @@ let sheetInfo = null;
  * one row of it is called (`unit`), how many elements it had when it was read
  * (`count`), and every row of it.
  */
-const NOTHING = () => ({ key: null, name: "", unit: "", count: 0, classes: null, rows: [], byGuid: new Map(), mall: null });
+const NOTHING = () => ({ key: null, name: "", unit: "", count: 0, classes: null, rows: [], byGuid: new Map(), mall: null, check: null, globalLeft: 0, globalError: null });
 let current = NOTHING();
 let reading = 0;
+/** What `viewer.readClass` gave, by class, for the models open (`models`: their ids): read once while they are. */
+let readCache = { models: "", items: new Map() };
 /** What is lit: `{ column, value, guids, guid }`, or null. */
 let pick = null;
 /** The views the app has open (`panes`). The sheet's also needs a sheet to show. */
@@ -571,7 +612,9 @@ function choices() {
     }
     return { key, name: mall.name, count: asked.reduce((sum, c) => sum + c.count, 0), classes: asked, mall };
   }).sort((a, b) => a.name.localeCompare(b.name, "sv"));
-  return [...whole, ...classes, ...malls];
+  // The model check: every class, its rules over them (check.js). A tab, not a choice of the list.
+  const check = classes.length === 0 ? [] : [{ key: CHECK, name: t("Modellkontroll", "Model check"), count: classes.reduce((sum, c) => sum + c.count, 0), classes, check: true }];
+  return [...whole, ...classes, ...malls, ...check];
 }
 
 function refreshClasses() {
@@ -584,7 +627,7 @@ function refreshClasses() {
   // the whole building - is read at once.
   const malls = classes.filter((c) => c.mall);
   select.innerHTML = (classes.length === 0 ? `<option value="">${t("Välj IFC-klass…", "Choose IFC class…")}</option>` : "")
-    + classes.filter((c) => !c.mall).map(option).join("")
+    + classes.filter((c) => !c.mall && !c.check).map(option).join("")
     + (malls.length > 0 ? `<optgroup label="${t("Mallar", "Templates")}">${malls.map(option).join("")}</optgroup>` : "");
   select.disabled = classes.length === 0;
   $(".sp-model-hint").hidden = viewer.getModels().length > 0 || opening > 0;
@@ -611,6 +654,12 @@ function emptyText() {
   }
   if (!current.key) {
     return t("Välj en IFC-klass ovan.", "Choose an IFC class above.");
+  }
+  if (current.check) {
+    const on = current.check.results.length;
+    return on === 0
+      ? t("Ingen regel är på: lägg till eller slå på en regel ovan.", "No rule is on: add or turn on a rule above.")
+      : t(`Inga brister: alla ${current.check.drawn.length} kontrollerade element klarar ${current.check.rule ? "regeln" : "reglerna"}.`, `No failures: all ${current.check.drawn.length} elements checked pass ${current.check.rule ? "the rule" : "the rules"}.`);
   }
   if (current.problem) {
     return t(`Mallens fråga kan inte följas här: ${current.problem}`, `The template's query cannot be followed here: ${current.problem}`);
@@ -639,8 +688,9 @@ async function readClass(found) {
   const mine = ++reading;
   const whole = found.key === WHOLE;
   const mall = found.mall ?? null;
-  // Of several classes: the whole building, or what a mall's query asks for. Every row then says its class.
-  const several = whole || Boolean(mall);
+  const checking = Boolean(found.check);
+  // Of several classes: the whole building, what a mall's query asks for, or the model check. Every row then says its class.
+  const several = whole || Boolean(mall) || checking;
   current = {
     ...NOTHING(),
     key: found.key,
@@ -653,7 +703,7 @@ async function readClass(found) {
     mall,
   };
   kept.class = found.key;
-  if (!mall) {
+  if (!mall && !checking) {
     // The tab of the classes goes back to this one.
     kept.lastClass = found.key;
   }
@@ -665,14 +715,27 @@ async function readClass(found) {
   const classNames = new Map(viewer.getClasses().map((c) => [c.key, c.name]));
   const builder = tableBuilder({ classes: several ? classNames : null, lookups: kept.lookups });
   let before = 0;
+  // What was read of a class is kept while the same models are open: another tab of the same classes (the whole
+  // building, the model check, a mall) is made from it at once, not read again (user, 2026-11-19: "tog skitlång tid").
+  const models = viewer.getModels().map((model) => model.id).join(",");
+  if (readCache.models !== models) {
+    readCache = { models, items: new Map() };
+  }
   for (const one of several ? found.classes : [found]) {
-    const items = await viewer.readClass(one.key, {
-      progress: (done) => {
-        if (mine === reading) {
-          $(".sp-count").textContent = t(`läser ${before + done} av ${found.count}`, `reading ${before + done} of ${found.count}`);
-        }
-      },
-    });
+    let items = readCache.items.get(one.key);
+    if (!items) {
+      items = await viewer.readClass(one.key, {
+        progress: (done) => {
+          if (mine === reading) {
+            $(".sp-count").textContent = t(`läser ${before + done} av ${found.count}`, `reading ${before + done} of ${found.count}`);
+          }
+        },
+      });
+      if (mine !== reading) {
+        return;
+      }
+      readCache.items.set(one.key, items);
+    }
     if (mine !== reading) {
       return;
     }
@@ -680,11 +743,22 @@ async function readClass(found) {
     before += one.count;
   }
   let built = builder.table();
+  // The global filter first: what it selects is in no table, no mall and no check (check.js withoutGlobal).
+  const globalCtx = contextOf(built.columns, { classNames });
+  const global = withoutGlobal(kept.globalFilter, built.rows, globalCtx);
+  built = { columns: built.columns, rows: global.rows };
+  current.globalLeft = global.left;
+  current.globalError = global.error;
   let layout = kept.layouts[found.key] ?? (whole ? wholeLayout(built.columns, built.rows) : undefined);
+  if (checking) {
+    current.check = { all: built.rows, drawn: [], columns: built.columns, ctx: globalCtx, results: [], rule: null, onlyFails: false };
+    await showCheck();
+    return;
+  }
   if (mall) {
     // The rows the mall's query selects, and its columns, types and formats over them (selector.js, mall.js).
     try {
-      const ctx = contextOf(built.columns, { classNames });
+      const ctx = globalCtx;
       const rows = selectRows(readQuery(mall.query), built.rows, ctx);
       const set = tableFromMall(mall, { columns: built.columns, rows }, ctx);
       built = { columns: set.columns, rows };
@@ -778,7 +852,9 @@ function roomsOfBox() {
  * Returns the GlobalIds the table lists (null: everything).
  */
 async function showModel() {
-  const guids = current.key ? listed().filter((row) => !hidden.has(row.guid)).map((row) => row.guid) : null;
+  // The model check draws every element it checked, those that fail in red (applyStates); or only those, as chosen.
+  const drawn = current.check && !current.check.onlyFails ? current.check.drawn : listed();
+  const guids = current.key ? drawn.filter((row) => !hidden.has(row.guid)).map((row) => row.guid) : null;
   const rooms = roomsOfBox();
   const around = rooms.length > 0;
   // A room is only drawn as an element when it is what the table is about: it hides the building otherwise.
@@ -807,8 +883,10 @@ function applyStates({ model = true } = {}) {
   const litOnly = mine.filter((guid) => lit.has(guid));
   const done = mine.filter((guid) => checked.has(guid) && !lit.has(guid));
   // The later a colour stands, the more it counts (model.paint): the groups' first, so what is lit or checked shows over them.
+  const failing = current.check ? mine.filter((guid) => !lit.has(guid) && !checked.has(guid)) : [];
   viewer.setGuidColours([
     ...groupColours,
+    ...(failing.length > 0 ? [{ guids: failing, colour: FAIL }] : []),
     ...(done.length > 0 ? [{ guids: done, colour: CHECKED }] : []),
     ...(litOnly.length > 0 ? [{ guids: litOnly, colour: LIT }] : []),
   ]).catch(report);
@@ -888,8 +966,8 @@ async function openMall(file, select = true) {
     const unread = unreadOf(parsed);
     if (unread.length > 0) {
       throw new Error(t(
-        `Mallens fråga ber om det tabellen inte har att gå på (${unread.join("; ")}): material, klassificering, plats, grupp och förälder jämförs inte här. Frågan: ${mall.query}`,
-        `The template's query asks for what the table has nothing to go on for (${unread.join("; ")}): material, classification, location, group and parent are not compared here. The query: ${mall.query}`,
+        `Mallens fråga ber om det tabellen inte har att gå på (${unread.join("; ")}): klassificering, plats, grupp och förälder jämförs inte här. Frågan: ${mall.query}`,
+        `The template's query asks for what the table has nothing to go on for (${unread.join("; ")}): classification, location, group and parent are not compared here. The query: ${mall.query}`,
       ));
     }
     const key = `${MALL}${mall.name}`;
@@ -969,12 +1047,18 @@ function renderTabs() {
   const bar = $(".sp-tabs");
   const malls = Object.entries(kept.malls ?? {}).sort(([, a], [, b]) => a.name.localeCompare(b.name, "sv"));
   bar.hidden = false;
-  const onMall = Boolean(kept.malls[current.key ?? kept.class]);
+  const onMall = Boolean(kept.malls[current.key ?? kept.class]) || (current.key ?? kept.class) === CHECK;
   const tab = (key, label, title, on, removable) => `<span class="sp-tab${on ? " sp-tab-on" : ""}" role="tab" aria-selected="${on}" data-tab="${escapeHtml(key)}" title="${escapeHtml(title)}">`
     + `<span class="sp-tab-name">${escapeHtml(label)}</span>`
     + (removable ? `<button type="button" class="sp-tab-close" data-tab-close="${escapeHtml(key)}" title="${t("Ta bort mallen", "Remove the template")}">×</button>` : "")
     + "</span>";
   bar.innerHTML = tab("", t("Klasser", "Classes"), t("Tabellen som den väljs i listan: en klass, eller hela byggnaden", "The table as chosen in the list: a class, or the whole building"), !onMall, false)
+    + (() => {
+      const fails = current.check ? new Set(current.check.results.flatMap((r) => r.failing.map((row) => row.guid))).size : null;
+      const label = t("Modellkontroll", "Model check") + (fails === null ? "" : ` (${fails})`);
+      return tab(CHECK, label, t("Regler för vad modellen ska ha: det som saknas listas och färgas rött i 3D", "Rules for what the model must have: what is missing is listed and coloured red in 3D"), (current.key ?? kept.class) === CHECK, false)
+        .replace('<span class="sp-tab-name">', '<span class="sp-tab-check" aria-hidden="true">✓</span><span class="sp-tab-name">');
+    })()
     + malls.map(([key, mall]) => {
       const warn = mall.notes?.length > 0 ? `<span class="sp-tab-warn" aria-hidden="true">!</span>` : "";
       const title = [mall.name, mall.query, ...(mall.notes ?? []).map((note) => `• ${note}`)].join("\n");
@@ -1039,6 +1123,13 @@ function filterOf(key) {
   if (!key) {
     return null;
   }
+  if (key === GLOBAL) {
+    return { kind: "global", name: t("Globalt filter (döljs överallt)", "Global filter (hidden everywhere)"), query: kept.globalFilter ?? "", base: "", notes: [] };
+  }
+  if (key.startsWith(RULE)) {
+    const rule = kept.rules.find((one) => one.id === key.slice(RULE.length));
+    return rule ? { kind: "rule", name: t(`Regel · ${rule.name}`, `Rule · ${rule.name}`), query: rule.query, base: "", notes: [], rule } : null;
+  }
   const mall = kept.malls[key];
   if (mall) {
     return { kind: "mall", name: mall.name, query: mall.query, base: "", notes: mall.notes };
@@ -1048,16 +1139,16 @@ function filterOf(key) {
   return { kind: "class", name: found?.name ?? current.name, query: kept.filters?.[key] ?? base, base, notes: [] };
 }
 
-function renderFilter() {
+function renderFilter(key = current.key) {
   const panel = $(".sp-filter");
-  const mall = filterOf(current.key);
+  const mall = filterOf(key);
   if (!mall) {
     panel.hidden = true;
     return;
   }
-  panel.dataset.key = current.key;
-  $(".sp-filter-title").textContent = t(`Filter · ${mall.name}`, `Filter · ${mall.name}`);
-  $(".sp-filter-clear").hidden = mall.kind !== "class" || !kept.filters?.[current.key];
+  panel.dataset.key = key;
+  $(".sp-filter-title").textContent = mall.kind === "global" || mall.kind === "rule" ? mall.name : t(`Filter · ${mall.name}`, `Filter · ${mall.name}`);
+  $(".sp-filter-clear").hidden = mall.kind === "global" ? !kept.globalFilter : mall.kind !== "class" || !kept.filters?.[key];
   let ways = "";
   try {
     const parsed = readQuery(mall.query);
@@ -1147,14 +1238,17 @@ function renderBuilder() {
         }
       }
       const comparable = "cmp" in facet;
-      return `<div class="sp-fb-row" data-f="${f}">
+      // The conditions of a group must all hold: said between them, so that "or" is looked for where it is (user, 2026-12-01).
+      const and = group.facets.slice(0, f).some((other) => other.kind !== "entity")
+        ? `<button type="button" class="sp-fb-and" data-split title="${t("Båda villkoren måste gälla. Klicka för ELLER: det ena eller det andra", "Both conditions must hold. Click for OR: one or the other")}">${t("och", "and")}</button>` : "";
+      return `<div class="sp-fb-row" data-f="${f}">${and}
         <span class="sp-fb-field" title="${escapeHtml(fieldLabel(facet))}">${escapeHtml(fieldLabel(facet))}</span>
         ${comparable ? `<select data-cmp>${ops(facet.cmp)}</select>
         <input type="text" data-value spellcheck="false"${list} value="${escapeHtml(valueInput(facet.value))}" placeholder="${t("värde", "value")}" />` : `<span class="tb-muted">${escapeHtml(facet.guid ?? "")}</span>`}
         <button type="button" data-remove-facet title="${t("Ta bort villkoret", "Remove the condition")}">×</button>
       </div>`;
     }).join("");
-    return `${g > 0 ? `<div class="sp-fb-or">${t("eller", "or")}</div>` : ""}<div class="sp-fb-group" data-g="${g}">
+    return `${g > 0 ? `<button type="button" class="sp-fb-or" data-join="${g}" title="${t("Det ena eller det andra. Klicka för OCH: villkoren läggs ihop med gruppen ovan och måste båda gälla", "One or the other. Click for AND: the conditions join the group above and must both hold")}">${t("eller", "or")}</button>` : ""}<div class="sp-fb-group" data-g="${g}">
       <div class="sp-fb-classes"><span class="sp-fb-label">${t("Klass", "Class")}</span>${chips}
         <select data-add-class><option value="">${t("+ klass…", "+ class…")}</option>${classes.map((c) => `<option>${escapeHtml(c)}</option>`).join("")}<option value="IfcElement">IfcElement (${t("alla", "all")})</option></select>
         ${groups.length > 1 ? `<span class="tb-grow"></span><button type="button" class="sp-fb-drop-group" data-remove-group title="${t("Ta bort gruppen", "Remove the group")}">${t("Ta bort gruppen", "Remove the group")}</button>` : ""}
@@ -1181,27 +1275,56 @@ function builderChanged(groups, redraw = true) {
   }
 }
 
-/** A condition on the table's column `key` into group `g`: its value the picked element's, where one is picked. */
-function addCondition(g, key) {
-  const column = table.allColumns.find((c) => c.key === key);
+/** The picked element's value in column `key`: in the table's rows, else in what the properties panel shows. */
+function pickedValue(key) {
+  if (!pick?.guid) {
+    return undefined;
+  }
+  const value = current.byGuid.get(pick.guid)?.values[key];
+  return value === undefined || value === null || value === "" ? undefined : value;
+}
+
+/**
+ * The condition the column `key` makes (`{ facet, said }`, or `{ error }`):
+ * its value `given` (what the properties panel showed where it was dragged
+ * from), else the picked element's. The column is the table's, or one of the
+ * picked element's the properties panel shows.
+ */
+function conditionFor(key, given) {
+  const column = table.allColumns.find((c) => c.key === key) ?? propsColumns.find((c) => c.key === key);
   if (column && (column.kind === "lookup" || column.kind === "bip")) {
-    addLookupCondition(g, column);
-    return;
+    return lookupConditionFor(column, given);
   }
   const field = fieldOf(column);
   if (!field || field.kind === "entity") {
-    $(".sp-filter-error").textContent = column
-      ? t(`${column.group} · ${column.name} kan inte filtreras på i frågan (bara egenskaper, IFC-attribut och typ)`, `${column.group} · ${column.name} cannot be filtered on in the query (only properties, IFC attributes and the type)`)
-      : t("Den egenskapen finns inte i tabellen", "The table has no such property");
+    return {
+      error: column
+        ? t(`${column.group} · ${column.name} kan inte filtreras på i frågan (bara egenskaper, IFC-attribut, typ och material)`, `${column.group} · ${column.name} cannot be filtered on in the query (only properties, IFC attributes, the type and the material)`)
+        : t("Den egenskapen finns inte i tabellen", "The table has no such property"),
+    };
+  }
+  const picked = given !== undefined && given !== null && given !== "" ? given : pickedValue(key);
+  return { facet: { ...field, cmp: "=", value: { str: picked === undefined || picked === null ? "" : String(picked) } }, said: null };
+}
+
+/**
+ * A condition on the column `key` into the builder at group `g` - as "or"
+ * (query-edit.js withCondition): a group of its own after it, where that
+ * group has a condition already.
+ */
+function addCondition(g, key, given) {
+  const made = conditionFor(key, given);
+  if (made.error) {
+    $(".sp-filter-error").textContent = made.error;
     return;
   }
-  const picked = pick?.guid ? current.byGuid.get(pick.guid)?.values[key] : undefined;
-  const groups = builderGroups();
-  const group = groups[Math.max(0, Math.min(g, groups.length - 1))] ?? (groups[0] = { facets: [] });
-  group.facets.push({ ...field, cmp: "=", value: { str: picked === undefined || picked === null ? "" : String(picked) } });
+  const { groups, at } = withCondition(builderGroups(), g, made.facet);
   builderChanged(groups);
+  if (made.said) {
+    $(".sp-filter-error").textContent = made.said;
+  }
   // The value to be written next: the new row's field.
-  const rows = $(".sp-fb").querySelectorAll(`.sp-fb-group[data-g="${groups.indexOf(group)}"] .sp-fb-row input[data-value]`);
+  const rows = $(".sp-fb").querySelectorAll(`.sp-fb-group[data-g="${at}"] .sp-fb-row input[data-value]`);
   rows[rows.length - 1]?.focus();
 }
 
@@ -1209,25 +1332,20 @@ function addCondition(g, key) {
  * A condition on a column a lookup made (Benämning, Underkategori): no IFC
  * holds it, so it is said on the lookup's key in the model instead (BSABe) -
  * every key whose value is the picked element's, or the commonest one in the
- * table where none is picked (query-edit.js lookupCondition). What it became
- * is said under the builder.
+ * table where none is picked (query-edit.js lookupCondition). `{ facet, said }`
+ * - what it became - or `{ error }`.
  */
-function addLookupCondition(g, column) {
-  const say2 = (text) => {
-    $(".sp-filter-error").textContent = text;
-  };
+function lookupConditionFor(column, given) {
   const bip = column.kind === "bip";
   const lookup = kept.lookups.find((one) => (bip ? one.builtin === "bip" : !one.builtin && one.name === column.group));
   if (!lookup) {
-    say2(t(`Uppslaget för ${column.group} finns inte längre`, `The lookup of ${column.group} is gone`));
-    return;
+    return { error: t(`Uppslaget för ${column.group} finns inte längre`, `The lookup of ${column.group} is gone`) };
   }
   const modelKey = lookup.modelKey ?? bipSource(table.allColumns)?.bsabe ?? null;
   const keyColumn = table.allColumns.find((c) => c.key === modelKey);
   const field = fieldOf(keyColumn);
   if (!field || field.kind === "entity") {
-    say2(t(`${column.name} slås upp på en kolumn som frågan inte kan fråga efter`, `${column.name} is looked up on a column the query cannot ask for`));
-    return;
+    return { error: t(`${column.name} slås upp på en kolumn som frågan inte kan fråga efter`, `${column.name} is looked up on a column the query cannot ask for`) };
   }
   // The lookup's keys and their values in the column dropped.
   let entries;
@@ -1242,7 +1360,7 @@ function addLookupCondition(g, column) {
     base = Boolean(lookup.base);
   }
   // The value: the picked element's, else the commonest in the table.
-  let text = pick?.guid ? current.byGuid.get(pick.guid)?.values[column.key] : undefined;
+  let text = given !== undefined && given !== null && given !== "" ? given : pickedValue(column.key);
   if (text === undefined || text === null || text === "") {
     const counts = new Map();
     for (const row of current.rows) {
@@ -1254,22 +1372,19 @@ function addLookupCondition(g, column) {
     text = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
   }
   if (text === undefined) {
-    say2(t(`Inget element i tabellen har ${column.name}: välj ett element med värdet först`, `No element in the table has ${column.name}: pick an element with the value first`));
-    return;
+    return { error: t(`Inget element i tabellen har ${column.name}: välj ett element med värdet först`, `No element in the table has ${column.name}: pick an element with the value first`) };
   }
   const made = lookupCondition(entries, "=", String(text), base);
   if (made.error) {
-    say2(t(`${column.name} = "${text}": ingen nyckel i uppslaget har det värdet`, `${column.name} = "${text}": no key of the lookup has that value`));
-    return;
+    return { error: t(`${column.name} = "${text}": ingen nyckel i uppslaget har det värdet`, `${column.name} = "${text}": no key of the lookup has that value`) };
   }
-  const groups = builderGroups();
-  const group = groups[Math.max(0, Math.min(g, groups.length - 1))] ?? (groups[0] = { facets: [] });
-  group.facets.push({ ...field, cmp: made.cmp, value: made.value });
-  builderChanged(groups);
-  say2(t(
-    `${column.name} = "${text}" blev ${fieldLabel(field)} = ${made.keys.join(", ")}${bip ? " (bipkoder.se: koderna med den typen, utan att se på TypeID)" : ""}. Klicka Använd.`,
-    `${column.name} = "${text}" became ${fieldLabel(field)} = ${made.keys.join(", ")}${bip ? " (bipkoder.se: the codes with that type, without looking at the TypeID)" : ""}. Click Apply.`,
-  ));
+  return {
+    facet: { ...field, cmp: made.cmp, value: made.value },
+    said: t(
+      `${column.name} = "${text}" blev ${fieldLabel(field)} = ${made.keys.join(", ")}${bip ? " (bipkoder.se: koderna med den typen, utan att se på TypeID)" : ""}. Klicka Använd.`,
+      `${column.name} = "${text}" became ${fieldLabel(field)} = ${made.keys.join(", ")}${bip ? " (bipkoder.se: the codes with that type, without looking at the TypeID)" : ""}. Click Apply.`,
+    ),
+  };
 }
 
 $(".sp-fb").addEventListener("change", (event) => {
@@ -1305,7 +1420,13 @@ $(".sp-fb").addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   const groups = builderGroups();
   const g = Number(target?.closest("[data-g]")?.dataset.g ?? -1);
-  if (target?.closest("[data-remove-facet]")) {
+  if (target?.closest("[data-split]")) {
+    // OCH -> ELLER: the group parted at this condition.
+    builderChanged(splitAt(groups, g, Number(target.closest("[data-f]").dataset.f)));
+  } else if (target?.closest("[data-join]")) {
+    // ELLER -> OCH: the group's conditions joined to the one above.
+    builderChanged(joinUp(groups, Number(target.closest("[data-join]").dataset.join)));
+  } else if (target?.closest("[data-remove-facet]")) {
     groups[g].facets.splice(Number(target.closest("[data-f]").dataset.f), 1);
     builderChanged(groups);
   } else if (target?.closest("[data-remove-group]")) {
@@ -1351,7 +1472,7 @@ filterPanel.addEventListener("drop", (event) => {
     marked.classList.remove("sp-fb-drop");
   }
   const group = event.target instanceof Element ? event.target.closest(".sp-fb-group") : null;
-  addCondition(group ? Number(group.dataset.g) : 0, data.key);
+  addCondition(group ? Number(group.dataset.g) : 0, data.key, data.value);
 });
 // The text changed by hand: the builder drawn from it again, once it reads.
 let textTimer = 0;
@@ -1365,17 +1486,53 @@ async function applyFilter() {
   const key = $(".sp-filter").dataset.key;
   const mall = filterOf(key);
   const text = $(".sp-filter-text").value.trim();
-  if (!mall || (!text && mall.kind === "mall")) {
+  if (!mall || (!text && (mall.kind === "mall" || mall.kind === "rule"))) {
     return;
   }
   try {
     const unread = text ? unreadOf(readQuery(text)) : [];
     if (unread.length > 0) {
-      throw new Error(t(`Tabellen kan inte jämföra ${unread.join("; ")} (material, klassificering, plats, grupp och förälder)`,
-        `The table cannot compare ${unread.join("; ")} (material, classification, location, group and parent)`));
+      throw new Error(t(`Tabellen kan inte jämföra ${unread.join("; ")} (klassificering, plats, grupp och förälder)`,
+        `The table cannot compare ${unread.join("; ")} (classification, location, group and parent)`));
     }
   } catch (error) {
     $(".sp-filter-error").textContent = String(error?.message ?? error);
+    return;
+  }
+  if (mall.kind === "global" || mall.kind === "rule") {
+    if (mall.kind === "global") {
+      kept.globalFilter = text;
+    } else {
+      kept.rules = kept.rules.map((rule) => (rule.id === mall.rule.id ? { ...rule, query: text } : rule));
+    }
+    save();
+    renderFilter(key);
+    if (mall.kind === "rule" && current.check) {
+      // The rows are as they were: the rules are run over them again.
+      await showCheck();
+    } else {
+      hidden = new Set();
+      const found = choices().find((c) => c.key === current.key);
+      if (found) {
+        await readClass(found);
+      }
+    }
+    // None hidden by several conditions in one group: most likely an "or" said as "and".
+    const anded = (() => {
+      try {
+        return readQuery(text).lists.some((list) => list.facets.filter((facet) => facet.kind !== "entity").length > 1);
+      } catch {
+        return false;
+      }
+    })();
+    if (mall.kind === "global" && current.globalLeft === 0 && anded) {
+      $(".sp-filter-error").textContent = t(
+        "Inget element har alla villkoren på en gång. Ska det ena eller det andra döljas: lägg dem i var sin grupp med + Eller: en grupp till.",
+        "No element meets every condition at once. To hide one or the other: put them in a group each with + Or: another group.");
+    }
+    say(mall.kind === "global"
+      ? t(`Globalt filter: ${current.globalLeft} element dolda`, `Global filter: ${current.globalLeft} elements hidden`)
+      : t(`Regeln ${mall.rule.name} är ändrad`, `The rule ${mall.rule.name} is changed`), text);
     return;
   }
   if (mall.kind === "mall") {
@@ -1398,6 +1555,214 @@ async function applyFilter() {
   renderFilter();
   say(t(`Filtret för ${mall.name} är ändrat: ${current.rows.length} element`, `The filter of ${mall.name} is changed: ${current.rows.length} elements`), text);
 }
+
+// ------------------------------------------------------------ Modellkontroll
+
+/** The column the model check adds: the rules each element fails. */
+const CHECK_COLUMN = columnKey("Kontroll", "Brister");
+
+/**
+ * The model check's tab (check.js), its rows read (readClass): the rules that
+ * are on run over every element, and the table made of those that fail - one
+ * rule's, where one is chosen in the panel, else any rule's - with a column
+ * saying which rules each fails, grouped on it. The model draws every element
+ * checked, the failing ones red (applyStates), or only those.
+ */
+async function showCheck() {
+  const check = current.check;
+  if (!check) {
+    return;
+  }
+  check.results = checkRules(kept.rules, check.all, check.ctx);
+  if (check.rule && !check.results.some((r) => r.rule.id === check.rule)) {
+    check.rule = null;
+  }
+  const failures = failuresOf(check.results, check.rule);
+  const checkedRows = new Set(check.results.filter((r) => !check.rule || r.rule.id === check.rule).flatMap((r) => r.checked));
+  check.drawn = checkedRows.size > 0 ? check.all.filter((row) => checkedRows.has(row)) : check.all;
+  const column = { key: CHECK_COLUMN, group: "Kontroll", name: t("Brister", "Failures"), kind: "check" };
+  const rows = check.all
+    .filter((row) => failures.has(row.guid))
+    .map((row) => ({ ...row, values: { ...row.values, [CHECK_COLUMN]: failures.get(row.guid).join(", ") } }));
+  const columns = [column, ...check.columns];
+  const layout = kept.layouts[CHECK] ?? { ...wholeLayout(columns, rows), groupBy: [CHECK_COLUMN] };
+  current.rows = rows;
+  current.columns = columns;
+  current.byGuid = new Map(rows.map((row) => [row.guid, row]));
+  pick = null;
+  await placeRows();
+  table.setData({ columns, rows: listed(), unit: current.unit, layout, emptyText: emptyText() });
+  props?.refresh({ shown: table.shownKeys, known: table.knownKeys });
+  renderCheck();
+  await applyRows();
+}
+
+/** The columns a rule can be made on: what the query can ask for (query-edit.js fieldOf), but the class. */
+const ruleFields = () => table.allColumns.filter((c) => fieldOf(c) && fieldOf(c).kind !== "entity");
+
+/** The check's panel: its rules, each with what it found; one clicked is the table's. */
+function renderCheck() {
+  const box = $(".sp-check");
+  const check = current.check;
+  if (!check) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const failingAll = new Set(check.results.flatMap((r) => r.failing.map((row) => row.guid))).size;
+  const resultOf = new Map(check.results.map((r) => [r.rule.id, r]));
+  const number = (n) => n.toLocaleString("sv-SE");
+  const rules = kept.rules.map((rule) => {
+    const result = resultOf.get(rule.id);
+    let verdict;
+    if (!rule.on) {
+      verdict = `<span class="sp-rule-result sp-rule-idle">${t("av", "off")}</span>`;
+    } else if (result?.error) {
+      verdict = `<span class="sp-rule-result sp-rule-error" title="${escapeHtml(result.error)}">! ${t("kan inte följas", "cannot be followed")}</span>`;
+    } else if (result && result.failing.length > 0) {
+      verdict = `<span class="sp-rule-result sp-rule-fail">✗ ${number(result.failing.length)} ${t("av", "of")} ${number(result.checked.length)}</span>`;
+    } else {
+      verdict = `<span class="sp-rule-result sp-rule-ok">✓ ${t("alla", "all")} ${number(result?.checked.length ?? 0)}</span>`;
+    }
+    return `<div class="sp-rule${check.rule === rule.id ? " sp-rule-chosen" : ""}${rule.on ? "" : " sp-rule-off"}" data-rule="${escapeHtml(rule.id)}" title="${t("Klicka för att bara visa regelns brister", "Click to show only this rule's failures")}">
+      <input type="checkbox" data-rule-on${rule.on ? " checked" : ""} title="${t("Regeln på eller av", "The rule on or off")}" />
+      <input type="text" class="sp-rule-name" value="${escapeHtml(rule.name)}" spellcheck="false" title="${t("Regelns namn", "The rule's name")}" />
+      <code class="sp-rule-query" title="${escapeHtml(rule.query)}">${escapeHtml(rule.query)}</code>
+      ${verdict}
+      <button type="button" data-rule-edit title="${t("Ändra regeln i filterbyggaren: klasserna är vad som kontrolleras, villkoren vad de ska uppfylla", "Change the rule in the filter builder: the classes are what is checked, the conditions what they must meet")}">${t("Redigera", "Edit")}</button>
+      <button type="button" data-rule-remove title="${t("Ta bort regeln", "Remove the rule")}">×</button>
+    </div>`;
+  }).join("");
+  box.innerHTML = `<div class="sp-check-head">
+      <strong>${t("Modellkontroll", "Model check")}</strong>
+      <span class="sp-check-sum${check.rule === null ? " sp-rule-chosen" : ""}" data-rule-all title="${t("Visa brister mot alla regler", "Show failures against every rule")}">${t(`${number(check.all.length)} element · ${number(failingAll)} med brister`, `${number(check.all.length)} elements · ${number(failingAll)} with failures`)}</span>
+      <span class="sp-grow"></span>
+      <label class="sp-check-only" title="${t("Annars visas allt som kontrolleras, bristerna röda", "Else everything checked is shown, the failures red")}"><input type="checkbox"${check.onlyFails ? " checked" : ""} /> ${t("Bara brister i 3D", "Only failures in 3D")}</label>
+      <select class="sp-check-add" title="${t("En regel att egenskapen ska vara ifylld på alla element", "A rule that the property is filled in on every element")}"><option value="">${t("+ Regel: ifylld…", "+ Rule: filled in…")}</option>${ruleFields().map((c) => `<option value="${escapeHtml(c.key)}">${escapeHtml(`${c.group} · ${c.name}`)}</option>`).join("")}</select>
+      <button type="button" class="sp-check-new" title="${t("En egen regel, byggd som ett filter", "A rule of your own, built as a filter")}">${t("+ Egen regel", "+ Own rule")}</button>
+    </div>
+    <div class="sp-check-rules">${rules || `<div class="sp-fb-note">${t("Inga regler. Lägg till en ovan, eller dra hit en egenskap.", "No rules. Add one above, or drag a property here.")}</div>`}</div>
+    <div class="sp-fb-hint">${t("Dra hit en egenskap från panelen eller en kolumnrubrik: en regel att den ska vara ifylld.", "Drag a property here from the panel or a column's header: a rule that it is filled in.")}</div>`;
+}
+
+/** The rules changed: kept, and run again. */
+function rulesChanged(rules) {
+  kept.rules = rules;
+  save();
+  return showCheck();
+}
+
+/** A rule that the column `key` is filled in. */
+function addFilledRule(key) {
+  const column = table.allColumns.find((c) => c.key === key);
+  const field = column ? fieldOf(column) : null;
+  if (!field || field.kind === "entity") {
+    note(column
+      ? t(`${column.group} · ${column.name} kan inte vara en regel (bara egenskaper, IFC-attribut, typ och material)`, `${column.group} · ${column.name} cannot be a rule (only properties, IFC attributes, the type and the material)`)
+      : t("Den egenskapen finns inte i tabellen", "The table has no such property"));
+    return;
+  }
+  const label = column.group === ATTRIBUTES ? column.name : `${column.group}.${column.name}`;
+  const rule = filledRule(field, label, kept.rules);
+  if (kept.rules.some((one) => one.query === rule.query)) {
+    note(t(`Regeln finns redan: ${rule.name}`, `The rule is there already: ${rule.name}`));
+    return;
+  }
+  void rulesChanged([...kept.rules, rule]);
+}
+
+const checkBox = $(".sp-check");
+checkBox.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target || !current.check) {
+    return;
+  }
+  const row = target.closest("[data-rule]");
+  const id = row?.dataset.rule;
+  if (target.closest("[data-rule-edit]")) {
+    $(".sp-filter").hidden = false;
+    renderFilter(RULE + id);
+    return;
+  }
+  if (target.closest("[data-rule-remove]")) {
+    const rule = kept.rules.find((one) => one.id === id);
+    if (rule && confirm(t(`Ta bort regeln ${rule.name}?`, `Remove the rule ${rule.name}?`))) {
+      if ($(".sp-filter").dataset.key === RULE + id) {
+        $(".sp-filter").hidden = true;
+      }
+      void rulesChanged(kept.rules.filter((one) => one.id !== id));
+    }
+    return;
+  }
+  if (target.closest(".sp-check-new")) {
+    const rule = { id: newRuleId(kept.rules), name: t("Ny regel", "New rule"), query: "IfcElement", on: true };
+    void rulesChanged([...kept.rules, rule]).then(() => {
+      $(".sp-filter").hidden = false;
+      renderFilter(RULE + rule.id);
+    });
+    return;
+  }
+  if (target.closest("[data-rule-all]")) {
+    current.check.rule = null;
+    void showCheck();
+    return;
+  }
+  if (row && !target.closest("input, button")) {
+    // A rule clicked: only its failures; clicked again, every rule's.
+    current.check.rule = current.check.rule === id ? null : id;
+    void showCheck();
+  }
+});
+checkBox.addEventListener("change", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target || !current.check) {
+    return;
+  }
+  const id = target.closest("[data-rule]")?.dataset.rule;
+  if (target.matches("[data-rule-on]")) {
+    void rulesChanged(kept.rules.map((rule) => (rule.id === id ? { ...rule, on: target.checked } : rule)));
+  } else if (target.matches(".sp-rule-name")) {
+    const name = target.value.trim();
+    if (name) {
+      void rulesChanged(kept.rules.map((rule) => (rule.id === id ? { ...rule, name } : rule)));
+    }
+  } else if (target.matches(".sp-check-only input")) {
+    current.check.onlyFails = target.checked;
+    showModel().catch(report);
+  } else if (target.matches(".sp-check-add") && target.value) {
+    addFilledRule(target.value);
+  }
+});
+checkBox.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.matches(".sp-rule-name")) {
+    event.target.blur();
+  }
+});
+checkBox.addEventListener("dragover", (event) => {
+  if ([...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE)) {
+    event.preventDefault();
+    checkBox.classList.add("sp-fb-drop");
+  }
+});
+checkBox.addEventListener("dragleave", (event) => {
+  if (!checkBox.contains(event.relatedTarget)) {
+    checkBox.classList.remove("sp-fb-drop");
+  }
+});
+checkBox.addEventListener("drop", (event) => {
+  checkBox.classList.remove("sp-fb-drop");
+  let data = null;
+  try {
+    data = JSON.parse(event.dataTransfer.getData(DRAG_TYPE) || "null");
+  } catch {
+    // Not a column.
+  }
+  if (data?.key) {
+    event.preventDefault();
+    event.stopPropagation();
+    addFilledRule(data.key);
+  }
+});
 
 // ------------------------------------------------------------ Mät yta
 
@@ -1861,20 +2226,32 @@ function describe() {
   const count = $(".sp-count");
   // How many of the columns are shown is said when some are not: the whole building starts out with most of them hidden.
   const columns = table.columnCount < table.columnTotal ? t(`${table.columnCount} av ${table.columnTotal}`, `${table.columnCount} of ${table.columnTotal}`) : table.columnCount;
-  count.textContent = current.key
-    ? t(`${rows.length} av ${current.rows.length} ${current.unit} · ${columns} kolumner`,
-      `${rows.length} of ${current.rows.length} ${current.unit} · ${columns} columns`)
-    : "";
+  const left = current.globalLeft > 0 ? t(` · ${current.globalLeft} dolda globalt`, ` · ${current.globalLeft} hidden globally`) : "";
+  count.textContent = !current.key ? ""
+    : current.check
+      ? t(`${rows.length} brister · ${current.check.drawn.length} element kontrollerade${left}`, `${rows.length} failures · ${current.check.drawn.length} elements checked${left}`)
+      : t(`${rows.length} av ${current.rows.length} ${current.unit} · ${columns} kolumner${left}`,
+        `${rows.length} of ${current.rows.length} ${current.unit} · ${columns} columns${left}`);
   $(".sp-export").disabled = !current.key;
   $(".sp-mall-remove").hidden = !current.mall;
-  $(".sp-filter-open").hidden = !current.key;
+  $(".sp-filter-open").hidden = !current.key || Boolean(current.check);
+  const globalOn = Boolean(String(kept.globalFilter ?? "").trim());
+  $(".sp-global-open").classList.toggle("tb-on", globalOn);
+  $(".sp-global-open").textContent = globalOn ? t("Globalt filter ●", "Global filter ●") : t("Globalt filter", "Global filter");
+  $(".sp-global-open").title = globalOn
+    ? (current.globalError
+      ? t(`Det globala filtret kan inte följas: ${current.globalError}`, `The global filter cannot be followed: ${current.globalError}`)
+      : t(`Globalt filter: ${kept.globalFilter} - ${current.globalLeft ?? 0} element dolda i den här tabellen och i 3D`, `Global filter: ${kept.globalFilter} - ${current.globalLeft ?? 0} elements hidden in this table and in 3D`))
+    : t("Globalt filter: det som det väljer döljs överallt - i varje tabell, mall och kontroll, och i 3D (t.ex. BIP · OP_Skuggobjekt = Yes)", "Global filter: what it selects is hidden everywhere - in every table, template and check, and in 3D (e.g. BIP · OP_Skuggobjekt = Yes)");
+  $(".sp-check").hidden = !current.check;
   // The button says when a filter is on: a class's own, or (always) a mall's query.
   const own = Boolean(current.key && kept.filters?.[current.key]);
   $(".sp-filter-open").classList.toggle("tb-on", own);
   $(".sp-filter-open").textContent = own ? t("Filter ●", "Filter ●") : t("Filter", "Filter");
   if (!current.key) {
     $(".sp-filter").hidden = true;
-  } else if (!$(".sp-filter").hidden && $(".sp-filter").dataset.key !== current.key) {
+  } else if (!$(".sp-filter").hidden && $(".sp-filter").dataset.key !== current.key && $(".sp-filter").dataset.key !== GLOBAL
+    && !(current.check && String($(".sp-filter").dataset.key).startsWith(RULE))) {
     renderFilter();
   }
   renderTabs();
@@ -2043,6 +2420,75 @@ $(".sp-filter-open").addEventListener("click", () => {
     renderFilter();
   }
 });
+$(".sp-global-open").addEventListener("click", () => {
+  const panel = $(".sp-filter");
+  if (!panel.hidden && panel.dataset.key === GLOBAL) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  renderFilter(GLOBAL);
+});
+/**
+ * A property dropped on Globalt filter: hidden everywhere at once, as an "or"
+ * of the global filter - its value the one dragged from the properties panel
+ * (or the picked element's) - without the panel opening (user, 2026-12-01:
+ * "så man snabbt kan dölja saker").
+ */
+async function hideGlobally(key, given) {
+  const made = conditionFor(key, given);
+  if (made.error) {
+    note(made.error);
+    return;
+  }
+  if (made.facet.value?.str === "") {
+    note(t("Välj ett element och dra egenskapen från panelen till höger: dess värde är det som döljs", "Pick an element and drag the property from the panel on the right: its value is what is hidden"));
+    return;
+  }
+  let groups = [];
+  try {
+    groups = groupsOf(kept.globalFilter ?? "").groups;
+  } catch {
+    // A global filter that does not read: the new condition alone.
+  }
+  // The new condition a group of its own: every element, whatever class.
+  kept.globalFilter = queryOf([...groups, { facets: [made.facet] }]);
+  save();
+  hidden = new Set();
+  const found = choices().find((c) => c.key === current.key);
+  const before = current.globalLeft ?? 0;
+  if (found) {
+    await readClass(found);
+  }
+  if (!$(".sp-filter").hidden && $(".sp-filter").dataset.key === GLOBAL) {
+    renderFilter(GLOBAL);
+  }
+  const { text } = facetWords(made.facet);
+  say(t(`Dolt globalt: ${text} (${Math.max(0, (current.globalLeft ?? 0) - before)} element till)`, `Hidden globally: ${text} (${Math.max(0, (current.globalLeft ?? 0) - before)} more elements)`), kept.globalFilter);
+}
+const globalButton = $(".sp-global-open");
+globalButton.addEventListener("dragover", (event) => {
+  if ([...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE)) {
+    event.preventDefault();
+    event.stopPropagation();
+    globalButton.classList.add("sp-drop-target");
+  }
+});
+globalButton.addEventListener("dragleave", () => globalButton.classList.remove("sp-drop-target"));
+globalButton.addEventListener("drop", (event) => {
+  globalButton.classList.remove("sp-drop-target");
+  let data = null;
+  try {
+    data = JSON.parse(event.dataTransfer.getData(DRAG_TYPE) || "null");
+  } catch {
+    // Not a property.
+  }
+  if (data?.key) {
+    event.preventDefault();
+    event.stopPropagation();
+    void hideGlobally(data.key, data.value);
+  }
+});
 $(".sp-filter-shut").addEventListener("click", () => {
   $(".sp-filter").hidden = true;
 });
@@ -2101,13 +2547,20 @@ tablePane.addEventListener("drop", (event) => {
 let localOpened = 0;
 function openIfcs(files) {
   const ifcs = [...files].filter((f) => /\.ifc$/i.test(f.name));
+  const kept = localModels();
   for (const file of ifcs) {
     opening++;
     $(".sp-model-hint").hidden = true;
-    viewer.open({ id: `local-${++localOpened}`, name: file.name, file }).catch(() => {
+    // The same file (name, size, time) is the same conversion: read from the browser's cache, else made and kept there.
+    const key = `local:${file.name}|${file.size}|${file.lastModified}`;
+    if (!kept.some((one) => one.key === key)) {
+      kept.push({ key, name: file.name });
+    }
+    viewer.open({ id: `local-${++localOpened}`, name: file.name, file, cacheKey: key }).catch(() => {
       // Already told: the viewer's "failed" event is posted above.
     });
   }
+  keepLocalModels(kept);
   if (ifcs.length > 0) {
     refreshClasses();
     describe();
@@ -2121,7 +2574,14 @@ if (!webview) {
     event.target.value = "";
     openIfcs(files);
   });
-  $(".sp-ifc-close").addEventListener("click", () => receive({ type: "close" }));
+  $(".sp-ifc-close").addEventListener("click", () => {
+    // Closed: not opened again, and the conversions let go of.
+    for (const { key } of localModels()) {
+      void browserCache.drop(key);
+    }
+    keepLocalModels([]);
+    receive({ type: "close" });
+  });
   // IFC files dropped anywhere on the page; a workbook on the table is still a mall (above).
   window.addEventListener("dragover", (event) => {
     if (carriesFiles(event)) {
@@ -2358,6 +2818,30 @@ if (!webview) {
   }));
   const asked = query.getAll("model");
   viewer.ready.then(() => Promise.all(asked.map((url) => bench.add(url)))).catch(report);
+  // What was open from the disk last time: opened again from the browser's cache, without its IFC.
+  if (asked.length === 0) {
+    viewer.ready.then(async () => {
+      const kept = [];
+      for (const one of localModels()) {
+        if (await browserCache.has(one.key)) {
+          kept.push(one);
+        }
+      }
+      keepLocalModels(kept);
+      for (const { key, name } of kept) {
+        opening++;
+        $(".sp-model-hint").hidden = true;
+        viewer.open({ id: `local-${++localOpened}`, name, cacheKey: key }).catch(() => {
+          // The kept conversion would not load (the viewer dropped it): not opened again.
+          keepLocalModels(localModels().filter((one) => one.key !== key));
+        });
+      }
+      if (kept.length > 0) {
+        refreshClasses();
+        describe();
+      }
+    }).catch(report);
+  }
   const pdfs = query.getAll("sheet");
   if (pdfs.length > 0) {
     receive({ type: "sheets", sheets: pdfs.map((url, i) => ({ id: String(i + 1), name: decodeURIComponent(url.split("/").pop()), url })), current: "1" });

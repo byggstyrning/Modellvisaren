@@ -14,6 +14,7 @@ import { RenderedFaces } from "@thatopen/fragments";
 import { cssColour } from "./colour.js";
 import { ASSOCIATION_QUERY, ITEM_QUERY, associationIds, associationNode, describe } from "./props.js";
 import { drawnClasses } from "../filter.js";
+import { foldClasses, foldOf } from "./assembly.js";
 
 /** How far a tint moves each material's colour toward it: the look operan-pulse-portal's discipline tint had. */
 export const TINT_STRENGTH = 0.35;
@@ -154,6 +155,20 @@ export function wrapModel(model, engine) {
   }
 
   let places = null;
+  /** The assemblies (./assembly.js foldOf): known once the places are read; none until then. */
+  let fold = { partsOf: new Map(), assemblyOf: new Map() };
+  /** `ids` with the parts of those that are assemblies: what draws them. */
+  const withParts = (ids) => {
+    const out = [];
+    for (const id of ids) {
+      out.push(id);
+      const parts = fold.partsOf.get(id);
+      if (parts) {
+        out.push(...parts);
+      }
+    }
+    return out;
+  };
   async function readPlaces() {
     const where = new Map();
     const containers = new Set();
@@ -177,7 +192,10 @@ export function wrapModel(model, engine) {
       }
     };
     try {
-      walk(await model.getSpatialStructure(), "", null, null);
+      const tree = await model.getSpatialStructure();
+      walk(tree, "", null, null);
+      // A curtain wall and its parts (./assembly.js): one element, drawn by its parts.
+      fold = foldOf(tree);
     } catch (error) {
       // A model without one, or one fragments will not hand over: nothing stands anywhere.
       console.warn("spatial structure", error);
@@ -222,8 +240,10 @@ export function wrapModel(model, engine) {
     /** Draws the item `localId` as selected: in `color`, solid and from both sides. */
     async select(localId, color) {
       // A highlight does not replace what is already on the item (lib-guid-colours); unselect puts that back.
-      await clearHighlight([localId]);
-      await model.highlight([localId], solid(color));
+      // A curtain wall is lit as its parts: it has no geometry of its own.
+      const ids = withParts([localId]);
+      await clearHighlight(ids);
+      await model.highlight(ids, solid(color));
     },
 
     /**
@@ -232,9 +252,10 @@ export function wrapModel(model, engine) {
      * of the whole model would take the others' off.
      */
     async unselect(localId) {
-      await clearHighlight([localId]);
-      await applyTint([localId]);
-      await applyPainted([localId]);
+      const ids = withParts([localId]);
+      await clearHighlight(ids);
+      await applyTint(ids);
+      await applyPainted(ids);
     },
 
     /**
@@ -248,7 +269,7 @@ export function wrapModel(model, engine) {
       const next = new Map();
       for (const { ids, colour, opacity = 1 } of groups) {
         const shared = { colour: cssColour(colour), opacity };
-        for (const id of ids) {
+        for (const id of withParts(ids)) {
           next.set(id, shared);
         }
       }
@@ -382,7 +403,9 @@ export function wrapModel(model, engine) {
     },
 
     /** Shows everything except `hidden` (a Set of local ids). Hidden items are not picked either. */
-    async setHidden(hidden) {
+    async setHidden(given) {
+      // A curtain wall hidden is its parts hidden.
+      const hidden = new Set(withParts([...given]));
       // Only what changes: showing everything first would show it, between the two calls.
       const show = [...hiddenNow].filter((id) => !hidden.has(id));
       const hide = [...hidden].filter((id) => !hiddenNow.has(id));
@@ -406,7 +429,25 @@ export function wrapModel(model, engine) {
      * narrowed to the items with geometry (BESLUT 15).
      */
     async classes() {
-      return drawnClasses(await model.getItemsOfCategories([/.*/]), await model.getItemsIdsWithGeometry());
+      const found = await model.getItemsOfCategories([/.*/]);
+      const drawnNow = await model.getItemsIdsWithGeometry();
+      places ??= readPlaces();
+      await places;
+      // A curtain wall is one element, its mullions and panels none of their own (./assembly.js).
+      return foldClasses(drawnClasses(found, drawnNow), found, fold, drawnNow);
+    },
+
+    /** The element a drawn item is: its curtain wall where it is a part of one, else itself. */
+    elementOf(localId) {
+      return fold.assemblyOf.get(localId) ?? localId;
+    },
+
+    /** `localIds` with the parts of those that are curtain walls: what draws them. */
+    withParts,
+
+    /** The local ids that draw `guids`: theirs, and a curtain wall's parts. */
+    async drawnIdsOf(guids) {
+      return withParts((await model.getLocalIdsByGuids(guids)).filter((id) => id !== null && id !== undefined));
     },
   };
 }

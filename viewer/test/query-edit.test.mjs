@@ -10,6 +10,7 @@ test("a query read into groups and written again is the same query", () => {
     'IfcBeam + IfcColumn, BIP."System Length" > 3000',
     'IfcWall, Name = "Wall A", type != /.*200/, ! IfcWallStandardCase',
     'IfcSlab, Pset_SlabCommon.IsExternal = TRUE',
+    'IfcBeam, material *= "Stål"',
   ]) {
     const { groups, editable } = groupsOf(text);
     assert.equal(editable, true, text);
@@ -44,7 +45,7 @@ test("a table column is a condition the query can say - a property, an attribute
   assert.deepEqual(fieldOf({ group: "Attribut", name: "Klass" }), { kind: "entity" });
   assert.equal(fieldOf({ group: "Attribut", name: "Våning" }), null);
   assert.equal(fieldOf({ group: "bipkoder.se", name: "Kategori", kind: "bip" }), null);
-  assert.equal(fieldOf({ group: "Material", name: "Material", kind: "material" }), null);
+  assert.deepEqual(fieldOf({ group: "Material", name: "Material", kind: "material" }), { kind: "material" });
 });
 
 test("a mall's own column is a condition where its path is a set and a name", () => {
@@ -77,4 +78,24 @@ test("a condition on a lookup's column is said on its key: the keys with that va
   assert.ok(lookupCondition(entries, "=", "Finns inte").error);
   assert.ok(lookupCondition(entries, ">", "x").error);
   assert.equal(keysPattern(["27.E/34"]), String.raw`(?i)(?:27\.E\W34)$`);
+});
+
+test("a condition is added as \"or\": a group of its own with the same classes, unless its group has none yet", async () => {
+  const { withCondition, splitAt, joinUp } = await import("../src/sheet/query-edit.js");
+  const a = { kind: "property", pset: { str: "BIP" }, prop: { str: "OP_Infill" }, cmp: "=", value: { str: "Yes" } };
+  const b = { kind: "property", pset: { str: "BIP" }, prop: { str: "Workset" }, cmp: "=", value: { str: "A1" } };
+  let { groups, at } = withCondition([], 0, a);
+  assert.equal(queryOf(groups), 'BIP.OP_Infill = "Yes"');
+  ({ groups, at } = withCondition(groups, 0, b));
+  assert.equal(at, 1);
+  assert.equal(queryOf(groups), 'BIP.OP_Infill = "Yes" + BIP.Workset = "A1"');
+  // With classes: the new group has them too; a group of classes alone takes the condition.
+  const walls = groupsOf("IfcWall").groups;
+  assert.equal(queryOf(withCondition(walls, 0, a).groups), 'IfcWall, BIP.OP_Infill = "Yes"');
+  assert.equal(queryOf(withCondition(groupsOf('IfcWall, BIP.OP_Infill = "Yes"').groups, 0, b).groups), 'IfcWall, BIP.OP_Infill = "Yes" + IfcWall, BIP.Workset = "A1"');
+  // "och" and "eller" turned, both ways.
+  const anded = groupsOf('IfcWall, BIP.OP_Infill = "Yes", BIP.Workset = "A1"').groups;
+  const ored = splitAt(anded, 0, 2);
+  assert.equal(queryOf(ored), 'IfcWall, BIP.OP_Infill = "Yes" + IfcWall, BIP.Workset = "A1"');
+  assert.equal(queryOf(joinUp(ored, 1)), 'IfcWall, BIP.OP_Infill = "Yes", BIP.Workset = "A1"');
 });

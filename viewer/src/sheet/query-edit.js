@@ -94,6 +94,8 @@ export function facetText(facet) {
       return `${facet.name} ${facet.cmp} ${valueText(facet.value)}`;
     case "type":
       return `type ${facet.cmp} ${valueText(facet.value)}`;
+    case "material":
+      return `material ${facet.cmp} ${valueText(facet.value)}`;
     case "query":
       return `query:${facet.keys} ${facet.cmp} ${valueText(facet.value)}`;
     default:
@@ -148,8 +150,9 @@ export function queryOf(groups) {
 /**
  * What a condition on the table's column `column` is (`{ kind, ... }` as a
  * facet without its comparison), or null where the query cannot say it: a
- * property of a set, an IFC attribute, the type's name (`type`), or the class.
- * The storey, the building, the file and what a lookup or the table made
+ * property of a set, an IFC attribute, the type's name (`type`), the
+ * materials (`material`), or the class. The storey, the building, the file
+ * and what a lookup or the table made
  * cannot be asked for in IfcOpenShell's selector.
  */
 export function fieldOf(column) {
@@ -163,6 +166,10 @@ export function fieldOf(column) {
     }
     return keys.length === 2 && keys.every((key) => typeof key === "string") && !/^(type|storey|building|material|materials|container)$/.test(keys[0])
       ? { kind: "property", pset: { str: keys[0] }, prop: { str: keys[1] } } : null;
+  }
+  if (column?.kind === "material") {
+    // The element's materials, by name: the selector's material facet.
+    return { kind: "material" };
   }
   if (!column || column.kind) {
     return null;
@@ -188,6 +195,8 @@ export function fieldLabel(facet) {
       return facet.name;
     case "type":
       return TYPE_COLUMN;
+    case "material":
+      return "Material";
     case "query":
       return facet.keys;
     case "instance":
@@ -246,7 +255,60 @@ export function columnOfFacet(facet) {
       return { group: ATTRIBUTES, name: facet.name };
     case "type":
       return { group: ATTRIBUTES, name: TYPE_COLUMN };
+    case "material":
+      return { group: "Material", name: "Material" };
     default:
       return null;
   }
+}
+
+// ---------------------------------------------------------------- "or" and "and" between conditions
+
+/**
+ * A condition `facet` added to the groups at group `g` (user, 2026-12-01:
+ * "default när man lägger till filter ska alltid vara OR"): into the group
+ * where it has no condition yet, else as a group of its own after it - "or" -
+ * with the group's classes, as "or" is most often another condition on the
+ * same things. `{ groups, at }`, `at` the group it is in. New groups.
+ */
+export function withCondition(groups, g, facet) {
+  const out = groups.map((group) => ({ facets: [...group.facets] }));
+  if (out.length === 0) {
+    return { groups: [{ facets: [facet] }], at: 0 };
+  }
+  const at = Math.max(0, Math.min(g, out.length - 1));
+  if (conditionsOf(out[at]).length === 0) {
+    out[at].facets.push(facet);
+    return { groups: out, at };
+  }
+  out.splice(at + 1, 0, { facets: [...classesOf(out[at]).map((one) => ({ ...one })), facet] });
+  return { groups: out, at: at + 1 };
+}
+
+/**
+ * "och" turned to "eller" at the condition `f` of group `g`: the group parted
+ * there, the conditions from `f` on a group of their own with the same
+ * classes. New groups.
+ */
+export function splitAt(groups, g, f) {
+  const out = groups.map((group) => ({ facets: [...group.facets] }));
+  const group = out[g];
+  if (!group) {
+    return out;
+  }
+  const after = group.facets.slice(f).filter((facet) => facet.kind !== "entity");
+  group.facets = group.facets.filter((facet, i) => i < f || facet.kind === "entity");
+  out.splice(g + 1, 0, { facets: [...classesOf(group).map((one) => ({ ...one })), ...after] });
+  return out;
+}
+
+/** "eller" turned to "och" before group `g`: its conditions joined to the group before it, whose classes they keep. New groups. */
+export function joinUp(groups, g) {
+  const out = groups.map((group) => ({ facets: [...group.facets] }));
+  if (g < 1 || !out[g]) {
+    return out;
+  }
+  out[g - 1].facets.push(...conditionsOf(out[g]));
+  out.splice(g, 1);
+  return out;
 }

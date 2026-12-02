@@ -612,7 +612,7 @@ export function createViewer(container, options = {}) {
     const { model } = entry;
     const groups = [];
     for (const { guids, colour, opacity } of !colourModels || colourModels.includes(entry.id) ? guidColours : []) {
-      const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+      const ids = await model.drawnIdsOf(guids);
       if (ids.length > 0) {
         groups.push({ ids, colour, opacity });
       }
@@ -646,7 +646,7 @@ export function createViewer(container, options = {}) {
         }
         const hidden = filter.hiddenIn(entry, (k) => k === SPACES && (!showSpaces || entry.noSpaces));
         if (onlyGuids && (!onlyModels || onlyModels.includes(entry.id))) {
-          const kept = new Set(await model.localIdsOf(onlyGuids));
+          const kept = new Set(await model.drawnIdsOf(onlyGuids));
           for (const id of await model.drawnIds()) {
             if (!kept.has(id)) {
               hidden.add(id);
@@ -656,7 +656,7 @@ export function createViewer(container, options = {}) {
         // Isolera, on top of it all: of what would be drawn, only these.
         const alone = section?.isolated;
         if (alone) {
-          const kept = new Set(await model.localIdsOf(alone));
+          const kept = new Set(await model.drawnIdsOf(alone));
           for (const id of await model.drawnIds()) {
             if (!kept.has(id)) {
               hidden.add(id);
@@ -889,7 +889,7 @@ export function createViewer(container, options = {}) {
     async function boxAround(guids) {
       const around = new THREE.Box3();
       for (const { model } of models.values()) {
-        const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+        const ids = await model.drawnIdsOf(guids);
         if (ids.length > 0) {
           around.union(await model.boxOf(ids));
         }
@@ -1259,7 +1259,8 @@ export function createViewer(container, options = {}) {
       }
       const found = await entry.model.raycast(x, y);
       if (found && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
-        hit = found;
+        // A panel of a curtain wall is the curtain wall (engine/assembly.js).
+        hit = { ...found, localId: entry.model.elementOf(found.localId) };
         model = entry.model;
       }
     }
@@ -1373,7 +1374,7 @@ export function createViewer(container, options = {}) {
   async function centreOf(guids) {
     const around = new THREE.Box3();
     for (const { model } of models.values()) {
-      const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+      const ids = await model.drawnIdsOf(guids);
       if (ids.length > 0) {
         around.union(await model.boxOf(ids));
       }
@@ -1597,7 +1598,7 @@ export function createViewer(container, options = {}) {
         if (!entry.model.shown) {
           continue;
         }
-        const ids = (await entry.model.localIdsOf(guids)).filter((localId) => localId !== null && localId !== undefined);
+        const ids = await entry.model.drawnIdsOf(guids);
         if (ids.length > 0) {
           box.union(await entry.model.boxOf(ids));
         }
@@ -1678,8 +1679,9 @@ export function createViewer(container, options = {}) {
         }
         // One call for them all: a table's worth of elements, one at a time, was a worker call each.
         const boxes = await model.boxesOf(held.map((h) => h.id));
-        for (const [i, { guid }] of held.entries()) {
-          const box = boxes[i];
+        for (const [i, { guid, id }] of held.entries()) {
+          // A curtain wall has no box of its own: its parts'.
+          const box = model.withParts([id]).length > 1 ? await model.boxOf(model.withParts([id])) : boxes[i];
           if (box && box.min.x <= box.max.x) {
             out.set(guid, { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] });
           }
@@ -1733,7 +1735,7 @@ export function createViewer(container, options = {}) {
           if (id === null || id === undefined || out.has(guids[i])) {
             continue;
           }
-          const { parts, world } = await model.geometryOf([id]);
+          const { parts, world } = await model.geometryOf(model.withParts([id]));
           const flat = [];
           for (const part of parts) {
             if (!part.positions || !part.indices) {
@@ -1802,7 +1804,7 @@ export function createViewer(container, options = {}) {
         const items = [];
         for (const { guids, colour, edge, opacity = 0.25 } of list) {
           for (const { model } of models.values()) {
-            const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+            const ids = await model.drawnIdsOf(guids);
             if (ids.length > 0) {
               const { parts, world } = await model.geometryOf(ids);
               items.push({ geometry: mergeParts(parts, world), colour, edge: edge ?? colour, opacity });

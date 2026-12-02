@@ -107,7 +107,7 @@ test("an ITO template's included property row is a condition, Entity its compone
   assert.deepEqual(unreadOf(readQuery(mall.query)), []);
 });
 
-test("an ITO filter on what the table cannot compare (Solibri's material) is left out and said", () => {
+test("an ITO filter on Solibri's Material is the query's material facet", () => {
   const beams = {
     ...walls,
     componentClasses: list([javaClass("com.solibri.sae.solibri.construction.SBeam")]),
@@ -116,6 +116,14 @@ test("an ITO filter on what the table cannot compare (Solibri's material) is lef
     ] } } },
   };
   const mall = itoToMall(beams, "", (sv) => sv);
-  assert.equal(mall.query, "IfcBeam");
-  assert.ok(mall.notes.some((note) => note.includes("Stål")));
+  assert.equal(mall.query, 'IfcBeam, material *= "Stål"');
+  assert.ok(!mall.notes.some((note) => note.includes("Stål")));
+  assert.deepEqual(unreadOf(readQuery(mall.query)), []);
+  // Another identification than Material: left out, and said.
+  const other = { ...beams, filters: { class: "java.util.Vector", fields: { elementCount: 1, elementData: { array: [
+    filter("com.solibri.sae.solibri.construction.SBeam", "include", 11, { class: "IdentificationPropertyReference", fields: { type: { fields: { ordinal: 33 } } } }, ["X"]),
+  ] } } } };
+  const left = itoToMall(other, "", (sv) => sv);
+  assert.equal(left.query, "IfcBeam");
+  assert.ok(left.notes.some((note) => note.includes("nr 33")));
 });

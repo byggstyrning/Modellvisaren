@@ -150,7 +150,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-root .sp-filter-open:not([hidden]) { flex: 0 0 auto; }
 .sp-root .sp-filter-apply.tb-primary { border-color: var(--sp-accent); color: var(--sp-accent); }
 /* The filter builder (sheet-page.js renderBuilder): a card a group, the groups "or" to each other. */
-.sp-fb { display: flex; flex-direction: column; gap: 4px; }
+.sp-fb { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.sp-fb-wrap { display: flex; align-items: stretch; gap: 10px; }
+.sp-root .sp-filter-apply { flex: 0 0 auto; align-self: flex-start; position: sticky; top: 0; min-width: 110px; min-height: 56px; padding: 8px 18px; font-size: 15px; font-weight: 600; border-radius: 6px; }
 .sp-fb-group { padding: 6px 8px; border: 1px solid var(--sp-border); border-radius: 6px; background: var(--sp-surface); }
 .sp-fb-group.sp-fb-drop { outline: 2px dashed var(--sp-accent); outline-offset: -2px; }
 .sp-fb-or { align-self: flex-start; margin-left: 12px; padding: 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sp-accent); }
@@ -376,3 +378,37 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .tb-count { font-weight: 400; color: var(--sp-muted); font-variant-numeric: tabular-nums; }
 .tb-tick { width: 16px; text-align: center; color: var(--sp-muted); }
 .tb-empty { position: sticky; left: 0; padding: 28px 20px; max-width: 520px; color: var(--sp-muted); white-space: normal; }
+
+/* Modellkontroll (check.js): the rules, each with what it found; the one chosen is the table's. */
+.sp-check { flex: 0 0 auto; max-height: 40%; overflow: auto; padding: 8px 10px; border-bottom: 1px solid var(--sp-border); background: var(--sp-solid); }
+.sp-check.sp-fb-drop { outline: 2px dashed var(--sp-accent); outline-offset: -2px; }
+.sp-check-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.sp-check-sum { padding: 1px 8px; border-radius: 10px; cursor: pointer; color: var(--sp-muted); }
+.sp-check-sum.sp-rule-chosen { background: var(--sp-surface); color: inherit; outline: 1px solid var(--sp-border); }
+.sp-check-only { display: inline-flex; align-items: center; gap: 4px; color: var(--sp-muted); }
+.sp-root .sp-check select { min-height: 24px; padding: 1px 4px; max-width: 260px; }
+.sp-check-rules { display: flex; flex-direction: column; gap: 3px; }
+.sp-rule { display: grid; grid-template-columns: 20px minmax(140px, 220px) minmax(120px, 1fr) auto auto 24px; gap: 8px; align-items: center; padding: 3px 8px; border: 1px solid var(--sp-border); border-radius: 6px; background: var(--sp-surface); cursor: pointer; }
+.sp-rule:hover { border-color: var(--sp-muted); }
+.sp-rule.sp-rule-chosen { border-color: var(--sp-accent); box-shadow: inset 3px 0 0 var(--sp-accent); }
+.sp-rule.sp-rule-off { opacity: 0.55; }
+.sp-rule-name { font: inherit; font-weight: 600; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 1px 4px; min-width: 0; }
+.sp-rule-name:hover, .sp-rule-name:focus { border-color: var(--sp-border); background: var(--sp-solid); }
+.sp-rule-query { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sp-muted); font-size: 12px; }
+.sp-rule-result { font-weight: 600; white-space: nowrap; }
+.sp-rule-fail { color: #dc2626; }
+.sp-rule-ok { color: #16a34a; }
+.sp-rule-error { color: var(--sp-accent); }
+.sp-rule-idle { color: var(--sp-muted); font-weight: 400; }
+.sp-root .sp-rule button { min-height: 22px; padding: 0 8px; }
+.sp-root .sp-rule button[data-rule-remove] { border: 0; background: none; color: var(--sp-muted); font-size: 15px; padding: 0 4px; }
+.sp-root .sp-rule button[data-rule-remove]:hover { color: var(--sp-accent); }
+.sp-tab-check { margin-right: 4px; color: #16a34a; font-weight: 700; }
+.sp-root .sp-global-open.tb-on, .sp-root .sp-filter-open.tb-on { border-color: var(--sp-accent); color: var(--sp-accent); }
+/* "och" between a group's conditions, in the room left of them. */
+.sp-fb-row { position: relative; }
+.sp-root .sp-fb-and { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); min-height: 0; padding: 1px 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sp-muted); background: var(--sp-solid); border: 1px solid var(--sp-border); border-radius: 10px; cursor: pointer; }
+.sp-root .sp-fb-and:hover { color: var(--sp-accent); border-color: var(--sp-accent); }
+.sp-root .sp-fb-or { min-height: 0; border: 1px solid transparent; background: none; border-radius: 10px; cursor: pointer; }
+.sp-root .sp-fb-or:hover { border-color: var(--sp-accent); }
+.sp-root .sp-global-open.sp-drop-target { outline: 2px dashed var(--sp-accent); outline-offset: 2px; }

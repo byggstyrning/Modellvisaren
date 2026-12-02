@@ -13,10 +13,12 @@
  *
  * What a row holds is what the viewer read of an element, so some of the
  * language has nothing to go on, and is REFUSED by name rather than half done:
- * the facets material, classification, location, group and parent, and in a
+ * the facets classification, location, group and parent, and in a
  * path the keys that reach what a row does not hold (a type's own sets, the
  * container, a placement). A mall that asks for those is said to be one the
- * table cannot follow. tools/check_ifccsv.py holds the rest to the real one.
+ * table cannot follow. The material facet is read on the names of the
+ * element's materials, which a row holds (user, 2026-11-17).
+ * tools/check_ifccsv.py holds the rest to the real one.
  *
  * Pure: no DOM.
  */
@@ -478,7 +480,7 @@ const UNREAD_KEYS = new Set([
 ]);
 
 /** The facets that compare what a row does not hold. */
-export const UNREAD_FACETS = ["material", "classification", "location", "group", "parent"];
+export const UNREAD_FACETS = ["classification", "location", "group", "parent"];
 
 const PSEUDO = new Set([TYPE_COLUMN, FILE_COLUMN, CLASS_COLUMN, STOREY_COLUMN, BUILDING_COLUMN, ID_COLUMN, COUNT_COLUMN]);
 
@@ -765,6 +767,14 @@ function keeps(facet, row, ctx) {
       return compare(propertyOf(row, facet.pset, facet.prop, ctx), facet.cmp, facet.value);
     case "query":
       return compare(valueAt(row, parsePath(facet.keys), ctx), facet.cmp, facet.value);
+    case "material": {
+      // The element's materials, by name (props.js: every IfcMaterial of its material, a set's layer by
+      // layer): `material = "Stål"` holds where any of them is it, `!=` where none is (user, 2026-11-17).
+      const names = ctx.material && typeof row.values[ctx.material] === "string"
+        ? row.values[ctx.material].split(", ").map((name) => name.trim()).filter(Boolean) : [];
+      // None at all is None, as `material = NULL` asks (a filled-in rule, check.js).
+      return compare(names.length > 0 ? names : null, facet.cmp, facet.value);
+    }
     default:
       return refuse(`the facet ${facet.kind} is not read by the table`);
   }

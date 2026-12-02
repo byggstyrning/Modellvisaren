@@ -110,7 +110,9 @@ export function createPropsPanel(container, { t, onAdd = () => {} }) {
   list.addEventListener("dragstart", (event) => {
     const prop = event.target instanceof Element ? event.target.closest("[data-key]") : null;
     if (prop && event.dataTransfer) {
-      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ key: prop.dataset.key, from: "props" }));
+      // The value shown goes along: a filter it is dropped on takes it as the condition's value.
+      const value = data?.values[prop.dataset.key];
+      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ key: prop.dataset.key, from: "props", value: value === undefined || value === null ? undefined : value }));
       event.dataTransfer.setData("text/plain", prop.querySelector(".pp-key")?.textContent ?? "");
       event.dataTransfer.effectAllowed = "copy";
     }

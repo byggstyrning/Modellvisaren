@@ -123,6 +123,10 @@ export function attributeOf(column, attributes = new Set()) {
     // A value looked up in a table the person opened (lookup.js, BSAB's benämning): no IFC holds it either.
     return { attribute: null, from: "lookup" };
   }
+  if (column.kind === "check") {
+    // What the model check found (check.js): the rules an element fails, which no IFC holds.
+    return { attribute: null, from: "check" };
+  }
   if (column.kind === "mall") {
     // A column a mall named that is no column of the model's own (selector.js): its path, as the mall wrote it.
     return { attribute: column.attribute, from: "mall" };

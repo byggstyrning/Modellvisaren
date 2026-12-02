@@ -14,14 +14,15 @@
  *                      the floor …, grouping or not, SUM       SUM where it sums a quantity, COUNT for Count,
  *                                                              CONCAT for a text it does not group on
  *
- * What the table has nothing to go on for - Solibri's material, a formula, its
- * own computed volume, the model a component is in, the colour column - is left
- * out, and said in `notes`, so that the mall is what can be followed here.
+ * What the table has nothing to go on for - a formula, Solibri's own computed
+ * volume, the model a component is in, the colour column, an identification
+ * other than Material - is left out, and said in `notes`, so that the mall is
+ * what can be followed here.
  *
- * THE OPERATORS ARE READ FROM HOW THE TEMPLATES USE THEM, not from Solibri's
- * code (Operators is an enum written by its place, and its order is Solibri's
- * own): 6, with a list of values, is "one of"; 11, with one value, "contains".
- * Any other is left out and said.
+ * THE OPERATORS ARE READ FROM HOW THE TEMPLATES USE THEM, and Solibri's own
+ * filter dialog confirms them (user's screenshot, 2026-11-16): 6, with a list
+ * of values, is One Of; 11, with one value, Contains; identification 35 is
+ * Material. Any other is left out and said.
  */
 
 import { readJavaObjects, plain } from "./javaser.js";
@@ -47,6 +48,8 @@ const IDENTIFICATIONS = {
 /** The operators, by their place in Solibri's enum, as they are used in the templates read (see above). */
 const ONE_OF = 6;
 const CONTAINS = 11;
+/** Solibri's identification no. 35 is Material: its filter dialog shows it so (user's screenshot, 2026-11-16). */
+const MATERIAL = 35;
 
 const shortClass = (name) => String(name ?? "").replace(/^.*\./, "");
 
@@ -110,11 +113,14 @@ export function itoToMall(settings, fileName = "", t = (sv, en) => en) {
     let path = null;
     if (ref.fields.propertySet !== undefined && ref.fields.property !== undefined) {
       path = `${pathKey(ref.fields.propertySet)}.${pathKey(ref.fields.property)}`;
+    } else if (ref.fields.type?.fields?.ordinal === MATERIAL) {
+      // Solibri's Material: the selector's material facet, on the names of the element's materials.
+      path = "material";
     } else {
       const what = ref.fields.type?.fields?.ordinal;
       notes.push(t(
-        `Filtret ${include ? "Inkludera" : "Exkludera"} ${shortClass(f.clazz?.javaClass)} på Solibris identifiering nr ${what} (${values.join(", ")}) kan inte följas här (troligen material) och är utelämnat`,
-        `The filter ${include ? "include" : "exclude"} ${shortClass(f.clazz?.javaClass)} on Solibri's identification no. ${what} (${values.join(", ")}) cannot be followed here (likely material) and is left out`,
+        `Filtret ${include ? "Inkludera" : "Exkludera"} ${shortClass(f.clazz?.javaClass)} på Solibris identifiering nr ${what} (${values.join(", ")}) kan inte följas här och är utelämnat`,
+        `The filter ${include ? "include" : "exclude"} ${shortClass(f.clazz?.javaClass)} on Solibri's identification no. ${what} (${values.join(", ")}) cannot be followed here and is left out`,
       ));
       return null;
     }
