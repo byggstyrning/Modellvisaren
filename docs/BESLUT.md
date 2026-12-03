@@ -1033,3 +1033,6 @@ but not IFCSPATIALZONE, so zones were dropped geometry and all. `convertIfc` add
 `importer.classes.elements`, and `FORMAT` gained `+spatial-zones-1` so models cached without zones are converted
 again. Unlike IfcSpace (BESLUT 11) there is no setting: zones are drawn for everyone,
 and the filter's IfcSpatialZone row hides them like any other class.
+How see-through a zone is, is the file's (user, same day: "file decides"); the viewer does not force zones
+transparent the way fragments' `forceTransparentSpaces` does IfcSpace. web-ifc reads transparency only from
+`IfcSurfaceStyleRendering`, so a zone styled with a plain `IfcSurfaceStyleShading` is drawn solid.
