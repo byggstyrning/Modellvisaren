@@ -71,6 +71,7 @@ import { ATTRIBUTES, columnKey, formatCell } from "./rows.js";
 import { areaOf, candidates, explain, faceAt, planeFaces, sameWays, trianglesOf, wayOf } from "./measure.js";
 import { createPropsPanel } from "./props-panel.js";
 import { createBrowserCache } from "./browser-cache.js";
+import { STANDARD_MALLS } from "./standard-malls.js";
 import { checkRules, failuresOf, filledRule, keptRules, newRuleId, withoutGlobal } from "./check.js";
 
 const query = new URLSearchParams(location.search);
@@ -183,7 +184,18 @@ const $ = (selector) => app.querySelector(selector);
  * key in the list (MALL + name), each as readMall gave it - kept, so that one
  * set up once is there for every model after.
  */
-let kept = { class: null, onlySheet: true, checked: [], layouts: {}, split: null, malls: {}, lookups: defaultLookups(), rules: keptRules(undefined), globalFilter: "" };
+/**
+ * What every installation starts with (user, 2026-12-02): the standard malls
+ * (standard-malls.js, the Solibri templates) as tabs, and the shadow objects
+ * hidden by the global filter. Each can be changed or taken away; a standard
+ * mall taken away is there to add again under + Mall.
+ */
+const DEFAULT_GLOBAL_FILTER = 'BIP.OP_Skuggobjekt = "Yes"';
+const standardMalls = () => Object.fromEntries(STANDARD_MALLS.map((mall) => [`${MALL}${mall.name}`, structuredClone(mall)]));
+let kept = {
+  class: null, onlySheet: true, checked: [], layouts: {}, split: null, malls: standardMalls(), standardMalls: true,
+  lookups: defaultLookups(), rules: keptRules(undefined), globalFilter: DEFAULT_GLOBAL_FILTER,
+};
 
 /**
  * The lookups kept (lookup.js) as they can be used: those whole, and
@@ -216,7 +228,12 @@ function restore(value) {
   if (!value || typeof value !== "object") {
     return;
   }
-  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls: { ...(value.malls ?? {}) }, lookups: keptLookups(value.lookups), rules: keptRules(value.rules), globalFilter: typeof value.globalFilter === "string" ? value.globalFilter : "" };
+  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls: { ...(value.malls ?? {}) }, lookups: keptLookups(value.lookups), rules: keptRules(value.rules), globalFilter: typeof value.globalFilter === "string" ? value.globalFilter : DEFAULT_GLOBAL_FILTER };
+  if (value.standardMalls !== true) {
+    // Kept before there were standard malls: they are added, beside the person's own (which win on a name).
+    kept.malls = { ...standardMalls(), ...kept.malls };
+    kept.standardMalls = true;
+  }
   // A BSAB table kept before there were lookups: it is opened again in Uppslag, as any other table.
   delete kept.bsab;
   checked = new Set(Array.isArray(kept.checked) ? kept.checked : []);
@@ -722,7 +739,9 @@ async function readClass(found) {
     readCache = { models, items: new Map() };
   }
   for (const one of several ? found.classes : [found]) {
-    let items = readCache.items.get(one.key);
+    // Kept only for as many elements as the class has now: a model still coming in adds to it (sheet-several-models).
+    const cachedRead = readCache.items.get(one.key);
+    let items = cachedRead && cachedRead.count === one.count ? cachedRead.items : null;
     if (!items) {
       items = await viewer.readClass(one.key, {
         progress: (done) => {
@@ -734,7 +753,7 @@ async function readClass(found) {
       if (mine !== reading) {
         return;
       }
-      readCache.items.set(one.key, items);
+      readCache.items.set(one.key, { count: one.count, items });
     }
     if (mine !== reading) {
       return;
@@ -1064,7 +1083,7 @@ function renderTabs() {
       const title = [mall.name, mall.query, ...(mall.notes ?? []).map((note) => `• ${note}`)].join("\n");
       return tab(key, mall.name, title, (current.key ?? kept.class) === key, true).replace('<span class="sp-tab-name">', `${warn}<span class="sp-tab-name">`);
     }).join("")
-    + `<button type="button" class="sp-tab-add" title="${t("Öppna mallar som flikar: Template *.xlsx eller Solibris ITO-mallar *.ito (flera går att välja)", "Open templates as tabs: Template *.xlsx or Solibri's ITO templates *.ito (several can be chosen)")}">+${malls.length === 0 ? ` ${t("Mall", "Template")}` : ""}</button>`;
+    + `<button type="button" class="sp-tab-add" title="${t("Mallar: standardmallarna, en mallfil (Template *.xlsx eller Solibris ITO *.ito), eller spara tabellen som den är uppställd som en mall", "Templates: the standard ones, a template file (Template *.xlsx or Solibri's ITO *.ito), or save the table as it is set up as a template")}">+${malls.length === 0 ? ` ${t("Mall", "Template")}` : ""}</button>`;
 }
 
 /** What a comparison of the query says, in words. */
@@ -2504,10 +2523,110 @@ $(".sp-filter-text").addEventListener("keydown", (event) => {
     void applyFilter();
   }
 });
+/**
+ * + Mall: the standard malls (standard-malls.js) to add as tabs - those
+ * there already ticked -, a mall file to open, and the table as it is set up
+ * kept as a mall of its own (user, 2026-12-02).
+ */
+function toggleMallMenu(anchor) {
+  const open = $(".sp-mall-menu");
+  if (open) {
+    open.remove();
+    return;
+  }
+  const menu = document.createElement("div");
+  menu.className = "sp-mall-menu";
+  const canSave = Boolean(current.key) && !current.check;
+  menu.innerHTML = `<div class="sp-mall-menu-head">${t("Standardmallar", "Standard templates")}</div>`
+    + STANDARD_MALLS.map((mall) => {
+      const there = Boolean(kept.malls[`${MALL}${mall.name}`]);
+      return `<button type="button" data-standard="${escapeHtml(mall.name)}" title="${escapeHtml(mall.query)}"><span class="sp-mall-tick">${there ? "✓" : ""}</span>${escapeHtml(mall.name)}</button>`;
+    }).join("")
+    + `<div class="sp-mall-menu-line"></div>
+      <button type="button" data-mall-file><span class="sp-mall-tick"></span>${t("Öppna mallfil… (.xlsx, .ito)", "Open template file… (.xlsx, .ito)")}</button>
+      <button type="button" data-mall-save${canSave ? "" : " disabled"} title="${t("Tabellen som den är uppställd - filtret, kolumnerna som visas, grupperingen och formaten - sparas som en mall och en flik", "The table as it is set up - its filter, the columns shown, the grouping and the formats - kept as a template and a tab")}"><span class="sp-mall-tick"></span>${t("Spara tabellen som mall…", "Save the table as a template…")}</button>`;
+  app.append(menu);
+  const box = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, box.top - menu.offsetHeight - 4)}px`;
+  const shut = (event) => {
+    if (!menu.contains(event.target) && !anchor.contains(event.target)) {
+      menu.remove();
+      document.removeEventListener("pointerdown", shut, true);
+    }
+  };
+  document.addEventListener("pointerdown", shut, true);
+  menu.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest("button") : null;
+    if (!button || button.disabled) {
+      return;
+    }
+    menu.remove();
+    document.removeEventListener("pointerdown", shut, true);
+    if (button.dataset.standard) {
+      void addStandardMall(button.dataset.standard);
+    } else if (button.hasAttribute("data-mall-file")) {
+      $(".sp-mall-file").click();
+    } else if (button.hasAttribute("data-mall-save")) {
+      void saveAsMall();
+    }
+  });
+}
+
+/** A standard mall as a tab (again), and shown. */
+async function addStandardMall(name) {
+  const mall = STANDARD_MALLS.find((one) => one.name === name);
+  if (!mall) {
+    return;
+  }
+  const key = `${MALL}${mall.name}`;
+  if (!kept.malls[key]) {
+    kept.malls = { ...kept.malls, [key]: structuredClone(mall) };
+    save();
+  }
+  chooseTab(key);
+}
+
+/**
+ * The table as it is set up, kept as a mall and a tab of its own: written as
+ * the export's mall is (mall.js buildExport) and read back (readMall), so the
+ * mall is the same one an export would give - the query (the class's own
+ * filter, or the mall's), the columns shown, the grouping and the formats.
+ */
+async function saveAsMall() {
+  if (!current.key || current.check) {
+    return;
+  }
+  const suggested = current.mall ? `${current.mall.name} (kopia)` : current.name;
+  const name = prompt(t("Mallens namn:", "The template's name:"), suggested)?.trim();
+  if (!name) {
+    return;
+  }
+  const key = `${MALL}${name}`;
+  if (kept.malls[key] && !confirm(t(`Det finns redan en mall ${name}. Ersätt den?`, `There is a template ${name} already. Replace it?`))) {
+    return;
+  }
+  try {
+    const input = exportInput();
+    const query = current.mall?.query ?? kept.filters?.[current.key] ?? null;
+    const file = await buildExport("mall", { ...input, mall: query ? { query } : null });
+    const mall = await readMall(file.bytes, `${name}.xlsx`, t);
+    kept.malls = { ...kept.malls, [key]: { name, query: mall.query, columns: mall.columns } };
+    delete kept.layouts[key];
+    save();
+    renderTabs();
+    chooseTab(key);
+    say(t(`Mallen ${name} är sparad: den finns som flik och följer med nästa gång`, `The template ${name} is saved: it is a tab and is there next time`), mall.query);
+  } catch (error) {
+    say(t("Kunde inte spara mallen", "Could not save the template"), String(error?.message ?? error));
+    report(error);
+  }
+}
+
 $(".sp-tabs").addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest(".sp-tab-add")) {
-    $(".sp-mall-file").click();
+    toggleMallMenu(target.closest(".sp-tab-add"));
     return;
   }
   const close = target?.closest("[data-tab-close]");

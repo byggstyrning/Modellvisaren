@@ -94,7 +94,8 @@ One cut at a time, as a three.js renderer clipping plane, also handed to the mod
 in a clicked face and turned toward the viewer. A slider moves it; there is no metre reading, because the
 loader's COORDINATE_TO_ORIGIN makes the viewer's frame differ from the project's levels. A section box (six
 planes) was not built: one plane answers "look inside here", and a box is a second tool's worth of UI.
-That Open's logo moved to the bottom right to leave the corner to the tool; it is kept, as they ask.
+That Open's logo first moved to the bottom right to leave the corner to the tool; since 2026-12-03 it is not shown
+(the user's word; `showLogo = false`, which components offers, under its MIT licence; THIRD-PARTY-NOTICES.md keeps the credit).
 
 The cut faces are filled by colouring BACK faces flat while a clipping plane is on (`viewer/src/caps.js`): through
 a cut, a back face shows exactly where the line of sight enters a closed solid, so this fills every cut solid

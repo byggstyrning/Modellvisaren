@@ -561,6 +561,20 @@ export function createViewer(container, options = {}) {
 
   /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
   let onlyGuids = null;
+  /**
+   * Referens (user, 2026-12-02): what showOnlyGuids leaves out is drawn as it
+   * is instead of hidden, and what it names is marked (REFERENCE_MARK) - the
+   * rest of the model as reference, to see whether something there should have
+   * been in the table too.
+   */
+  let reference = false;
+  /**
+   * The colour of what the host shows while Referens is on (user, 2026-12-02:
+   * a see-through rest took seconds to draw on a large model; the rest is
+   * drawn as it is instead, and what the table lists is marked). Under the
+   * host's own colours (setGuidColours), which win where they are.
+   */
+  const REFERENCE_MARK = "#2563eb";
   let guidColours = [];
   const uncut = createUncut(engine.scene);
   debug.uncut = uncut;
@@ -611,6 +625,10 @@ export function createViewer(container, options = {}) {
   async function applyColours(entry) {
     const { model } = entry;
     const groups = [];
+    // Referens: what the host shows, marked, under its own colours.
+    if (entry.markedIds?.length > 0) {
+      groups.push({ ids: entry.markedIds, colour: REFERENCE_MARK });
+    }
     for (const { guids, colour, opacity } of !colourModels || colourModels.includes(entry.id) ? guidColours : []) {
       const ids = await model.drawnIdsOf(guids);
       if (ids.length > 0) {
@@ -645,11 +663,17 @@ export function createViewer(container, options = {}) {
           engine.requestRender();
         }
         const hidden = filter.hiddenIn(entry, (k) => k === SPACES && (!showSpaces || entry.noSpaces));
+        // Referens: what the host left out is drawn as it is, and what it named marked (applyColours).
+        let marked = [];
         if (onlyGuids && (!onlyModels || onlyModels.includes(entry.id))) {
           const kept = new Set(await model.drawnIdsOf(onlyGuids));
-          for (const id of await model.drawnIds()) {
-            if (!kept.has(id)) {
-              hidden.add(id);
+          if (reference) {
+            marked = [...kept].filter((id) => !hidden.has(id));
+          } else {
+            for (const id of await model.drawnIds()) {
+              if (!kept.has(id)) {
+                hidden.add(id);
+              }
             }
           }
         }
@@ -664,6 +688,12 @@ export function createViewer(container, options = {}) {
           }
         }
         await model.setHidden(hidden);
+        marked = marked.filter((id) => !hidden.has(id));
+        const before = entry.markedIds ?? [];
+        if (marked.length !== before.length || marked.some((id, i) => id !== before[i])) {
+          entry.markedIds = marked;
+          await applyColours(entry);
+        }
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
         }
@@ -732,13 +762,28 @@ export function createViewer(container, options = {}) {
      * inside it does not change it.
      */
     const isolateButton = $("section-isolate");
+    /** Referens: the rest of the model beside what the host shows (showOnlyGuids), that marked. */
+    const referenceButton = $("section-reference");
     let isolated = null;
     const refreshBox = () => {
       boxButton.disabled = !boxOn && target().length === 0;
       boxButton.classList.toggle("on", boxOn);
       isolateButton.disabled = !isolated && target().length === 0;
       isolateButton.classList.toggle("on", Boolean(isolated));
+      referenceButton.disabled = !onlyGuids;
+      referenceButton.classList.toggle("on", reference && Boolean(onlyGuids));
+      referenceButton.title = onlyGuids
+        ? (reference
+          ? t("Resten av modellen visas som referens, det tabellen listar i blått. Tryck för att dölja resten", "The rest of the model is shown as reference, what the table lists in blue. Press to hide the rest")
+          : t("Visa resten av modellen som referens: det tabellen listar markeras i blått", "Show the rest of the model as reference: what the table lists is marked in blue"))
+        : t("Referens: när bara en del av modellen visas (en tabell, en mall) visas resten också, och delen markeras", "Reference: when only part of the model is shown (a table, a template) the rest is shown too, and the part marked");
     };
+    function setReference(on) {
+      reference = Boolean(on);
+      refreshBox();
+      emit("reference", { on: reference });
+      return inTurn(() => applyVisibility());
+    }
     function isolate(guids) {
       isolated = guids && guids.length > 0 ? [...guids] : null;
       refreshBox();
@@ -781,6 +826,10 @@ export function createViewer(container, options = {}) {
       "Show only the selection in the model. Press again to show everything");
     isolateButton.addEventListener("click", () => {
       isolate(isolated ? null : target()).catch(report);
+    });
+    referenceButton.querySelector("span").textContent = t("Referens", "Reference");
+    referenceButton.addEventListener("click", () => {
+      setReference(!reference).catch(report);
     });
     refreshBox();
     flip.title = t("Visa andra sidan", "Show the other side");
@@ -1142,6 +1191,9 @@ export function createViewer(container, options = {}) {
         refreshBox();
       },
       boxAround,
+      setReference,
+      /** The host's showOnlyGuids changed: Referens is there to press or not. */
+      refresh: refreshBox,
       /** The theme changed: the cut in the new accent. */
       retint() {
         gizmo.setAccent(accent());
@@ -1622,6 +1674,7 @@ export function createViewer(container, options = {}) {
       return inTurn(async () => {
         onlyGuids = guids ? [...guids] : null;
         onlyModels = scope ? [...scope] : null;
+        section.refresh();
         await applyVisibility();
         let found = 0;
         if (onlyGuids) {
@@ -1658,6 +1711,18 @@ export function createViewer(container, options = {}) {
      */
     setBoxTarget(guids) {
       return section.setBoxTarget(guids);
+    },
+    /**
+     * Referens (the section tool's button): what showOnlyGuids leaves out is
+     * drawn as it is, as reference, instead of hidden, and what it names is
+     * marked in blue. Emits "reference".
+     */
+    setReference(on) {
+      return section.setReference(on);
+    },
+    /** Referens is on. */
+    get reference() {
+      return reference;
     },
     /** Puts the section box around the elements `guids`. False when no model holds any. */
     sectionBox(guids) {

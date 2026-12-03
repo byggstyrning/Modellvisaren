@@ -149,6 +149,10 @@ it larger or smaller; that moves the cut and nothing else. It is one cut among t
 draws elements whole whatever is cut, see-through with dashed edges: the room a box goes around, with the walls cut around it. They lie behind what is in front of them, so the model keeps its look. `edge` defaults to `colour`. A model
 brought in only for context opens with `{ keepView: true, showSpaces: false }`.
 
+*Referens*, beside *Isolera*, is there while `showOnlyGuids` shows part of the models: the rest is then drawn as it is
+instead of hidden, as reference, and the part marked in blue (under `setGuidColours`) - to see whether something left out should be there too. `viewer.setReference(on)`
+turns it from the host, `viewer.reference` says whether it is on, and `reference` says `{ on }` when it changes.
+
 A host that
 shows the selection through its own colours creates it with `drawSelection: false`: a click still gives `select`, but
 draws nothing over them.

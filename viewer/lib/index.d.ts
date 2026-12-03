@@ -118,6 +118,8 @@ export interface ViewerEvents {
   "section-box": { on: boolean; box: { min: [number, number, number]; max: [number, number, number] } | null };
   /** Isolera was pressed, or isolate() called: the elements that alone are drawn, or null. */
   isolate: { guids: string[] | null };
+  /** Referens turned on or off (the section tool, or setReference). */
+  reference: { on: boolean };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   failed: { id?: string | number; message: string };
@@ -171,6 +173,10 @@ export interface Viewer {
   setUncutGuids(groups: readonly { guids: readonly string[]; colour: string; edge?: string; opacity?: number }[] | null): Promise<void>;
   /** What the section tool's Box goes around, by GlobalId; null: the selected element. A box that is on moves there. */
   setBoxTarget(guids: readonly string[] | null): Promise<boolean>;
+  /** Referens: what showOnlyGuids leaves out drawn as it is, as reference, instead of hidden; what it names marked in blue. */
+  setReference(on: boolean): Promise<void>;
+  /** Referens is on. */
+  readonly reference: boolean;
   /** Puts the section box around these elements. False when no model holds any. */
   sectionBox(guids: readonly string[]): Promise<boolean>;
   clearSectionBox(): void;

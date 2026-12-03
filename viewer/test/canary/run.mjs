@@ -1156,7 +1156,8 @@ try {
   });
 
   await check("sheet-whole-building", "fragments' getSpatialStructure still gives the tree the engine reads an element's storey from (classes and items in turn, a storey's elements under it); and the page's first choice is the whole building: every class in one table, each row with its class, grouped on it to begin with, written out with the classes as its query", async () => {
-    const options = await sheetPage.evaluate(() => [...document.querySelectorAll(".sp-class option")].map((o) => ({ value: o.value, text: o.textContent })));
+    // The classes, not the malls (the standard ones are there from the start, in their optgroup).
+    const options = await sheetPage.evaluate(() => [...document.querySelectorAll(".sp-class > option")].map((o) => ({ value: o.value, text: o.textContent })));
     const classes = options.filter((o) => o.value && o.value !== "*");
     const total = classes.reduce((sum, o) => sum + Number(/\((\d+)\)$/.exec(o.text)[1]), 0);
     // First in the list, and no "choose a class" before it: with a model open the table is never of nothing.
@@ -1646,7 +1647,7 @@ try {
       await hosted.page.waitForFunction(() => window.bench.page().class === "mall:Mina väggar" && window.bench.page().listed.length === 2
         && /Mina väggar: 2 element/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 60000 });
       const opened = await hosted.page.evaluate(() => ({
-        option: document.querySelector(".sp-class optgroup option")?.textContent,
+        option: document.querySelector('.sp-class optgroup option[value="mall:Mina väggar"]')?.textContent,
         chosen: document.querySelector(".sp-class").value,
         cells: [...document.querySelectorAll('.tb-window [data-column="0"]')].map((c) => c.textContent),
         heads: [...document.querySelectorAll(".tb-th .tb-column-name")].length,
@@ -1668,7 +1669,7 @@ try {
 
       // Out of the list again.
       await hosted.page.click(".sp-mall-remove");
-      await hosted.page.waitForFunction(() => !document.querySelector(".sp-class optgroup") && window.bench.page().class !== "mall:Mina väggar", null, { timeout: 30000 });
+      await hosted.page.waitForFunction(() => !document.querySelector('.sp-class option[value="mall:Mina väggar"]') && window.bench.page().class !== "mall:Mina väggar", null, { timeout: 30000 });
       const failed = await hosted.page.evaluate(() => window.host.posted.filter((m) => m.type === "failed").map((m) => m.message));
       expect(failed.length === 0, failed.join("; "));
       expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));

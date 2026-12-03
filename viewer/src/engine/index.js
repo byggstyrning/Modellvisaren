@@ -34,6 +34,8 @@ export function createEngine(container, { assets }) {
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
   world.renderer = new OBC.SimpleRenderer(components, container);
+  // No That Open wordmark in the corner (user, 2026-12-03); components offers the switch, and its licence is MIT.
+  world.renderer.showLogo = false;
   world.camera = new OBC.SimpleCamera(components);
   world.scene.setup();
   // No background of its own: the renderer is transparent and the host's theme
