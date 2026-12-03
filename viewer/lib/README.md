@@ -52,6 +52,7 @@ const viewer = createViewer(document.getElementById("model"), {
   assets: "/viewer-assets/",
   lang: "sv",          // or "en"
   theme: "dark",       // or "light"
+  // showSpaces / showZones: draw IfcSpace / IfcSpatialZone (default false; setShowSpaces, setShowZones)
 });
 
 viewer.on("select", ({ item }) => showProperties(item));   // item null: nothing selected

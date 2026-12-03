@@ -49,6 +49,8 @@ properties pane names the file the element is from; a click picks the nearest el
 
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
 hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either.
+**Zones (IfcSpatialZone)** - takt zones, fire compartments - are hidden the same way unless
+*Inställningar → Visa zoner (IfcSpatialZone)* is on.
 
 **The second open is fast.** Every conversion is kept in a cache (`LocalState\frag-cache`, at most 4 GB, the
 least recently used models go first), keyed by the file's path, size and last write time and the fragments

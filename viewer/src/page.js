@@ -12,13 +12,13 @@
  *                the same id again replaces it (the preview by the finished cloud)
  *                {type:"open", kind:"drawing", id, url, name}   a DWG/DXF as the app's reader gives it (JSON)
  *                {type:"close"}   {type:"clear"}   {type:"fit"}
- *                {type:"settings", spaces, theme}
+ *                {type:"settings", spaces, zones, theme}
  * page -> host   {type:"ready", format, protocol}   {type:"progress", id, share}   {type:"opened", id, name, from}
  *                {type:"cached", key, bytes}   {type:"cache-bad", key}
  *                {type:"failed", id?, message}   {type:"select", item}   (item null = nothing)
  *
- * The page is opened with ?lang=sv|en, ?theme=light|dark and ?spaces=0|1;
- * `settings` changes the last two while it runs.
+ * The page is opened with ?lang=sv|en, ?theme=light|dark, ?spaces=0|1 and ?zones=0|1;
+ * `settings` changes the last three while it runs.
  *
  * Out of a WebView2 (the bench, harness.mjs) the messages travel on the page
  * itself: `window.viewer.receive(message)` in, a window "viewer" CustomEvent
@@ -45,6 +45,7 @@ const viewer = createViewer(document.getElementById("viewer"), {
   theme: query.get("theme") === "light" ? "light" : "dark",
   // OFF unless the app says otherwise (Inställningar).
   showSpaces: query.get("spaces") === "1",
+  showZones: query.get("zones") === "1",
   cache: appCache,
   // The app shows an open's progress itself, under its toolbar; the bench lets the viewer show it.
   progress: !webview,
@@ -92,6 +93,9 @@ function receive(message) {
       }
       if (typeof message.spaces === "boolean") {
         viewer.setShowSpaces(message.spaces);
+      }
+      if (typeof message.zones === "boolean") {
+        viewer.setShowZones(message.zones);
       }
       break;
     default:

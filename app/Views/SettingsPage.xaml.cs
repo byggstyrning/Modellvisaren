@@ -26,6 +26,7 @@ public sealed partial class SettingsPage : Page
         };
         LanguageChoice.SelectedIndex = Lang.Current == AppLanguage.English ? 1 : 0;
         SpacesSwitch.IsOn = ViewerSettings.ShowSpaces;
+        ZonesSwitch.IsOn = ViewerSettings.ShowZones;
         _mirroring = false;
 
         if (!Updates.Available)
@@ -108,6 +109,14 @@ public sealed partial class SettingsPage : Page
         if (!_mirroring)
         {
             ViewerSettings.ShowSpaces = SpacesSwitch.IsOn;
+        }
+    }
+
+    private void OnZonesToggled(object sender, RoutedEventArgs args)
+    {
+        if (!_mirroring)
+        {
+            ViewerSettings.ShowZones = ZonesSwitch.IsOn;
         }
     }
 

@@ -1024,3 +1024,15 @@ viewer is to move onto this library). Behaviour only: StreamBIM's code was read 
   draws a frame and reads it as a PNG in the same task.
 
 Not done: StreamBIM's third, aerial mode.
+
+## 29 · IfcSpatialZone is drawn, and hidden by default like IfcSpace
+
+Decided 2026-12-03 (user, of a takt-zone model where only the slabs showed: "fix it", with zones behind their own
+show/hide setting like rooms). Fragments 3.4.8's importer draws only the classes on its own list, which has
+IFCSPACE but not IFCSPATIALZONE, so zones were dropped geometry and all. `convertIfc` adds IFCSPATIALZONE to
+`importer.classes.elements`, and `FORMAT` gained `+spatial-zones-1` so models cached without zones are converted
+again. Shown or not is `ViewerSettings.ShowZones` (*Visa zoner (IfcSpatialZone)*), off by default for the reason in
+BESLUT 11: a zone is a box around what it covers and takes the clicks meant for it. It travels as `?zones=` and in
+the `settings` message, and a hidden zone's filter row is locked like a hidden space's.
+
+**Not built:** a per-open `showZones: false` like the one spaces have; the Ritning page's own handling of zones.

@@ -82,6 +82,8 @@ export interface ViewerOptions {
   theme?: "dark" | "light";
   /** Draw IfcSpace. Default false. */
   showSpaces?: boolean;
+  /** Draw IfcSpatialZone (takt zones, fire compartments). Default false. */
+  showZones?: boolean;
   cache?: ModelCache;
   /** Bytes per slice (default 32 MiB). */
   slice?: number;
@@ -385,6 +387,7 @@ export interface Viewer {
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;
+  setShowZones(on: boolean): void;
   /** Listens; returns the function that stops listening. */
   on<K extends keyof ViewerEvents>(type: K, listener: (detail: ViewerEvents[K]) => void): () => void;
   /** For drawing things of your own in the view, with the exported THREE. */
