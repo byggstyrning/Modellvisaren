@@ -801,23 +801,18 @@ try {
 
   // --------------------------------------------------------- spatial zones
   const zoned = await newPage({ url: bench.url(ZONES_NAME) });
-  await check("spatial-zones-drawn", "IFCSPATIALZONE added to IfcImporter.classes.elements is drawn; hidden unless the zones setting shows it (BESLUT 29)", async () => {
+  await check("spatial-zones-drawn", "IFCSPATIALZONE added to IfcImporter.classes.elements is drawn, and shown with no setting (BESLUT 29)", async () => {
     await until(zoned.page, "opened");
-    const count = () => zoned.page.evaluate(async () => {
+    const seen = await zoned.page.evaluate(async () => {
       const entry = window.bench.models()[0];
       const zones = entry.classes?.get("IFCSPATIALZONE")?.ids ?? [];
       const shown = zones.length ? await entry.model.visibleOf(zones) : [];
       return { zones: zones.length, shown: shown.filter(Boolean).length };
     });
-    const off = await count();
-    expect(off.zones === 9, `${off.zones} zones drawn, expected the fixture's 9`);
-    expect(off.shown === 0, `${off.shown} zones shown with the setting off`);
-    await zoned.page.evaluate(() => window.bench.receive({ type: "settings", zones: true }));
-    await settle(zoned.page, 600);
-    const on = await count();
-    expect(on.shown === 9, `${on.shown} of 9 zones shown with the setting on`);
+    expect(seen.zones === 9, `${seen.zones} zones drawn, expected the fixture's 9`);
+    expect(seen.shown === 9, `${seen.shown} of 9 zones shown`);
     expect(zoned.record.errors.length === 0, zoned.record.errors.join("; "));
-    return "9 zones converted, hidden when off, all shown when on";
+    return "9 zones converted and shown";
   });
   await zoned.page.close();
 

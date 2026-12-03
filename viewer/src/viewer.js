@@ -80,7 +80,6 @@ const DEFAULT_SLICE = 32 * 1024 * 1024;
 // filter keys every class by its upper-case name (filter.classKey) for the
 // same reason.
 const SPACES = classKey("IfcSpace");
-const ZONES = classKey("IfcSpatialZone");
 
 /** Whether an open's source names an IFC to read (src/sources.js), besides a .frag. */
 const hasIfc = (source) => typeof source.read === "function" || Boolean(source.file || source.bytes || source.url);
@@ -99,9 +98,7 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *               off when the host colours it itself, "select" still follows
  *   showSpaces  draw IfcSpace (default false: a room is a solid box that hides
  *               the building and takes the clicks meant for its walls).
- *   showZones   draw IfcSpatialZone (default false, for the same reason: a
- *               takt or fire zone is a box around everything inside it).
- *   cache      { get(key), put(key, bytes), drop?(key) } for converted models,
+ *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
  *               used for opens that carry a cacheKey; see README.
  *   slice       bytes per slice a model is read in (default 32 MiB).
  *   progress    show an open's progress in the view (default true); off when the
@@ -114,7 +111,6 @@ export function createViewer(container, options = {}) {
   const cache = options.cache ?? null;
   const defaultSlice = options.slice ?? DEFAULT_SLICE;
   let showSpaces = Boolean(options.showSpaces);
-  let showZones = Boolean(options.showZones);
   const drawSelection = options.drawSelection !== false;
 
   // ------------------------------------------------------------ events
@@ -878,7 +874,7 @@ export function createViewer(container, options = {}) {
     models,
     t,
     changed: () => applyVisibility().catch(report),
-    locked: (k) => (k === SPACES && !showSpaces) || (k === ZONES && !showZones),
+    locked: (k) => k === SPACES && !showSpaces,
   });
   debug.filter = filter;
 
@@ -947,7 +943,7 @@ export function createViewer(container, options = {}) {
 
   /**
    * Puts what is hidden on screen, in one model or in every model: the IfcSpaces
-   * and IfcSpatialZones unless their settings show them, whatever the filter hides, and what the host
+   * unless the setting shows them, whatever the filter hides, and what the host
    * did not name in showOnlyGuids. Hidden
    * elements are not picked either; one that is selected when it is hidden is
    * let go. Never fails a model: one that will not answer is drawn whole.
@@ -965,7 +961,7 @@ export function createViewer(container, options = {}) {
           entry.annotations.group.visible = annotationsOn;
           engine.requestRender();
         }
-        const hidden = filter.hiddenIn(entry, (k) => (k === SPACES && (!showSpaces || entry.noSpaces)) || (k === ZONES && !showZones));
+        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && (!showSpaces || entry.noSpaces));
         if (onlyGuids && (!onlyModels || onlyModels.includes(entry.id))) {
           const kept = new Set(await model.localIdsOf(onlyGuids));
           for (const id of await model.drawnIds()) {
@@ -3383,15 +3379,6 @@ export function createViewer(container, options = {}) {
       showSpaces = Boolean(on);
       filter.redraw();
       // In its turn: beside a showOnlyGuids on its way, the one that ends last would decide what is drawn.
-      inTurn(() => applyVisibility()).catch(report);
-    },
-    /** Draws IfcSpatialZone, or not. */
-    setShowZones(on) {
-      if (Boolean(on) === showZones) {
-        return;
-      }
-      showZones = Boolean(on);
-      filter.redraw();
       inTurn(() => applyVisibility()).catch(report);
     },
 

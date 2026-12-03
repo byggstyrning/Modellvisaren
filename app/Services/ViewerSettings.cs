@@ -18,7 +18,6 @@ namespace Modellvisaren.Services;
 public static class ViewerSettings
 {
     private const string SpacesKey = "viewer.showSpaces";
-    private const string ZonesKey = "viewer.showZones";
 
     /// <summary>
     /// Raised when a choice changes, so a view that is already open follows
@@ -27,7 +26,6 @@ public static class ViewerSettings
     public static event EventHandler? Changed;
 
     private static bool? _showSpaces;
-    private static bool? _showZones;
 
     /// <summary>
     /// Whether IfcSpace is drawn.
@@ -53,30 +51,6 @@ public static class ViewerSettings
             }
             _showSpaces = value;
             Save(SpacesKey, value);
-            Changed?.Invoke(null, EventArgs.Empty);
-        }
-    }
-
-    /// <summary>
-    /// Whether IfcSpatialZone is drawn (takt zones, fire compartments).
-    /// OFF unless turned on, for the same reason as spaces: a zone is a box
-    /// around everything inside it, and takes the clicks meant for that.
-    /// </summary>
-    public static bool ShowZones
-    {
-        get
-        {
-            _showZones ??= Load(ZonesKey, false);
-            return _showZones.Value;
-        }
-        set
-        {
-            if (ShowZones == value)
-            {
-                return;
-            }
-            _showZones = value;
-            Save(ZonesKey, value);
             Changed?.Invoke(null, EventArgs.Empty);
         }
     }

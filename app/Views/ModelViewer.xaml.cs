@@ -656,14 +656,13 @@ public sealed partial class ModelViewer : UserControl
 
     /// <summary>
     /// Tells a running page the choices that can change while it runs: the
-    /// theme and whether IfcSpace and IfcSpatialZone are drawn. A page that is not ready yet gets
+    /// theme and whether IfcSpace is drawn. A page that is not ready yet gets
     /// them in its URL instead.
     /// </summary>
     public void ApplySettings() => Post(new JsonObject
     {
         ["type"] = "settings",
         ["spaces"] = ViewerSettings.ShowSpaces,
-        ["zones"] = ViewerSettings.ShowZones,
         ["theme"] = ThemeCode(),
     }.ToJsonString());
 
@@ -738,7 +737,7 @@ public sealed partial class ModelViewer : UserControl
             await WatchPageErrorsAsync(core);
 
             // The version: the Ritning page writes it into the files it makes ("made with").
-            core.Navigate($"https://{ViewerHost}/{PageFile}?lang={Lang.Code}&theme={ThemeCode()}&spaces={(ViewerSettings.ShowSpaces ? 1 : 0)}&zones={(ViewerSettings.ShowZones ? 1 : 0)}"
+            core.Navigate($"https://{ViewerHost}/{PageFile}?lang={Lang.Code}&theme={ThemeCode()}&spaces={(ViewerSettings.ShowSpaces ? 1 : 0)}"
                 + $"&version={Uri.EscapeDataString(MainWindow.AppVersion)}");
             View.Visibility = Visibility.Visible;
             Fallback.Visibility = Visibility.Collapsed;

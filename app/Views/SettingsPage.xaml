@@ -45,16 +45,6 @@
                               AutomationProperties.Name="{loc:T Sv='Visa rum (IfcSpace)', En='Show spaces (IfcSpace)'}" />
             </tk:SettingsCard>
 
-            <tk:SettingsCard Header="{loc:T Sv='Visa zoner (IfcSpatialZone)', En='Show zones (IfcSpatialZone)'}"
-                             Description="{loc:T Sv='Taktzoner, brandceller och andra zoner ritas som lådor runt allt de omfattar och tar klicken som var menade för det. Dolda om du inte slår på dem.', En='Takt zones, fire compartments and other zones are drawn as boxes around everything they cover and take the clicks meant for it. Hidden unless you turn them on.'}">
-                <tk:SettingsCard.HeaderIcon>
-                    <FontIcon Glyph="&#xE809;" />
-                </tk:SettingsCard.HeaderIcon>
-                <ToggleSwitch x:Name="ZonesSwitch" Toggled="OnZonesToggled"
-                              AutomationProperties.AutomationId="ShowZones"
-                              AutomationProperties.Name="{loc:T Sv='Visa zoner (IfcSpatialZone)', En='Show zones (IfcSpatialZone)'}" />
-            </tk:SettingsCard>
-
             <tk:SettingsCard Header="{loc:T Sv='Punktmoln', En='Point clouds'}"
                              Description="{loc:T Sv='Ett E57-punktmoln byggs om till en egen fil första gången det öppnas, så att det sedan öppnas på ett par sekunder. Filerna sparas här tills du tömmer dem.', En='An E57 point cloud is built into a file of its own the first time it is opened, so that it opens in seconds after that. The files are kept here until you empty them.'}">
                 <tk:SettingsCard.HeaderIcon>

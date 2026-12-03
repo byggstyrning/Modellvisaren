@@ -37,7 +37,7 @@ const ALL = "*";
  * on screen, each entry
  * `{ model, name, classes }` with `classes` from filter.drawnClasses.
  * `changed()` is called whenever what is hidden changes. `locked(classKey)`
- * says a class is hidden by the app's own settings (IfcSpace, IfcSpatialZone), whatever the
+ * says a class is hidden by the app's own settings (IfcSpace), whatever the
  * panel says: its row is shown off and cannot be ticked.
  */
 export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked = () => false }) {
@@ -109,11 +109,8 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
       box.disabled = locked(k);
       if (box.disabled) {
         row.classList.add("mv-filter-locked");
-        row.title = k === "IFCSPATIALZONE"
-          ? t("Zoner visas inte: slå på Visa zoner (IfcSpatialZone) under Inställningar",
-            "Zones are not shown: turn on Show zones (IfcSpatialZone) in Settings")
-          : t("Rum visas inte: slå på Visa rum (IfcSpace) under Inställningar",
-            "Spaces are not shown: turn on Show spaces (IfcSpace) in Settings");
+        row.title = t("Rum visas inte: slå på Visa rum (IfcSpace) under Inställningar",
+          "Spaces are not shown: turn on Show spaces (IfcSpace) in Settings");
       }
       box.addEventListener("change", () => {
         if (box.checked) {
