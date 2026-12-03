@@ -14,7 +14,7 @@
  */
 
 import { parsePath, readQuery } from "./selector.js";
-import { ATTRIBUTES, CLASS_COLUMN, TYPE_COLUMN } from "./rows.js";
+import { ATTRIBUTES, CLASS_COLUMN, FILE_COLUMN, TYPE_COLUMN } from "./rows.js";
 
 /** The comparisons a condition can make, in the order a menu lists them. */
 export const OPERATORS = [
@@ -96,6 +96,8 @@ export function facetText(facet) {
       return `type ${facet.cmp} ${valueText(facet.value)}`;
     case "material":
       return `material ${facet.cmp} ${valueText(facet.value)}`;
+    case "model":
+      return `model ${facet.cmp} ${valueText(facet.value)}`;
     case "query":
       return `query:${facet.keys} ${facet.cmp} ${valueText(facet.value)}`;
     default:
@@ -181,6 +183,9 @@ export function fieldOf(column) {
     if (column.name === TYPE_COLUMN) {
       return { kind: "type" };
     }
+    if (column.name === FILE_COLUMN) {
+      return { kind: "model" };
+    }
     return ATTRIBUTE_FIELDS.has(column.name) ? { kind: "attribute", name: column.name } : null;
   }
   return { kind: "property", pset: { str: column.group }, prop: { str: column.name } };
@@ -197,6 +202,8 @@ export function fieldLabel(facet) {
       return TYPE_COLUMN;
     case "material":
       return "Material";
+    case "model":
+      return FILE_COLUMN;
     case "query":
       return facet.keys;
     case "instance":
@@ -257,6 +264,8 @@ export function columnOfFacet(facet) {
       return { group: ATTRIBUTES, name: TYPE_COLUMN };
     case "material":
       return { group: "Material", name: "Material" };
+    case "model":
+      return { group: ATTRIBUTES, name: FILE_COLUMN };
     default:
       return null;
   }

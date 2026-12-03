@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classesOf, conditionsOf, fieldOf, groupsOf, queryOf, valueOfInput, valueText, withClass } from "../src/sheet/query-edit.js";
-import { readQuery } from "../src/sheet/selector.js";
+import { contextOf, readQuery, selectRows } from "../src/sheet/selector.js";
+import { ATTRIBUTES, FILE_COLUMN } from "../src/sheet/rows.js";
 
 test("a query read into groups and written again is the same query", () => {
   for (const text of [
@@ -98,4 +99,22 @@ test("a condition is added as \"or\": a group of its own with the same classes, 
   const ored = splitAt(anded, 0, 2);
   assert.equal(queryOf(ored), 'IfcWall, BIP.OP_Infill = "Yes" + IfcWall, BIP.Workset = "A1"');
   assert.equal(queryOf(joinUp(ored, 1)), 'IfcWall, BIP.OP_Infill = "Yes", BIP.Workset = "A1"');
+});
+
+test("Modell is a condition of its own, on the file an element is in (ours, not IfcOpenShell's)", () => {
+  assert.deepEqual(fieldOf({ key: "k", group: ATTRIBUTES, name: FILE_COLUMN }), { kind: "model" });
+  const text = 'IfcWall, BIP.Husdel = "A", model = "K1-200.ifc"';
+  const { groups, editable } = groupsOf(text);
+  assert.equal(editable, true);
+  assert.deepEqual(readQuery(queryOf(groups)).lists.map((l) => l.facets), readQuery(text).lists.map((l) => l.facets));
+  const rows = [
+    { guid: "a", category: "IFCWALL", file: "A1-400.ifc", files: ["A1-400.ifc"], values: {} },
+    { guid: "b", category: "IFCWALL", file: "K1-200.ifc", files: ["K1-200.ifc"], values: {} },
+    { guid: "c", category: "IFCWALL", file: "A1-400.ifc", files: ["A1-400.ifc", "K1-200.ifc"], values: {} },
+  ];
+  const ctx = contextOf([], { classNames: new Map([["IFCWALL", "IfcWall"]]) });
+  const pick = (query) => selectRows(readQuery(query), rows, ctx).map((row) => row.guid);
+  assert.deepEqual(pick('IfcWall, model = "K1-200.ifc"'), ["b", "c"]);
+  assert.deepEqual(pick('IfcWall, model != "K1-200.ifc"'), ["a"]);
+  assert.deepEqual(pick('IfcWall, model *= "A1"'), ["a", "c"]);
 });

@@ -321,7 +321,8 @@ function facets(r, at) {
   if (attribute) {
     out.push(...compared(r, attribute.end, (cmp, value) => ({ kind: "attribute", name: attribute.match[0], cmp, value })));
   }
-  for (const word of ["type", "material"]) {
+  // `model`: ours, not IfcOpenShell's - the file an element is in (user, 2026-12-03: "Modell" dragged to the filter).
+  for (const word of ["type", "material", "model"]) {
     const end = r.word(word, at);
     if (end >= 0) {
       out.push(...compared(r, end, (cmp, value) => ({ kind: word, cmp, value })));
@@ -774,6 +775,11 @@ function keeps(facet, row, ctx) {
         ? row.values[ctx.material].split(", ").map((name) => name.trim()).filter(Boolean) : [];
       // None at all is None, as `material = NULL` asks (a filled-in rule, check.js).
       return compare(names.length > 0 ? names : null, facet.cmp, facet.value);
+    }
+    case "model": {
+      // The file, or files, the element is in, by name: `model = "K1.ifc"` holds where any of them is it.
+      const files = [...new Set(row.files ?? (row.file ? [row.file] : []))];
+      return compare(files.length > 0 ? files : null, facet.cmp, facet.value);
     }
     default:
       return refuse(`the facet ${facet.kind} is not read by the table`);
