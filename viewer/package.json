@@ -14,8 +14,8 @@
   "type": "module",
   "private": true,
   "dependencies": {
-    "@thatopen/components": "3.4.9",
-    "@thatopen/fragments": "3.4.8",
+    "@thatopen/components": "3.6.0",
+    "@thatopen/fragments": "3.6.1",
     "camera-controls": "3.1.2",
     "pdfjs-dist": "6.3.289",
     "three": "0.184.0",
