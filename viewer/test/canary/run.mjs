@@ -2619,6 +2619,30 @@ try {
     }
   });
 
+  await check("sheet-embedded", "inside a host page (`?embed`, a portal's same-origin iframe) the page has no Öppna IFC of its own and opens what the host sends: an `open` carrying a viewer source (a plain URL here), heard back on the window's \"viewer\" event", async () => {
+    const hosted = await newPage({ url: `${origin}/sheet.html?embed`, before: () => {
+      window.heard = [];
+      window.addEventListener("viewer", (event) => window.heard.push(event.detail));
+    } });
+    try {
+      await hosted.page.waitForFunction(() => window.heard.some((m) => m.type === "ready"), null, { timeout: 60000 });
+      const own = await hosted.page.evaluate(() => Boolean(document.querySelector(".sp-ifc-open, .sp-ifc-close")));
+      expect(!own, "the page shows its own Öppna IFC / Stäng in embed mode");
+      await hosted.page.evaluate(() => window.viewer.receive({
+        type: "open", id: "embedded-1", name: "canary.ifc", source: { url: "/fixtures/canary.ifc", cacheKey: `embed-canary-${Date.now()}` },
+      }));
+      await hosted.page.waitForFunction(() => [...document.querySelector(".sp-class").options].some((o) => o.value === "IFCWALL"), null, { timeout: 60000 });
+      await hosted.page.selectOption(".sp-class", "IFCWALL");
+      await hosted.page.waitForFunction(() => window.bench.page().rows.length === 2, null, { timeout: 60000 });
+      const opened = await hosted.page.evaluate(() => window.heard.filter((m) => m.type === "opened").length);
+      expect(opened === 1, `"opened" heard ${opened} times`);
+      expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));
+      return "opened from the host, 2 walls listed";
+    } finally {
+      await hosted.page.close();
+    }
+  });
+
   await check("sheet-as-the-app", "with chrome.webview there the page takes open, sheets and state from the host and posts ready, opened, sheet-opened and its state, as Views/ModelViewer.xaml.cs expects", async () => {
     const hosted = await newPage({ url: `${origin}/sheet.html?lang=sv&theme=dark&spaces=0`, before: asApp });
     try {

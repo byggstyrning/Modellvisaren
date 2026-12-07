@@ -43,6 +43,11 @@
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?version= (the app's, for what it writes out). In the bench
  * (harness.mjs), `?model=/model/x.ifc&sheet=/sheet/x.pdf` opens both, and the
  * state is kept in localStorage.
+ *
+ * `?embed`: the page in a same-origin iframe of another web page (a project portal), which opens the models.
+ * The host calls `frame.contentWindow.viewer.receive(message)` - an `open` then carries `source`, a viewer source as
+ * the library's open takes it (`{ url, fragments: { url }, cacheKey }`) - and hears the page on the frame window's
+ * "viewer" event (host.js). The page's own Öppna IFC, Stäng and IFC drop are not there.
  */
 
 import { FORMAT, createViewer } from "../viewer.js";
@@ -103,6 +108,11 @@ app.dataset.theme = query.get("theme") === "light" ? "light" : "dark";
 // properties beside it, the table under both (sheet.css .sp-qto). In the app the views stand side by side,
 // as the app's own pane buttons expect; `?layout=app` gives a browser that layout too (the canary checks it there).
 const takeOff = !webview && query.get("layout") !== "app";
+// `?embed`: the page inside another web page of the same origin (a project portal's iframe), which opens the models:
+// it sends `open` messages carrying a viewer source (`source`: url, fragments, cacheKey, as the library's open takes)
+// through window.viewer.receive and hears the page on the frame window's "viewer" event. No Öppna IFC, Stäng or drop
+// of IFC files here, and no models of the person's own opened again; malls, filters and layouts are kept as before.
+const embedded = !webview && query.has("embed");
 app.classList.toggle("sp-qto", takeOff);
 app.innerHTML = `
   <section class="sp-pane sp-sheet" style="flex-grow:34">
@@ -119,8 +129,8 @@ app.innerHTML = `
       <button type="button" class="sp-measure-open" title="${t("Mät ytor på ett element: klicka en yta så tänds den och summeras. Jämför med elementets egen area (BIP.Area) för att se vad den betyder.", "Measure faces on an element: click a face and it is lit and summed. Compare with the element's own area (BIP.Area) to see what it means.")}">${t("Mät yta", "Measure faces")}</button>
       <div class="sp-measure" hidden></div>
     </div>
-    <div class="sp-hint sp-model-hint">${webview
-      ? t("Öppna en IFC-modell.", "Open an IFC model.")
+    <div class="sp-hint sp-model-hint">${webview || embedded
+      ? (embedded ? t("Välj modeller att öppna.", "Choose models to open.") : t("Öppna en IFC-modell.", "Open an IFC model."))
       : t("Öppna en eller flera IFC-modeller med Öppna IFC…, eller dra hit filerna.", "Open one or more IFC models with Open IFC…, or drag the files here.")}</div>
   </section>
   ${takeOff ? `<section class="sp-props"></section>` : ""}
@@ -128,7 +138,7 @@ app.innerHTML = `
   <section class="sp-pane sp-table" style="flex-grow:40">
     <div class="sp-tabs" role="tablist" hidden></div>
     <div class="sp-bar">
-      ${webview ? "" : `<button type="button" class="sp-ifc-open" title="${t("Öppna en eller flera IFC-filer. De läggs till de som redan är öppna; filerna kan också dras hit.", "Open one or more IFC files. They are added to those already open; the files can be dragged here too.")}">${t("Öppna IFC…", "Open IFC…")}</button>
+      ${webview || embedded ? "" : `<button type="button" class="sp-ifc-open" title="${t("Öppna en eller flera IFC-filer. De läggs till de som redan är öppna; filerna kan också dras hit.", "Open one or more IFC files. They are added to those already open; the files can be dragged here too.")}">${t("Öppna IFC…", "Open IFC…")}</button>
       <input type="file" class="sp-ifc-file" accept=".ifc" multiple hidden />
       <button type="button" class="sp-ifc-close" title="${t("Stäng alla modeller", "Close every model")}" disabled>${t("Stäng", "Close")}</button>`}
       <select class="sp-class" title="${t("IFC-klass", "IFC class")}"></select>
@@ -2713,7 +2723,7 @@ function openIfcs(files) {
   }
   return ifcs.length;
 }
-if (!webview) {
+if (!webview && !embedded) {
   $(".sp-ifc-open").addEventListener("click", () => $(".sp-ifc-file").click());
   $(".sp-ifc-file").addEventListener("change", (event) => {
     const files = [...(event.target.files ?? [])];
@@ -2882,7 +2892,8 @@ function receive(message) {
       opening++;
       $(".sp-model-hint").hidden = true;
       describe();
-      viewer.open(sourceOf(message, offered)).catch(() => {
+      // From a host page (`?embed`): a viewer source as it is, its conversion kept in the browser (browser-cache.js).
+      viewer.open(message.source ? { id: message.id, name: message.name, ...message.source } : sourceOf(message, offered)).catch(() => {
         // Already told: the viewer's "failed" event is posted above.
       });
       break;
@@ -2980,7 +2991,7 @@ if (!webview) {
   const asked = query.getAll("model");
   viewer.ready.then(() => Promise.all(asked.map((url) => bench.add(url)))).catch(report);
   // What was open from the disk last time: opened again from the browser's cache, without its IFC.
-  if (asked.length === 0) {
+  if (asked.length === 0 && !embedded) {
     viewer.ready.then(async () => {
       const kept = [];
       for (const one of localModels()) {
