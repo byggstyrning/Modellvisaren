@@ -2684,7 +2684,13 @@ function toggleMallMenu(anchor) {
   const menu = document.createElement("div");
   menu.className = "sp-mall-menu";
   const canSave = Boolean(current.key) && !current.check;
-  menu.innerHTML = `<div class="sp-mall-menu-head">${t("Standardmallar", "Standard templates")}</div>`
+  const base = kept.baseMall;
+  menu.innerHTML = `<button type="button" class="sp-mall-new" data-mall-new${base ? "" : " disabled"} title="${base
+    ? escapeHtml(t(`En ny mall som börjar som grundmallen (från ${base.from}):\n${base.query}`, `A new template that starts as the base template (from ${base.from}):\n${base.query}`))
+    : t("Spara en grundmall först: ställ upp en tabell och välj Spara tabellen som grundmall", "Save a base template first: set a table up and choose Save the table as the base template")}"><span class="sp-mall-tick">+</span>${t("Ny mall", "New template")}</button>
+    <button type="button" data-mall-base${canSave ? "" : " disabled"} title="${t("Tabellen som den är uppställd - filtret, kolumnerna, grupperingen och formaten - blir det som Ny mall börjar från", "The table as it is set up - its filter, columns, grouping and formats - becomes what New template starts from")}"><span class="sp-mall-tick"></span>${base ? t(`Spara tabellen som grundmall (nu: ${escapeHtml(base.from)})`, `Save the table as the base template (now: ${escapeHtml(base.from)})`) : t("Spara tabellen som grundmall", "Save the table as the base template")}</button>
+    <div class="sp-mall-menu-line"></div>`
+    + `<div class="sp-mall-menu-head">${t("Standardmallar", "Standard templates")}</div>`
     + STANDARD_MALLS.map((mall) => {
       const there = Boolean(kept.malls[`${MALL}${mall.name}`]);
       return `<button type="button" data-standard="${escapeHtml(mall.name)}" title="${escapeHtml(mall.query)}"><span class="sp-mall-tick">${there ? "✓" : ""}</span>${escapeHtml(mall.name)}</button>`;
@@ -2716,6 +2722,10 @@ function toggleMallMenu(anchor) {
       $(".sp-mall-file").click();
     } else if (button.hasAttribute("data-mall-save")) {
       void saveAsMall();
+    } else if (button.hasAttribute("data-mall-new")) {
+      newFromBase();
+    } else if (button.hasAttribute("data-mall-base")) {
+      void saveAsBase();
     }
   });
 }
@@ -2803,6 +2813,63 @@ async function addStandardMall(name) {
   chooseTab(key);
 }
 
+/** The table as it is set up, as a mall (`{ query, columns }`): written as the export's mall is, and read back. */
+async function mallOfTable(name) {
+  const input = exportInput();
+  const query = current.mall?.query ?? kept.filters?.[current.key] ?? null;
+  const file = await buildExport("mall", { ...input, mall: query ? { query } : null });
+  return readMall(file.bytes, `${name}.xlsx`, t);
+}
+
+/**
+ * Grundmall (user, 2026-12-03): the table as it is set up kept as what every
+ * new mall starts from - its query, the columns shown, the grouping and the
+ * formats. One, replaced when saved again; kept with the rest.
+ */
+async function saveAsBase() {
+  if (!current.key || current.check) {
+    return;
+  }
+  if (kept.baseMall && !confirm(t(`Ersätt grundmallen (från ${kept.baseMall.from}) med tabellen som den är nu?`, `Replace the base template (from ${kept.baseMall.from}) with the table as it is now?`))) {
+    return;
+  }
+  try {
+    const mall = await mallOfTable(t("Grundmall", "Base template"));
+    kept.baseMall = { query: mall.query, columns: mall.columns, from: current.name };
+    save();
+    say(t(`Grundmallen är sparad från ${current.name}: Ny mall börjar från den`, `The base template is saved from ${current.name}: New template starts from it`), mall.query);
+  } catch (error) {
+    say(t("Kunde inte spara grundmallen", "Could not save the base template"), String(error?.message ?? error));
+    report(error);
+  }
+}
+
+/** Ny mall: a mall of its own, named, that starts as the grundmall is - a tab, shown, to be changed from there. */
+function newFromBase() {
+  const base = kept.baseMall;
+  if (!base) {
+    return;
+  }
+  let n = 1;
+  while (kept.malls[`${MALL}${t(`Ny mall ${n}`, `New template ${n}`)}`]) {
+    n += 1;
+  }
+  const name = prompt(t("Den nya mallens namn:", "The new template's name:"), t(`Ny mall ${n}`, `New template ${n}`))?.trim();
+  if (!name) {
+    return;
+  }
+  const key = `${MALL}${name}`;
+  if (kept.malls[key] && !confirm(t(`Det finns redan en mall ${name}. Ersätt den?`, `There is a template ${name} already. Replace it?`))) {
+    return;
+  }
+  kept.malls = { ...kept.malls, [key]: { name, query: base.query, columns: structuredClone(base.columns) } };
+  delete kept.layouts[key];
+  save();
+  renderTabs();
+  chooseTab(key);
+  say(t(`Mallen ${name} är ny, från grundmallen: ändra filtret och kolumnerna`, `The template ${name} is new, from the base template: change its filter and columns`), base.query);
+}
+
 /**
  * The table as it is set up, kept as a mall and a tab of its own: written as
  * the export's mall is (mall.js buildExport) and read back (readMall), so the
@@ -2823,10 +2890,7 @@ async function saveAsMall() {
     return;
   }
   try {
-    const input = exportInput();
-    const query = current.mall?.query ?? kept.filters?.[current.key] ?? null;
-    const file = await buildExport("mall", { ...input, mall: query ? { query } : null });
-    const mall = await readMall(file.bytes, `${name}.xlsx`, t);
+    const mall = await mallOfTable(name);
     kept.malls = { ...kept.malls, [key]: { name, query: mall.query, columns: mall.columns } };
     delete kept.layouts[key];
     save();

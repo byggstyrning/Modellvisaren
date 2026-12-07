@@ -434,6 +434,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-models-all { display: flex; gap: 4px; padding: 2px 4px; }
 .sp-root .sp-models-all button { width: auto; flex: 1 1 0; justify-content: center; }
 .sp-root .sp-models-open.sp-models-some { border-color: var(--sp-accent); color: var(--sp-accent); }
+.sp-root .sp-mall-menu button.sp-mall-new:not(:disabled) { font-weight: 600; color: var(--sp-accent); }
 .sp-mall-menu-head { padding: 4px 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sp-muted); }
 .sp-mall-menu-line { margin: 4px 0; border-top: 1px solid var(--sp-border); }
 .sp-root .sp-mall-menu button { display: flex; width: 100%; align-items: center; gap: 6px; min-height: 26px; padding: 2px 8px; border: 0; border-radius: 4px; background: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
