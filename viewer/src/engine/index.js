@@ -35,6 +35,8 @@ export function createEngine(container, { assets, origin = null, lighting = "def
   const world = components.get(OBC.Worlds).create();
   world.scene = new OBC.SimpleScene(components);
   world.renderer = new OBC.SimpleRenderer(components, container);
+  // No That Open wordmark in the corner (user, 2026-12-03); components offers the switch, and its licence is MIT.
+  world.renderer.showLogo = false;
   world.camera = new OBC.SimpleCamera(components);
   world.scene.setup();
   // No background of its own: the renderer is transparent and the host's theme
@@ -239,6 +241,9 @@ export function createEngine(container, { assets, origin = null, lighting = "def
   // about the point under the press, which camera-controls' own drag cannot (its
   // setOrbitPoint must not run during a drag). Titta runt hands it back (enterLook).
   controls.mouseButtons.left = CameraControls.ACTION.NONE;
+  // The wheel zooms towards what is under the pointer, not the middle of the view, as the
+  // left button orbits about what was pressed on (viewer.js) - the way Revit and Solibri go (user, 2026-11-17).
+  controls.dollyToCursor = true;
   // Without this the page scrolls itself on a middle press in some hosts, and
   // a middle click on a link-less page still gets the autoscroll cursor.
   container.addEventListener("mousedown", (event) => {
@@ -806,6 +811,20 @@ export function createEngine(container, { assets, origin = null, lighting = "def
     onCameraRest(listener) {
       controls.addEventListener("rest", listener);
       return () => controls.removeEventListener("rest", listener);
+    },
+    /**
+     * The point the camera orbits about from now on (a THREE.Vector3, the
+     * scene's), the camera itself not moved: what was clicked, or the centre
+     * of what is isolated (user, 2026-11-17: "det man klickar på så roterar
+     * man runt den punkten"). Not while the camera is flying to a fit: that
+     * fixes the target at its end itself.
+     */
+    setOrbitPoint(point) {
+      if (!point || ![point.x, point.y, point.z].every(Number.isFinite)) {
+        return;
+      }
+      controls.setOrbitPoint(point.x, point.y, point.z);
+      requestRender();
     },
     /** Lets the mouse orbit, pan and zoom, or not (while the cut's arrow is dragged). */
     setCameraEnabled(on) {

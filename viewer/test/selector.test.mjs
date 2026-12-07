@@ -110,6 +110,20 @@ test("a path after query: is read in quotes; bare, its dot ends the key and it i
   assert.deepEqual(names('IfcDoor, query:"materials.Name" != Stål'), []);
 });
 
+test("the material facet holds where any of the element's materials is it, and is not where none is", () => {
+  // Dörr 1 is of Trä and Stål (a set, layer by layer).
+  assert.deepEqual(names('IfcDoor, material = "Stål"'), ["Dörr 1"]);
+  assert.deepEqual(names('IfcDoor, material = "Trä"'), ["Dörr 1"]);
+  assert.deepEqual(names('IfcDoor, material = "Betong"'), []);
+  assert.deepEqual(names('IfcDoor, material *= "Gips"'), []);
+  assert.deepEqual(names('IfcDoor, material *= "St"'), ["Dörr 1"]);
+  assert.deepEqual(names('IfcDoor, material != "Stål"'), []);
+  assert.deepEqual(names('IfcDoor, material = /(?i)stå.*/'), ["Dörr 1"]);
+  // An element without a material is none of them.
+  assert.deepEqual(names('IfcWall, material = "Stål"'), []);
+  assert.ok(names('IfcWall, material != "Stål"').length > 0);
+});
+
 test("the pipeline's single quotes are read as double ones when the query reads no other way", () => {
   const read = readQuery("IfcProduct, query:\"storey.Name\" = 'Plan 2'");
   assert.equal(read.swapped, true);
@@ -130,7 +144,8 @@ test("comments are skipped, and facets can be added to every list of a query as 
 });
 
 test("what a row cannot say is refused by name, not half done", () => {
-  assert.deepEqual(unreadOf(parseQuery('IfcWall, material = "Gips", location = "Plan 1"')), ["material = ...", "location = ..."]);
+  // Material is read now (the names a row holds of the element's materials): location still is not.
+  assert.deepEqual(unreadOf(parseQuery('IfcWall, material = "Gips", location = "Plan 1"')), ["location = ..."]);
   assert.deepEqual(unreadOf(parseQuery('IfcWall, query:"container.Name" = x')), ['query:container.Name']);
   assert.deepEqual(unreadOf(parseQuery('IfcWall, query:"storey.Name" = x')), []);
 });

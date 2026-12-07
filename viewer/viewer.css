@@ -160,12 +160,9 @@
   font-size: 15px;
 }
 
-/* That Open's logo, which components puts bottom left with inline styles.
-   Kept, as they ask, but moved to the bottom right: bottom left is the
-   section tool's. */
+/* That Open's logo: turned off (engine/index.js, showLogo); hidden here too, should a components update bring it back. */
 .mv-root [data-thatopen-logo] {
-  left: auto !important;
-  right: 0.75rem;
+  display: none !important;
 }
 
 /* "Pick face": between pressing it and clicking a face, the button pulses
@@ -255,7 +252,8 @@
   50% { opacity: 0.55; }
 }
 
-.mv-stage.picking-face canvas {
+.mv-stage.picking-face canvas,
+.mv-stage.measuring canvas {
   cursor: crosshair;
 }
 

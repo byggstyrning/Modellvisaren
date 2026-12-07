@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ATTRIBUTES, BUILDING_COLUMN, CLASS_COLUMN, FILE_COLUMN, STOREY_COLUMN, TYPE_COLUMN, allGroupKeys, buildTable, columnKey, compareValues,
-  displayList, elementIdOf, filterRows, formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns, sumsOf,
-  tableBuilder, wholeLayout,
+  displayList, distinctOf, elementIdOf, filterRows, formatCell, groupPath, groupRows, numericColumns, rowsInOrder, sortRows, summedColumns, sumsOf,
+  innermostGroups, mergedList, tableBuilder, wholeLayout,
 } from "../src/sheet/rows.js";
 
 /** A property the model holds as a number (props.js marks it so), as text. */
@@ -226,4 +226,25 @@ test("the whole building starts out grouped on its classes, without the columns 
   // A table of one class has no class to group on.
   const single = buildTable([element("w1", "IFCWALL", "Vägg 1", "Plan 1", "Hus 1")]);
   assert.deepEqual(wholeLayout(single.columns, single.rows).groupBy, []);
+});
+
+test("grouped as a take-off, a row is one combination of the values grouped on, its elements folded out under it", () => {
+  const { columns, rows } = buildTable(items);
+  const summed = summedColumns(columns, rows);
+  const groups = groupRows(rows, [TYPE, HEIGHT], summed);
+  const merged = innermostGroups(groups);
+  assert.deepEqual(merged.map((g) => g.guids.length), [1, 1, 1, 1]);
+  assert.equal(mergedList(groups, new Set()).length, 4);
+  assert.ok(mergedList(groups, new Set()).every((e) => e.kind === "group" && e.depth === 0));
+  const open = mergedList(groups, new Set([merged[1].key]));
+  assert.deepEqual(open.map((e) => (e.kind === "group" ? "m" : e.row.guid)), ["m", "m", "g2", "m", "m"]);
+  // Sorted on a summed column, the merged rows are sorted by their sums across the whole table.
+  const bySum = mergedList(groupRows(rows, [TYPE], summed), new Set(), { column: AREA, desc: true }, summed);
+  assert.deepEqual(bySum.map((e) => e.group.value), ["UT5a", "UT3a", ""]);
+});
+
+test("a merged row's other columns list each value once, in order, without the empty", () => {
+  const { rows } = buildTable(items);
+  assert.deepEqual(distinctOf(rows, TYPE), ["UT3a", "UT5a"]);
+  assert.deepEqual(distinctOf([], TYPE), []);
 });

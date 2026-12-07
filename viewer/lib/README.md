@@ -173,6 +173,10 @@ box. `boxArrows: { visible, pixels }` (a `createViewer` option) and `viewer.setB
 that, also while a box is on. Hidden arrows leave the box cutting and outlined, with nothing to grab (a small preview
 window, say, that shows them when maximized). A box placed later keeps the setting.
 
+*Referens*, beside *Isolera*, is there while `showOnlyGuids` shows part of the models: the rest is then drawn as it is
+instead of hidden, as reference, and the part marked in blue (under `setGuidColours`) - to see whether something left out should be there too. `viewer.setReference(on)`
+turns it from the host, `viewer.reference` says whether it is on, and `reference` says `{ on }` when it changes.
+
 A host that
 shows the selection through its own colours creates it with `drawSelection: false`: a click still gives `select`, but
 draws nothing over them.

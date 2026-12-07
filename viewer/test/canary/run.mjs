@@ -1943,7 +1943,7 @@ try {
   await libPage.close();
 
   // The Ritning page (sheet.html): a sheet PDF, the model and a table of one class.
-  const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf`;
+  const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf&layout=app`;
   const ritning = await newPage({ url: sheetUrl });
   const sheetPage = ritning.page;
   /**
@@ -2061,9 +2061,9 @@ try {
       `the mall is the template's layout: types in row 4, names in row 5, the formats' row empty and nothing under it: ${mall.Mall.slice(-900)}`);
     expect(mall.Mall === table.Mall, "the table carries the very sheet that is its mall");
     expect(!mallParts.map((f) => f.text).join("").includes(">1001</t>") && !mall.Mall.includes("Canary AB"), "the mall holds none of the model's values");
-    // Grouped with the table's own control, the export is a row a group: the group's values, the sums, and how many.
-    const typeKey = await sheetPage.evaluate(() => [...document.querySelectorAll(".tb-add option")].find((o) => o.textContent === "Typ")?.value);
-    await sheetPage.selectOption(".tb-add", typeKey);
+    // Grouped with the table's own control (the icon in a header), the export is a row a group: the group's values, the sums, and how many.
+    await sheetPage.evaluate(() => [...document.querySelectorAll(".tb-th[data-sort]")].find((th) => th.querySelector(".tb-column-name").textContent === "Typ")
+      .querySelector(".tb-group-toggle").click());
     const grouped = await exported();
     const groupedCsv = new TextDecoder().decode(bytes(grouped, "csv"));
     const groupedLines = groupedCsv.split("\r\n");
@@ -2097,7 +2097,7 @@ try {
     // Shown again, it is on the sheet as it was.
     const outlinesAfter = await outlines();
     expect(outlinesAfter === outlinesBefore, `the sheet's outlines before the eye: ${outlinesBefore}; after: ${outlinesAfter}`);
-    await sheetPage.click(".tb-chip [data-ungroup]");
+    await sheetPage.click(".tb-group-toggle.tb-on");
     // The two columns put away again: the table as the checks after this one expect it, and written out as at first.
     await choose2(false);
     Object.assign(made, await exported());
@@ -2117,25 +2117,29 @@ try {
       const pause = (ms) => new Promise((done) => setTimeout(done, ms));
       const heads = () => [...document.querySelectorAll(".tb-head .tb-cell[data-sort]")];
       const before = heads().length;
-      // Only the walls' length shown: a table of a quantity alone, as one is set up for a mall.
+      // The walls' type and length shown, grouped on the type (its header's icon), then the type put away:
+      // a table of a quantity alone, grouped on a column not shown, as one is set up for a mall.
       document.querySelector(".tb-gear").click();
       await pause(50);
-      for (const box of document.querySelectorAll(".tb-columns-list input[type=checkbox]")) {
-        const keep = /Qto_WallBaseQuantities.Length$/.test(box.dataset.columnKey);
-        if (box.checked !== keep) {
-          box.click();
-          await pause(20);
+      const only = async (wanted) => {
+        for (const box of document.querySelectorAll(".tb-columns-list input[type=checkbox]")) {
+          const keep = wanted.test(box.dataset.columnKey);
+          if (box.checked !== keep) {
+            box.click();
+            await pause(20);
+          }
         }
-      }
-      const add = document.querySelector(".tb-add");
-      add.value = [...add.options].find((o) => o.textContent === "Typ").value;
-      add.dispatchEvent(new Event("change"));
+      };
+      await only(/Qto_WallBaseQuantities.Length$|^Attribut.Typ$/);
+      heads().find((c) => c.querySelector(".tb-column-name").textContent === "Typ").querySelector(".tb-group-toggle").click();
+      await pause(50);
+      await only(/Qto_WallBaseQuantities.Length$/);
       await pause(100);
       const group = document.querySelector(".tb-group");
       const closed = {
         head: heads().map((c) => `${c.querySelector(".tb-column-name").textContent} ${c.offsetWidth}`),
         total: [document.querySelector(".tb-total .tb-label-text")?.textContent, document.querySelector(".tb-total .tb-label-sum")?.textContent],
-        group: [group?.querySelector(".tb-value")?.textContent, group?.querySelector(".tb-label-sum")?.textContent, group?.querySelector(".tb-group-label")?.offsetWidth],
+        group: [group?.dataset.label, group?.querySelector(".tb-merged-text")?.textContent, group?.querySelector(".tb-cell")?.offsetWidth],
       };
       // Opened, the group's sum stands over its elements' numbers: the same right edge.
       group.querySelector(".tb-chevron").click();
@@ -2149,12 +2153,12 @@ try {
       const open = {
         numbers: rows.map((row) => row.querySelector(".tb-cell").textContent),
         // Of the rows that have a number: one of the canary's walls has no length.
-        edges: [document.querySelector(".tb-group .tb-label-sum"), ...rows.map((row) => row.querySelector(".tb-cell")).filter((cell) => cell.textContent)].map(right),
+        edges: [document.querySelector(".tb-group .tb-merged-text"), ...rows.map((row) => row.querySelector(".tb-cell")).filter((cell) => cell.textContent)].map(right),
       };
       // Back as it was: not grouped, every column shown, the chooser shut.
-      document.querySelector(".tb-chip [data-ungroup]").click();
-      await pause(50);
       document.querySelector(".tb-columns-all").click();
+      await pause(50);
+      document.querySelector(".tb-group-toggle.tb-on").click();
       await pause(50);
       document.querySelector(".tb-gear").click();
       await pause(50);
@@ -2218,7 +2222,8 @@ try {
   });
 
   await check("sheet-whole-building", "fragments' getSpatialStructure still gives the tree the engine reads an element's storey from (classes and items in turn, a storey's elements under it); and the page's first choice is the whole building: every class in one table, each row with its class, grouped on it to begin with, written out with the classes as its query", async () => {
-    const options = await sheetPage.evaluate(() => [...document.querySelectorAll(".sp-class option")].map((o) => ({ value: o.value, text: o.textContent })));
+    // The classes, not the malls (the standard ones are there from the start, in their optgroup).
+    const options = await sheetPage.evaluate(() => [...document.querySelectorAll(".sp-class > option")].map((o) => ({ value: o.value, text: o.textContent })));
     const classes = options.filter((o) => o.value && o.value !== "*");
     const total = classes.reduce((sum, o) => sum + Number(/\((\d+)\)$/.exec(o.text)[1]), 0);
     // First in the list, and no "choose a class" before it: with a model open the table is never of nothing.
@@ -2247,8 +2252,8 @@ try {
         storeys: state.rows.map((row) => `${value(row, "Name")}: ${value(row, "Våning") || "-"}`),
         buildings: state.rows.filter((row) => value(row, "Byggnad")).length,
         count: document.querySelector(".sp-count").textContent,
-        chips: [...document.querySelectorAll(".tb-chip")].map((chip) => chip.textContent.replace("×", "").trim()),
-        groups: [...document.querySelectorAll(".tb-group .tb-value")].map((e) => e.textContent),
+        chips: [...document.querySelectorAll(".tb-group-toggle.tb-on")].map((b) => b.closest("[data-sort]").querySelector(".tb-column-name").textContent),
+        groups: [...document.querySelectorAll(".tb-group")].map((e) => e.dataset.label),
         head: [...document.querySelectorAll(".tb-head .tb-cell[data-sort] .tb-column-name")].map((e) => e.textContent),
         kept: JSON.parse(localStorage.getItem("modellvisaren.sheet.state") ?? "{}").layouts?.["*"] ?? null,
         mall: await file("mall"),
@@ -2458,12 +2463,10 @@ try {
 
   await check("sheet-table-groups-and-checks", "grouping gives a row per value with its count; a checkmark is drawn on the sheet and asked to be kept", async () => {
     const grouped = await sheetPage.evaluate(async () => {
-      const add = document.querySelector(".tb-add");
-      const name = [...add.options].find((o) => o.textContent === "Name");
-      add.value = name.value;
-      add.dispatchEvent(new Event("change"));
+      [...document.querySelectorAll(".tb-th[data-sort]")].find((th) => th.querySelector(".tb-column-name").textContent === "Name")
+        .querySelector(".tb-group-toggle").click();
       await window.bench.idle();
-      const groups = [...document.querySelectorAll(".tb-group .tb-value")].map((e) => e.textContent);
+      const groups = [...document.querySelectorAll(".tb-group")].map((e) => e.dataset.label);
       document.querySelector(".tb-group input[data-check]").click();
       await window.bench.idle();
       return {
@@ -2536,7 +2539,7 @@ try {
     const tableOnly = await state();
     expect(tableOnly.sheet === 0 && tableOnly.model === 0 && tableOnly.splitters === 0 && tableOnly.table > all.table, `the table alone: ${JSON.stringify(tableOnly)}`);
     // Picked with both other views closed: nothing to turn or frame in, and nothing fails.
-    await sheetPage.locator(".tb-group .tb-value").first().click();
+    await sheetPage.locator(".tb-group .tb-merged-text").first().click();
     await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
     await panes(true, true, true);
     await sheetPage.waitForFunction(() => window.bench.sheet.debug.view.zoom > 0 && document.querySelectorAll(".sv-item.sv-lit").length === 1, null, { timeout: 10000 });
@@ -2747,7 +2750,7 @@ try {
       await hosted.page.waitForFunction(() => window.bench.page().class === "mall:Mina väggar" && window.bench.page().listed.length === 2
         && /Mina väggar: 2 element/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 60000 });
       const opened = await hosted.page.evaluate(() => ({
-        option: document.querySelector(".sp-class optgroup option")?.textContent,
+        option: document.querySelector('.sp-class optgroup option[value="mall:Mina väggar"]')?.textContent,
         chosen: document.querySelector(".sp-class").value,
         cells: [...document.querySelectorAll('.tb-window [data-column="0"]')].map((c) => c.textContent),
         heads: [...document.querySelectorAll(".tb-th .tb-column-name")].length,
@@ -2769,7 +2772,7 @@ try {
 
       // Out of the list again.
       await hosted.page.click(".sp-mall-remove");
-      await hosted.page.waitForFunction(() => !document.querySelector(".sp-class optgroup") && window.bench.page().class !== "mall:Mina väggar", null, { timeout: 30000 });
+      await hosted.page.waitForFunction(() => !document.querySelector('.sp-class option[value="mall:Mina väggar"]') && window.bench.page().class !== "mall:Mina väggar", null, { timeout: 30000 });
       const failed = await hosted.page.evaluate(() => window.host.posted.filter((m) => m.type === "failed").map((m) => m.message));
       expect(failed.length === 0, failed.join("; "));
       expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));

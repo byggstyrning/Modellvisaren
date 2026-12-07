@@ -890,9 +890,53 @@ export function createViewer(container, options = {}) {
   const hiddenGuids = new Set();
   /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
   let onlyGuids = null;
+  /**
+   * Referens (user, 2026-12-02): what showOnlyGuids leaves out is drawn as it
+   * is instead of hidden, and what it names is marked (REFERENCE_MARK) - the
+   * rest of the model as reference, to see whether something there should have
+   * been in the table too.
+   */
+  let reference = false;
+  /**
+   * The colour of what the host shows while Referens is on (user, 2026-12-02:
+   * a see-through rest took seconds to draw on a large model; the rest is
+   * drawn as it is instead, and what the table lists is marked). Under the
+   * host's own colours (setGuidColours), which win where they are.
+   */
+  const REFERENCE_MARK = "#2563eb";
   let guidColours = [];
   const uncut = createUncut(engine.scene);
   debug.uncut = uncut;
+
+  /**
+   * Mät yta (sheet/measure.js): the faces measured, lit in a colour on the
+   * element's own surface - drawn a hair in front of it, so the side behind
+   * stays as it is - and the hook a click goes to instead of the selection.
+   */
+  const measured = new THREE.Group();
+  measured.renderOrder = 7;
+  engine.scene.add(measured);
+  let measureHook = null;
+  function showMeasured(triangles, colour = "#06b6d4") {
+    for (const child of [...measured.children]) {
+      child.geometry.dispose();
+      child.material.dispose();
+      measured.remove(child);
+    }
+    if (triangles && triangles.length >= 9) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(triangles, 3));
+      const fill = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+        color: new THREE.Color(colour), transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+      }));
+      fill.renderOrder = 7;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), new THREE.LineBasicMaterial({ color: new THREE.Color(colour) }));
+      edges.renderOrder = 8;
+      measured.add(fill, edges);
+    }
+    engine.requestRender();
+  }
   /** What was last asked for (setUncutGuids), so the same again costs nothing. */
   let uncutKey = "";
   /** The opens they apply to, as a list of ids; null: every model. */
@@ -922,14 +966,18 @@ export function createViewer(container, options = {}) {
     // The ghosted context first: the host's colours below win on the elements they name.
     const alone = section?.isolated;
     if (alone && ghostOpacity !== null) {
-      const kept = new Set(await model.localIdsOf(alone));
+      const kept = new Set(await model.drawnIdsOf(alone));
       const ghosted = (await model.drawnIds()).filter((id) => !kept.has(id));
       if (ghosted.length > 0) {
         groups.push({ ids: ghosted, colour: GHOST, opacity: ghostOpacity });
       }
     }
+    // Referens: what the host shows, marked, under its own colours.
+    if (entry.markedIds?.length > 0) {
+      groups.push({ ids: entry.markedIds, colour: REFERENCE_MARK });
+    }
     for (const { guids, colour, opacity } of !colourModels || colourModels.includes(entry.id) ? guidColours : []) {
-      const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+      const ids = await model.drawnIdsOf(guids);
       if (ids.length > 0) {
         groups.push({ ids, colour, opacity });
       }
@@ -962,11 +1010,17 @@ export function createViewer(container, options = {}) {
           engine.requestRender();
         }
         const hidden = filter.hiddenIn(entry, (k) => k === SPACES && (!showSpaces || entry.noSpaces));
+        // Referens: what the host left out is drawn as it is, and what it named marked (applyColours).
+        let marked = [];
         if (onlyGuids && (!onlyModels || onlyModels.includes(entry.id))) {
-          const kept = new Set(await model.localIdsOf(onlyGuids));
-          for (const id of await model.drawnIds()) {
-            if (!kept.has(id)) {
-              hidden.add(id);
+          const kept = new Set(await model.drawnIdsOf(onlyGuids));
+          if (reference) {
+            marked = [...kept].filter((id) => !hidden.has(id));
+          } else {
+            for (const id of await model.drawnIds()) {
+              if (!kept.has(id)) {
+                hidden.add(id);
+              }
             }
           }
         }
@@ -981,7 +1035,7 @@ export function createViewer(container, options = {}) {
         // Isolera, on top of it all: of what would be drawn, only these (ghosted: all, the rest see-through).
         const alone = section?.isolated;
         if (alone && ghostOpacity === null) {
-          const kept = new Set(await model.localIdsOf(alone));
+          const kept = new Set(await model.drawnIdsOf(alone));
           for (const id of await model.drawnIds()) {
             if (!kept.has(id)) {
               hidden.add(id);
@@ -992,6 +1046,12 @@ export function createViewer(container, options = {}) {
         // An ostskiva's drawing goes with its sheet: isolated, filtered or hidden alike.
         if (entry.annotations?.setHidden(hidden)) {
           engine.requestRender();
+        }
+        marked = marked.filter((id) => !hidden.has(id));
+        const before = entry.markedIds ?? [];
+        if (marked.length !== before.length || marked.some((id, i) => id !== before[i])) {
+          entry.markedIds = marked;
+          await applyColours(entry);
         }
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
@@ -1095,13 +1155,28 @@ export function createViewer(container, options = {}) {
      * can only hit what is isolated: one click does not narrow it to one element (isolationFor).
      */
     const isolateButton = $("section-isolate");
+    /** Referens: the rest of the model beside what the host shows (showOnlyGuids), that marked. */
+    const referenceButton = $("section-reference");
     let isolated = null;
     const refreshBox = () => {
       boxButton.disabled = !boxOn && target().length === 0;
       boxButton.classList.toggle("on", boxOn);
       isolateButton.disabled = !isolated && target().length === 0;
       isolateButton.classList.toggle("on", Boolean(isolated));
+      referenceButton.disabled = !onlyGuids;
+      referenceButton.classList.toggle("on", reference && Boolean(onlyGuids));
+      referenceButton.title = onlyGuids
+        ? (reference
+          ? t("Resten av modellen visas som referens, det tabellen listar i blått. Tryck för att dölja resten", "The rest of the model is shown as reference, what the table lists in blue. Press to hide the rest")
+          : t("Visa resten av modellen som referens: det tabellen listar markeras i blått", "Show the rest of the model as reference: what the table lists is marked in blue"))
+        : t("Referens: när bara en del av modellen visas (en tabell, en mall) visas resten också, och delen markeras", "Reference: when only part of the model is shown (a table, a template) the rest is shown too, and the part marked");
     };
+    function setReference(on) {
+      reference = Boolean(on);
+      refreshBox();
+      emit("reference", { on: reference });
+      return inTurn(() => applyVisibility());
+    }
     /**
      * `ghost` (0..1, from the host's isolate): the rest drawn see-through instead of hidden.
      * Every other path (the button, the menu, a new target, a reset) isolates plainly, so the
@@ -1112,6 +1187,10 @@ export function createViewer(container, options = {}) {
       ghostOpacity = isolated && Number.isFinite(ghost) ? Math.min(1, Math.max(0, ghost)) : null;
       refreshBox();
       emit("isolate", { guids: isolated });
+      // Isolated (the tool's Isolera, or the host's isolate()): the camera turns about what is left.
+      if (isolated) {
+        void orbitAbout(isolated).catch(report);
+      }
       return inTurn(async () => {
         await applyVisibility();
         for (const entry of models.values()) {
@@ -1155,6 +1234,10 @@ export function createViewer(container, options = {}) {
       "Show only the selection in the model. Press again to show everything");
     isolateButton.addEventListener("click", () => {
       isolate(isolated ? null : target()).catch(report);
+    });
+    referenceButton.querySelector("span").textContent = t("Referens", "Reference");
+    referenceButton.addEventListener("click", () => {
+      setReference(!reference).catch(report);
     });
     refreshBox();
     flip.title = t("Visa andra sidan", "Show the other side");
@@ -1455,7 +1538,7 @@ export function createViewer(container, options = {}) {
     async function worldBoxOf(guids) {
       const around = new THREE.Box3();
       for (const { model } of models.values()) {
-        const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+        const ids = await model.drawnIdsOf(guids);
         if (ids.length > 0) {
           around.union(await model.boxOf(ids));
         }
@@ -1927,6 +2010,9 @@ export function createViewer(container, options = {}) {
       },
       /** The box on now (boxState), or null. */
       get box() { return boxOn ? boxState() : null; },
+      setReference,
+      /** The host's showOnlyGuids changed: Referens is there to press or not. */
+      refresh: refreshBox,
       /** The theme changed: the cut in the new accent. */
       retint() {
         gizmo.setAccent(accent());
@@ -2121,7 +2207,7 @@ export function createViewer(container, options = {}) {
     const eye = engine.camera.position.clone();
     let best = null;
     const hits = await Promise.all([...models.values()].map((entry) => (entry.model.shown
-      ? entry.model.raycast(event.clientX, event.clientY).then((hit) => hit && { ...hit, model: entry.model }, (error) => {
+      ? entry.model.raycast(event.clientX, event.clientY).then((hit) => hit && { ...hit, localId: entry.model.elementOf(hit.localId), model: entry.model }, (error) => {
         console.warn("raycast", error);
         return null;
       })
@@ -2150,10 +2236,7 @@ export function createViewer(container, options = {}) {
    * What is under the pointer: every model is asked, and the hit nearest the
    * camera wins - a model in front hides the one behind it, as on screen.
    */
-  async function pick(event) {
-    if (nothingOpen()) {
-      return;
-    }
+  async function hitAt(x, y) {
     const eye = engine.camera.position;
     let hit = null;
     let model = null;
@@ -2161,12 +2244,22 @@ export function createViewer(container, options = {}) {
       if (!entry.model.shown) {
         continue;
       }
-      const found = await entry.model.raycast(event.clientX, event.clientY);
+      const found = await entry.model.raycast(x, y);
       if (found && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
-        hit = found;
+        // A panel of a curtain wall is the curtain wall (engine/assembly.js).
+        hit = { ...found, localId: entry.model.elementOf(found.localId) };
         model = entry.model;
       }
     }
+    return { hit, model };
+  }
+
+  async function pick(event) {
+    if (nothingOpen()) {
+      return;
+    }
+    const eye = engine.camera.position;
+    let { hit, model } = await hitAt(event.clientX, event.clientY);
     const ray = new THREE.Raycaster();
     const rect = engine.canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -2234,6 +2327,25 @@ export function createViewer(container, options = {}) {
     }
     pressed = event.button === 0 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
   }, { capture: true, signal });
+
+  /** The middle of what `guids` are, in the scene, or null where no model holds them. */
+  async function centreOf(guids) {
+    const around = new THREE.Box3();
+    for (const { model } of models.values()) {
+      const ids = await model.drawnIdsOf(guids);
+      if (ids.length > 0) {
+        around.union(await model.boxOf(ids));
+      }
+    }
+    return around.isEmpty() ? null : around.getCenter(new THREE.Vector3());
+  }
+  /** Orbit about the middle of `guids`: what is isolated. */
+  async function orbitAbout(guids) {
+    const centre = guids && guids.length > 0 ? await centreOf(guids) : null;
+    if (centre) {
+      engine.setOrbitPoint(centre);
+    }
+  }
   window.addEventListener("pointerup", (event) => {
     if (pressed && event.button === 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
       // Measuring takes the click (a point of the length), not a pick.
@@ -2655,7 +2767,8 @@ export function createViewer(container, options = {}) {
       if (!entry.model.shown) {
         continue;
       }
-      const ids = (await entry.model.localIdsOf(guids)).filter((localId) => localId !== null && localId !== undefined);
+      // A curtain wall's panels with it (engine/assembly.js).
+      const ids = await entry.model.drawnIdsOf(guids);
       if (ids.length > 0) {
         box.union(await entry.model.boxOf(ids));
       }
@@ -3149,6 +3262,7 @@ export function createViewer(container, options = {}) {
       return inTurn(async () => {
         onlyGuids = guids ? [...guids] : null;
         onlyModels = scope ? [...scope] : null;
+        section.refresh();
         await applyVisibility();
         let found = 0;
         if (onlyGuids) {
@@ -3189,6 +3303,18 @@ export function createViewer(container, options = {}) {
       return section.setBoxTarget(guids, options);
     },
     /**
+     * Referens (the section tool's button): what showOnlyGuids leaves out is
+     * drawn as it is, as reference, instead of hidden, and what it names is
+     * marked in blue. Emits "reference".
+     */
+    setReference(on) {
+      return section.setReference(on);
+    },
+    /** Referens is on. */
+    get reference() {
+      return reference;
+    },
+    /**
      * Puts the section box around the elements `guids`. False when no model holds any. `orient`: "auto" turns the box
      * to the elements' own heading in plan, a number turns it that many radians about scene Y, 0 keeps it on the
      * world's axes; the default is the viewer's `boxOrient` option, else 0. `margin`, `top`, `bottom` override
@@ -3220,8 +3346,9 @@ export function createViewer(container, options = {}) {
         }
         // One call for them all: a table's worth of elements, one at a time, was a worker call each.
         const boxes = await model.boxesOf(held.map((h) => h.id));
-        for (const [i, { guid }] of held.entries()) {
-          const box = boxes[i];
+        for (const [i, { guid, id }] of held.entries()) {
+          // A curtain wall has no box of its own: its parts'.
+          const box = model.withParts([id]).length > 1 ? await model.boxOf(model.withParts([id])) : boxes[i];
           if (box && box.min.x <= box.max.x) {
             out.set(guid, { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] });
           }
@@ -3275,7 +3402,7 @@ export function createViewer(container, options = {}) {
           if (id === null || id === undefined || out.has(guids[i])) {
             continue;
           }
-          const { parts, world } = await model.geometryOf([id]);
+          const { parts, world } = await model.geometryOf(model.withParts([id]));
           const flat = [];
           for (const part of parts) {
             if (!part.positions || !part.indices) {
@@ -3291,6 +3418,23 @@ export function createViewer(container, options = {}) {
         }
       }
       return out;
+    },
+    /**
+     * Mät yta: `hook({ guid, point, normal, shift })` gets every click on the
+     * model instead of the selection (null: clicks select again). `point` and
+     * `normal` are the hit's in the scene, null where the click hit nothing.
+     */
+    setMeasureHook(hook) {
+      measureHook = typeof hook === "function" ? hook : null;
+      stage.classList.toggle("measuring", Boolean(measureHook));
+    },
+    /** The camera turns about the middle of `guids` from now on, not moved itself (the host's own isolation). */
+    orbitAbout(guids) {
+      return orbitAbout(guids);
+    },
+    /** Lights `triangles` (as trianglesOfGuids gives them) in `colour` on the model's surface; null takes them away. */
+    showMeasured(triangles, colour) {
+      showMeasured(triangles, colour);
     },
     /** Takes the section box away. */
     clearSectionBox() {
@@ -3342,7 +3486,7 @@ export function createViewer(container, options = {}) {
         const items = [];
         for (const { guids, colour, edge, opacity = 0.25 } of list) {
           for (const { model } of models.values()) {
-            const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+            const ids = await model.drawnIdsOf(guids);
             if (ids.length > 0) {
               const { parts, world } = await model.geometryOf(ids);
               items.push({ geometry: mergeParts(parts, world), colour, edge: edge ?? colour, opacity });

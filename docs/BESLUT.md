@@ -94,7 +94,8 @@ One cut at a time, as a three.js renderer clipping plane, also handed to the mod
 in a clicked face and turned toward the viewer. A slider moves it; there is no metre reading, because the
 loader's COORDINATE_TO_ORIGIN makes the viewer's frame differ from the project's levels. A section box (six
 planes) was not built: one plane answers "look inside here", and a box is a second tool's worth of UI.
-That Open's logo moved to the bottom right to leave the corner to the tool; it is kept, as they ask.
+That Open's logo first moved to the bottom right to leave the corner to the tool; since 2026-12-03 it is not shown
+(the user's word; `showLogo = false`, which components offers, under its MIT licence; THIRD-PARTY-NOTICES.md keeps the credit).
 
 The cut faces are filled by colouring BACK faces flat while a clipping plane is on (`viewer/src/caps.js`): through
 a cut, a back face shows exactly where the line of sight enters a closed solid, so this fills every cut solid
@@ -1033,3 +1034,51 @@ but not IFCSPATIALZONE, so zones were dropped geometry and all. `convertIfc` add
 `importer.classes.elements`, and `FORMAT` gained `+spatial-zones-1` so models cached without zones are converted
 again. Unlike IfcSpace (BESLUT 11) there is no setting: zones are drawn for everyone,
 and the filter's IfcSpatialZone row hides them like any other class.
+
+## 30 · A quantity take-off in the Ritning table: BIP first, BIP's categories, dragged columns and coloured groups
+
+**Asked for** (user, 2026-11-15): a QTO tool on Modellvisaren, as Solibri's information take-off: one or more IFCs
+in, properties dragged into a list, the rows grouped; starting from Pset BIP, then BaseQuantities, and the
+materials; and the element's BSABe (an AMA code) looked up on bipkoder.se so the material is grouped by BIP's
+Kategori and Underkategori. Export to Excel/CSV, a set-up kept for reuse, groups coloured in 3D and a row lighting
+its elements were asked for too.
+
+**In the Ritning table, not a panel of its own.** First proposed as a panel docked in the Modell tab's view. The
+Ritning table (24-26) already had most of it - several IFCs, the whole building or a class, grouping and sums,
+materials, Excel/CSV, the mall, a row lighting its elements - and a second table would be a second copy of all of
+it to keep in step. Chosen with the user: build the take-off into that table. What was added:
+
+- **The sets a take-off starts from stand first** (rows.js `SET_ORDER`): BIP, bipkoder.se, BaseQuantities,
+  Material, then the others by name, in the gear and in the table.
+- **BIP's categories as columns** (sheet/bip.js, kind `bip`): Kategori, Underkategori, Disciplin, Typbeteckning,
+  from BSABe; README *A quantity take-off* says how a code is looked up. The TypeID only picks among the types of
+  the element's own code: tried against the test models, `SB05` (a steel beam, 27.E/34) is BIP's `SBxx` of
+  Rumskomplettering (46.Z), so a TypeID matched across codes would call beams furniture.
+- **BIP's list travels in the bundle** (`sheet/bip-data.json`, `tools/update-bip.mjs`), not fetched: the app is
+  offline (5). It is read from the JSON bipkoder.se itself reads (its *Visa API*), and the file says the version.
+- **Columns dragged** (table.js): the gear's list is a tree of the sets, docked at the table's left so the header
+  stays in view (it was a popup over the header's right end, where a drop would land); a property is dragged by
+  its grip onto the header or onto Gruppera, a header along the header, onto Gruppera or back to the list. HTML
+  drag and drop, with a type of its own, so the page's drop of a workbook (Files) is not disturbed. The order is
+  a new part of the kept layout (`order`); a layout without one, and a mall, keep the columns as given.
+- **Färga** colours every innermost group (`groupColours`), the page drawing them under what is lit and checked
+  (`setGuidColours` paints the later over the earlier). Innermost, because that is what a row of a take-off is.
+
+**Not built:** the BIP columns in a mall (no IFC holds them, and the quantity pipeline reads the mall as IfcCSV
+paths); a colour column in the export; colours chosen by hand.
+
+## 31 · Grouping merges rows, from an icon in each header
+
+**Asked (2026-11-16):** no *Gruppera* bar; an icon in every column's header to group on it, and grouping that
+merges the rows with the same value into one, the other columns showing all their values in one cell and the
+quantities summed, as Solibri's take-off does.
+
+**Decided.** The icon toggles the column in the grouping; several make a row one combination of their values,
+a flat list (rows.js `mergedList` over the innermost groups), not a tree of headings. A merged row shows, per
+column, the sum where the table sums the column (summedColumns: lengths, areas, volumes, the count) and else the
+distinct values (`distinctOf`), the first four and how many more. That is the export's rule for a grouped table
+(ifccsv.js designOf: SUM and CONCAT), so what is seen is what is written. The grouping is kept as before
+(`groupBy` in the layout), so malls, Färga and the export are unchanged. *Färga*, the search and the gear moved
+into the table pane's bar (`toolbar`); *Fäll ut alla*/*Fäll ihop alla* went with the bar.
+
+**Not done.** A value written as text with its unit (`163.91 kg`) is not a number, so it is listed, not summed.

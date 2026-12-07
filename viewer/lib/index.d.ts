@@ -217,6 +217,8 @@ export interface ViewerEvents {
   hidden: { guids: string[] };
   /** A length measured (setMeasureMode): metres, and its two ends in the scene. */
   measure: { length: number; from: [number, number, number]; to: [number, number, number] };
+  /** Referens turned on or off (the section tool, or setReference). */
+  reference: { on: boolean };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   /** A point cloud is on screen (openPointCloud): its preview, or the cloud itself. */
@@ -354,6 +356,10 @@ export interface Viewer {
    * and so does `follow: false` (a pick clicked in the 3D view, which is already inside what is isolated).
    */
   setBoxTarget(guids: readonly string[] | null, options?: { follow?: boolean }): Promise<boolean>;
+  /** Referens: what showOnlyGuids leaves out drawn as it is, as reference, instead of hidden; what it names marked in blue. */
+  setReference(on: boolean): Promise<void>;
+  /** Referens is on. */
+  readonly reference: boolean;
   /**
    * Puts the section box around these elements. False when no model holds any. `orient` (default the `boxOrient`
    * option, else 0) turns it; `margin`, `top`, `bottom` replace boxMargin, boxTop, boxBottom for this box (a `margin`
