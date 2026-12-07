@@ -1,8 +1,9 @@
 # Modellvisaren
 
-A simple IFC viewer for Windows. Open an `.ifc`, orbit, pan and zoom around it, click an element, and its
+A simple IFC viewer for Windows. Open an `.ifc`, orbit, pan and zoom around it or look around inside it, click an element, and its
 properties appear in a native pane beside the model: the attributes, the property sets, the quantity sets and
-the property sets of its type.
+the property sets of its type. Laser scans open beside the models: E57 point clouds of hundreds of millions of
+points, streamed so the view stays smooth ([below](#point-clouds)).
 
 A second tab, *Ritning*, puts a sheet PDF exported from Revit beside the model and a table of its elements,
 joined by the Revit ElementId ([below](#the-ritning-tab)). The table is written out as Excel or CSV as it is set
@@ -22,9 +23,11 @@ against GitHub (below).
 
 | To | Do |
 |---|---|
-| Open a model | the *Öppna IFC* button, drag an `.ifc` onto the window, or double-click an `.ifc` in Explorer (the app registers the file type) |
-| Add another model | *Lägg till IFC* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
+| Open a model or a scan | the *Öppna* button (several files at once), drag `.ifc` and `.e57` files onto the window, or double-click one in Explorer (the app registers both file types) |
+| Lay in a drawing | *Öppna* or drag a `.dwg` or `.dxf` onto the window: its model space is drawn in the 3D view by its own coordinates, as a scan is (below) |
+| Add another model | *Lägg till* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
+| Look around a room (*Titta runt*) | `G`, or the globe button on the rail, top right. The globe is lit in orbit (the default) and goes dark in *Titta runt*; `G` again or the button goes back to orbit. A drag turns the camera where it stands, the wheel moves it toward the cursor and back, right or middle drag pans. Switching moves nothing: back in orbit the camera turns about what is straight ahead. `F` fits and goes back to orbit. |
 | See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F`, or the frame button on the rail, top right |
@@ -32,6 +35,7 @@ against GitHub (below).
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
+| Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
 | See a sheet beside the model | the *Ritning* tab (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
@@ -45,8 +49,10 @@ properties pane names the file the element is from; a click picks the nearest el
 
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
 hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either.
+**Zones (IfcSpatialZone)** - takt zones, fire compartments - are always drawn; untick the class in the
+filter to hide them.
 
-**The second open is fast.** Every conversion is kept in a cache (`LocalStaterag-cache`, at most 4 GB, the
+**The second open is fast.** Every conversion is kept in a cache (`LocalState\frag-cache`, at most 4 GB, the
 least recently used models go first), keyed by the file's path, size and last write time and the fragments
 version (and the format of the cache entry: the converted model with its annotations after it). The next open of the same, unchanged file loads the converted model instead of the IFC: the Operan A1
 model (1.37 GB) in 10 s instead of 100 s, a 41 MB model in 2 s instead of 14 s. A changed file is converted
@@ -106,7 +112,7 @@ IFC (244 MB, 409 annotations at their elements): all 409 drawn, each leader star
 
 ### The section tool
 
-One cut at a time. *Plan* cuts horizontally and keeps what is below, as a plan drawing does. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
+One cut at a time, or several faces with **+** (below). *Plan* cuts horizontally and keeps what is below, as a plan drawing does. *Klicka yta* (pick face) waits for a click on any face in the model and lays the
 cut in that face, turned toward you, so what is in front of the face is cut away — click a façade and drag
 into the building. The cut is drawn in the model as the outline of a plane with a double arrow through it: grab
 the arrow and drag it back and forth to move the cut (the slider follows). The arrow keeps its size on screen
@@ -114,12 +120,79 @@ as you zoom in, and never gets bigger than a tenth of the model as you zoom out.
 the cut off, and `Esc` cancels a *Klicka yta* that is still waiting for its click. A click on the model while
 a cut is on picks what is visible, never what is cut away.
 
+Several faces at once: while a *Klicka yta* cut is on, a **+** shows beside it. Press it and click another face:
+that face gets a cut of its own and the one before stays where it was, so what is in front of any of the faces
+is cut away (two façades, a façade and a slab). The arrow and the slider move the newest cut; the **+** shows how
+many cuts are on. `Esc` (or a click on nothing) after **+** adds nothing; *Klicka yta* pressed again, *Plan* or
+*Box* takes every cut off.
+
 Whatever the cut goes through is drawn filled, in a darker shade of the element's own colour, so a cut wall,
 slab or insulation layer reads as solid material rather than an empty shell. Only the material is filled: a
 pipe cut across shows its wall and an open bore. Translucent elements (glazing) are not filled.
 
 The slider has no metre reading on purpose: the loader moves the model to the origin, so a number there would
 be the viewer's own frame rather than the project's levels.
+
+### Point clouds
+
+An E57 (`.e57`, ASTM E2807: Leica, Faro, Trimble, NavVis, CloudCompare and the rest export it) opens like a model:
+*Öppna*, a drop or a double-click, beside the IFCs and other scans. A scan is placed by its own coordinates, as a
+second IFC is: with an IFC open, in that model's coordinates; scans of the same project stand on each other and
+on the model (the eight scans of Fresenius Kabi Hus 22, placed for A-40.ifc: every floor within 2.5 cm of its
+level). Nothing bridges two coordinate systems.
+
+**The first open builds the scan into a file of its own**, an octree with levels of detail, kept in
+`LocalState\pointcloud-cache\` (12 bytes a point: a 7 GB E57 gives 4.5 GB). The bar says *läser punktmolnet* and
+then *bygger punktmolnet*; after the first pass a preview (1.5 million of its points) is on screen, and the whole
+scan takes its place when it is built. Several scans build one after another, the smallest first, while the view
+stays in use. Measured on the development machine (Release): 378 million points in 32 to 44 s; the eight scans of Hus 22
+(1.27 billion points, 23.5 GB) one after another in 139 s. The next open of an unchanged file takes seconds. *Inställningar
+→ Punktmoln* shows the cache's size and empties it; when a build needs room on the disk the oldest scans go first,
+never one that is open.
+
+**Only what is seen is drawn.** The points are read from the cache as the camera asks for them, the largest on
+screen first, up to a budget of points that keeps the frames coming: lower while the camera moves, more when it
+stops. Measured in the app with all eight scans and the IFC open (1 900 × 1 280 view): 10 million points drawn
+while orbiting, a frame every 4.7 ms (the 240 Hz display's own pace), the longest gap 10 ms. A point's size follows
+how dense the scan is where it lies, so there are no holes close up and no blobs far off.
+
+The layers button on the rail (stacked sheets, shown once a model or a scan is open) opens the *Lager* panel:
+each IFC model under *Modeller* and each scan under *Punktmoln*, shown or hidden with its checkbox, and for the
+scans the colour by *Auto* (the scanner's colour where a point has one, its intensity elsewhere), *Färg*,
+*Intensitet* or *Höjd*, and the point size. A model hidden there is hidden whole: it is not picked, *Fit* leaves it
+out, and the filter does not bring it back. The
+section tool cuts the points as it cuts the model, and a click on a point shows its file and its coordinates
+(the scan's own, metres) in the pane; *Klicka yta* works on a scan's surface too.
+
+### DWG and DXF
+
+A `.dwg` or `.dxf` opens beside the models and scans: its MODEL SPACE, read by the app with ACadSharp
+(`app/Services/Drawings/DrawingReader.cs`) and drawn by the same renderer as IfcAnnotation - lines in their
+colours and line types (as hairlines, one pixel wide at any zoom, as CAD shows model space), text, solid fills and hatch patterns, blocks, attributes and dimensions; layers that are
+off or frozen are left out. It is placed by its own coordinates, in metres from `$INSUNITS` (a unitless drawing is
+taken as millimetres), the way a scan is: in the first IFC's coordinates when one is open. A plan in SWEREF and a
+model in a local system land far apart; nothing bridges them. A click on a line or a text shows its type, layer,
+block and handle. It is shown and hidden in the *Lager* panel under *Modeller*. Text is drawn as CAD and a print
+draw it: its height is the capitals', it stands on its baseline, at every zoom, stretched by its width factor, and
+its edges stay sharp however far you zoom in (each character is drawn from a distance field of its glyph, made in
+the viewer from the installed font: nothing is fetched); an
+MTEXT takes the colour, height and width its inline format (`\C`, `\c`, `\H`, `\W`) gives its first character. The
+font is the one the text style names when Windows has it, else Segoe UI. Not read: paper space, xrefs, MLEADER, points, 3D
+solids, raster images (a logo in a namnruta). Measured: the Operan A-40 plans (2-11 MB DWG) read in 0.4-1.3 s.
+
+### The DWG tab
+
+*DWG* in the menu shows a DWG or DXF flat, from above, as a CAD program does: *Öppna* or drag one in (several lie
+on each other in their own coordinates). Drag to pan, the wheel zooms at the cursor, `F` or a double-click shows
+the visible drawings. The panel at the right of the drawing lists, under *Ritningar*, each open drawing with how many
+objects it holds: tick one off and the whole drawing goes, whatever its layers say (it is not fitted to or clicked on
+while off, and its layers keep their ticks for when it comes back), and its ✕ closes that drawing alone. Under
+*Lager* are the layers of all the drawings, merged by name (one tick switches a layer in every drawing that has it),
+with how many objects each holds in the drawings shown: tick them off and on, *Alla* / *Inga*, or search. A layer
+only hidden drawings have is greyed, and with several drawings open a layer's tooltip says which drawings it is in
+and how many objects in each. A click on a line or a text shows its type, layer, block and handle in the
+pane. The moon button at the top left switches the background between dark and white (the file's black and white
+lines follow), and the choice is kept for next time. It is its own page (`drawing.html`, `src/drawing-page.js`): no IFC engine is loaded for it.
 
 ## The Ritning tab
 
@@ -166,7 +239,7 @@ only when IfcSpace itself is chosen: they would hide the building.
 | Format a column | the gear: the narrow **ƒ** field beside a column. `scale({{value}}, 0.001, 2)`, `upper({{value}})`, `round({{value}}, 0.01)` … (the list offers some): the cells are shown through it, and it is row 6 of the mall and goes into every export. Sorting, grouping and the search stay on the values themselves. |
 | Use a set-up again, on any model | *Mall…*: open a `Template *.xlsx` (or a table exported from here). The table is set up as it says - its query, its columns, their grouping and formats - and it stays in the list above the table, under *Mallar*, for the next model and the next start. *Ta bort mall* takes it out again. (below) |
 | Hide an element | the eye on its row or its group: it goes from the sheet and the model, and it is in no export (below) |
-| See only what is lit, or cut a box around it | *Isolera* and *Box* in the model's *Snitt* bar. Light something first - a row, a group of the table, an element on the sheet or in the model - and *Isolera* draws that alone in the model until it is pressed again; *Box* cuts the model to a box around it. With nothing lit both are off. |
+| See only what is lit, or cut a box around it | *Isolera* and *Box* in the model's *Snitt* bar. Light something first - a row, a group of the table, an element on the sheet or in the model - and *Isolera* draws that alone in the model until it is pressed again. While it is on, lighting another row, group or element on the sheet isolates that instead; a click in the model, or nothing lit, leaves it as it is; *Box* cuts the model to a box around it. With nothing lit both are off. |
 | See a room in the building around it | Light a room (a row of *IfcSpace*, or a room's row in *Hela byggnaden*) and press *Box*. A room is not cut like other elements: it is drawn whole, see-through with dashed edges, and the building around it is drawn cut to the box - also where the table is of rooms alone. The box keeps its room when nothing is lit, and the table's own view is back when *Box* is pressed again. |
 | Check elements off | the checkbox on a row or a group (Shift+click ranges). Checked elements are green on the sheet and in the model, and the checkmarks are kept between sessions. |
 | Move on the sheet | drag to pan, wheel to zoom, double-click or *Hela bladet* for the whole sheet |
@@ -464,6 +537,13 @@ cd ..
 dotnet build app\Modellvisaren.csproj -c Debug -p:Platform=x64
 ```
 
+`dotnet run --project tools\PointCloudCheck -c Release` checks the point cloud indexer
+(`app\Services\PointClouds\`): E57s written by libE57Format (`tools\PointCloudCheck\fixtures\`, made by
+`make_e57_fixtures.py`) must read back exactly, and the octrees built from them must be whole and the same every
+time. `... -- scan <e57s>` reports what is in real files, `... -- build <e57> <out.mvpc>` indexes one with time and
+memory. The release runs the first form. `node viewer\tools\cloud-bench.mjs` measures the frame intervals of a
+scripted orbit in the dev copy (below).
+
 `npm ci` (not `npm install`) so the versions are the ones in `viewer/package-lock.json`. `npm test` in
 `viewer\` runs the viewer's tests; `npm run canary`, after a build, runs the built viewer in the installed Edge
 on a test IFC and checks every That Open behaviour it leans on, each by name (the release runs both).
@@ -507,6 +587,8 @@ It prints a URL (`http://127.0.0.1:5180/index.html?model=/model/<file>`); open i
 loads that model as if the app had told it to. What the page would send to the app is logged to the console
 and kept in `window.bench.sent`; `window.bench.receive` plays the app's side. Build the viewer first — the bench
 serves `app\Assets\viewer\`. It never ships.
+
+A point cloud's cache file (`.mvpc`) among them opens as a point cloud (`bench.add("/model/<file>.mvpc")`).
 
 It also prints the URL of the Ritning page (`sheet.html?model=…&sheet=…`), which keeps its state in the
 browser's localStorage there. Without any file (`node viewer\harness.mjs`) open `http://127.0.0.1:5180/sheet.html`:

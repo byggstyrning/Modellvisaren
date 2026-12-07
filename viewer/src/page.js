@@ -8,6 +8,9 @@
  * WinUI; what crosses over is plain JSON (src/engine/props.js).
  *
  * host -> page   {type:"open", id, url, name, size, slice, cacheKey, frag?: {url, size}}
+ *                {type:"open", kind:"pointcloud", id, url, name, size, keepView?}   an MVPC file;
+ *                the same id again replaces it (the preview by the finished cloud)
+ *                {type:"open", kind:"drawing", id, url, name}   a DWG/DXF as the app's reader gives it (JSON)
  *                {type:"close"}   {type:"clear"}   {type:"fit"}
  *                {type:"settings", spaces, theme}
  * page -> host   {type:"ready", format, protocol}   {type:"progress", id, share}   {type:"opened", id, name, from}
@@ -45,15 +48,30 @@ const viewer = createViewer(document.getElementById("viewer"), {
   cache: appCache,
   // The app shows an open's progress itself, under its toolbar; the bench lets the viewer show it.
   progress: !webview,
+  // The Box and "Snittbox runt" turn to the element's own heading: a slanted wall gets a box along it.
+  boxOrient: "auto",
 });
 
 for (const type of ["progress", "opened", "failed", "select", "cached", "cache-bad"]) {
   viewer.on(type, (detail) => post({ type, ...detail }));
 }
+// To the app a point cloud on screen is an `opened` like a model's (its `from` says which).
+viewer.on("cloud-opened", (detail) => post({ type: "opened", ...detail }));
 
 function receive(message) {
   switch (message.type) {
     case "open":
+      if (message.kind === "drawing") {
+        // A DWG or DXF the app has read: its JSON on this page's origin.
+        viewer.openDrawing({ id: message.id, name: message.name, url: message.url }).catch(() => {});
+        break;
+      }
+      if (message.kind === "pointcloud") {
+        // A point cloud's MVPC file, served in ranges like a model: opened, or
+        // put in place of its preview (the same id), where the view stays.
+        viewer.openPointCloud({ ...sourceOf(message, offered), keepView: Boolean(message.keepView) }).catch(() => {});
+        break;
+      }
       viewer.open(sourceOf(message, offered)).catch(() => {
         // Already told: the viewer's "failed" event is posted above.
       });
@@ -94,8 +112,10 @@ if (!webview) {
   // and `bench.add(url)` opens another beside it.
   bench.receive = receive;
   let opened = 0;
-  bench.add = (url) => fetch(`${url}?size`).then((r) => r.json()).then(({ size, cacheKey, frag }) => receive({
-    type: "open", id: ++opened, url, name: decodeURIComponent(url.split("/").pop()), size, slice: 32 * 1024 * 1024,
+  bench.add = (url, more = {}) => fetch(`${url}?size`).then((r) => r.json()).then(({ size, cacheKey, frag }) => receive({
+    type: "open", id: more.id ?? ++opened, url, name: decodeURIComponent(url.split("/").pop()), size, slice: 32 * 1024 * 1024,
+    // A .mvpc is a point cloud (src/pointcloud/format.js), as the app's indexer makes them.
+    ...(/\.mvpc$/i.test(url) ? { kind: "pointcloud", keepView: Boolean(more.keepView) } : {}),
     // ?nocache=1 converts even with a cached copy, to compare the two.
     cacheKey, frag: query.has("nocache") ? null : frag,
   }));

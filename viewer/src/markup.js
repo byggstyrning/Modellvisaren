@@ -13,12 +13,23 @@ const icon = (paths) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hi
 const PLAN = icon(`<path d="M3 15.5l9-4 9 4-9 4z"/><path d="M12 3v7"/><path d="M9.5 7.5 12 10l2.5-2.5"/>`);
 /** "Pick face": the pointer. */
 const PICK = icon(`<path d="M5 4l5.5 15 2.2-6.3L19 10.5z"/>`);
+/** "Add a cut": a plus. */
+const PLUS = icon(`<path d="M12 5v14M5 12h14"/>`);
 /** "Show the other side": two arrows, up and down. */
 const FLIP = icon(`<path d="M8 20V4M4.5 7.5 8 4l3.5 3.5"/><path d="M16 4v16M12.5 16.5 16 20l3.5-3.5"/>`);
 /** Fit: the corners of a frame. */
 const FIT = icon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>`);
 
-const ISOLATE = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/><rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" stroke="none"/></svg>`;
+/** Home: a house. */
+const HOME = icon(`<path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/><path d="M10.5 19v-5h3v5"/>`);
+
+/** Orbit, lit by default; off is Titta runt (look around): a globe. */
+const LOOK = icon(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M4.5 7.5h15M4.5 16.5h15"/>`);
+
+/** The models and point clouds shown or hidden: sheets stacked. */
+const LAYERS = icon(`<path d="M12 4 3 8.5 12 13l9-4.5z"/><path d="M3 12.5 12 17l9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>`);
+
+const ISOLATE =`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/><rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" stroke="none"/></svg>`;
 /** Referens: a box drawn faint, beside a solid one. */
 const REFERENCE = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="8" rx="1" stroke-dasharray="1.6 1.4" opacity="0.7"/><rect x="6.5" y="6.5" width="8" height="8" rx="1" fill="currentColor" fill-opacity="0.35"/></svg>`;
 const BOX = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14 4.7v6.6L8 14.5 2 11.3V4.7z"/><path d="M2 4.7 8 8l6-3.3M8 8v6.5"/></svg>`;
@@ -29,6 +40,7 @@ export const MARKUP = `
   <span class="mv-tool-title" data-mv="section-title"></span>
   <button type="button" data-axis="plan">${PLAN}<span></span></button>
   <button type="button" data-axis="face" class="mv-tool-face">${PICK}<span></span></button>
+  <button type="button" data-mv="section-add" class="mv-tool-add">${PLUS}<span></span></button>
   <button type="button" data-mv="section-box" class="mv-tool-box">${BOX}<span></span></button>
   <button type="button" data-mv="section-isolate" class="mv-tool-box">${ISOLATE}<span></span></button>
   <button type="button" data-mv="section-reference" class="mv-tool-box">${REFERENCE}<span></span></button>
@@ -45,7 +57,30 @@ export const MARKUP = `
 <div class="mv-rail" data-mv="rail" hidden>
   <button type="button" class="mv-rail-button" data-mv="filter-toggle" hidden>${GEAR}</button>
   <button type="button" class="mv-rail-button" data-mv="fit">${FIT}</button>
+  <button type="button" class="mv-rail-button" data-mv="home" hidden>${HOME}</button>
+  <button type="button" class="mv-rail-button on" data-mv="look" aria-pressed="true">${LOOK}</button>
+  <button type="button" class="mv-rail-button" data-mv="cloud-toggle" hidden>${LAYERS}</button>
 </div>
+<div class="mv-panel mv-cloud-panel" data-mv="cloud" hidden>
+  <div class="mv-panel-head"><span class="mv-panel-title" data-mv="cloud-title"></span></div>
+  <div class="mv-panel-section" data-mv="layer-models" hidden>
+    <div class="mv-panel-subhead"><span data-mv="layer-models-title"></span></div>
+    <div class="mv-filter-list" data-mv="layer-model-list"></div>
+  </div>
+  <div class="mv-panel-section" data-mv="layer-clouds" hidden>
+    <div class="mv-panel-subhead"><span data-mv="cloud-list-title"></span></div>
+    <div class="mv-filter-list" data-mv="cloud-list"></div>
+  </div>
+  <div class="mv-panel-section" data-mv="cloud-colour" hidden>
+    <div class="mv-panel-subhead"><span data-mv="cloud-colour-title"></span></div>
+    <select data-mv="cloud-mode"></select>
+  </div>
+  <div class="mv-panel-section" data-mv="cloud-size-section" hidden>
+    <div class="mv-panel-subhead"><span data-mv="cloud-size-title"></span></div>
+    <input data-mv="cloud-size" type="range" min="25" max="300" value="125" />
+  </div>
+</div>
+<div class="mv-menu" data-mv="menu" role="menu" hidden></div>
 <div class="mv-progress" data-mv="progress" hidden>
   <span class="mv-progress-label" data-mv="progress-label"></span>
   <span class="mv-progress-track"><span class="mv-progress-bar" data-mv="progress-bar"></span></span>

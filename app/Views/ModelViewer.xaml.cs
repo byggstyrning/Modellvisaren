@@ -3,12 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32.SafeHandles;
+using Modellvisaren.Services.Drawings;
 using Modellvisaren.Services;
+using Modellvisaren.Services.PointClouds;
 
 namespace Modellvisaren.Views;
 
@@ -114,7 +118,21 @@ public sealed partial class ModelViewer : UserControl
         /// <summary>Handed to the page (not just waiting for it to be ready).</summary>
         public bool Sent { get; set; }
         public bool Opened { get; set; }
+        /// <summary>
+        /// For an E57: the octree file served for it now (the preview while the
+        /// cloud is built, then the cloud), and whether the page has been told.
+        /// </summary>
+        public bool IsCloud { get; init; }
+        public string? Cloud { get; set; }
+        public string? CloudSent { get; set; }
+        public SafeFileHandle? CloudHandle { get; set; }
+        /// <summary>For a DWG or DXF: the JSON the reader made of it (Services/Drawings), served at Url once read.</summary>
+        public bool IsDrawing { get; init; }
+        public byte[]? Drawing { get; set; }
     }
+
+    /// <summary>A point cloud's indexing, while it runs: its file, the stage ("reading", "building") and the share done.</summary>
+    public event EventHandler<(string Path, string Stage, double Share)>? Indexing;
 
     /// <summary>The models the handler may serve, in the order they were opened.</summary>
     private readonly List<Entry> _models = new();
@@ -167,6 +185,9 @@ public sealed partial class ModelViewer : UserControl
 
     /// <summary>The picked element as the page describes it (viewer/src/props.js); null when nothing is.</summary>
     public event EventHandler<JsonElement?>? Selected;
+
+    /// <summary>The page closed one file of its own accord (the DWG page's ✕); its path. It is no longer served.</summary>
+    public event EventHandler<string>? Closed;
 
     /// <summary>A sheet is on screen: its file, the ElementIds it draws something under, and those it marks at all.</summary>
     public event EventHandler<(string Path, int Elements, int Marked)>? SheetOpened;
@@ -298,6 +319,16 @@ public sealed partial class ModelViewer : UserControl
             Failed?.Invoke(this, (path, Lang.T($"filen finns inte: {path}", $"the file does not exist: {path}")));
             return;
         }
+        if (IsPointCloud(path))
+        {
+            OpenCloud(path);
+            return;
+        }
+        if (DrawingReader.Handles(path))
+        {
+            OpenDrawing(path);
+            return;
+        }
         var entry = new Entry
         {
             Id = _count,
@@ -316,8 +347,226 @@ public sealed partial class ModelViewer : UserControl
         }
     }
 
+    /// <summary>
+    /// Opens a DWG or DXF beside what is open: read here, off the UI thread
+    /// (Services/Drawings/DrawingReader), and handed to the page as JSON.
+    /// </summary>
+    private void OpenDrawing(string path)
+    {
+        var entry = new Entry
+        {
+            Id = _count,
+            Path = path,
+            IsDrawing = true,
+            Url = $"https://{ViewerHost}/drawing/{_count}/{Uri.EscapeDataString(Path.GetFileNameWithoutExtension(path))}.json",
+        };
+        _models.Add(entry);
+        Progress?.Invoke(this, (path, 0));
+        _ = Task.Run(() => DrawingReader.Read(path)).ContinueWith(task => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed || !_models.Contains(entry))
+            {
+                return;
+            }
+            if (task.Exception is { } exception)
+            {
+                _models.Remove(entry);
+                var inner = exception.GetBaseException();
+                DiagnosticLog.Write("ritning: kunde inte läsas", inner, new[] { path });
+                Failed?.Invoke(this, (path, Lang.T($"ritningen kunde inte läsas: {inner.Message}", $"the drawing could not be read: {inner.Message}")));
+                return;
+            }
+            var (json, summary) = task.Result;
+            if (summary.Errors.Count > 0 || summary.Skipped.Count > 0)
+            {
+                DiagnosticLog.Write("ritning: läst", null, summary.Errors
+                    .Concat(summary.Skipped.Select(p => $"utelämnat: {p.Key} {p.Value}"))
+                    .Prepend($"fil    : {path}"));
+            }
+            entry.Drawing = json;
+            if (!_started)
+            {
+                _ = StartAsync();
+                return;
+            }
+            if (_ready)
+            {
+                Send(entry);
+            }
+        }), TaskScheduler.Default);
+        if (!_started)
+        {
+            _ = StartAsync();
+        }
+    }
+
+    public static bool IsPointCloud(string path) => path.EndsWith(".e57", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Opens an E57 beside what is open. Its octree comes from the cache when the
+    /// scan has been indexed before; otherwise the indexer builds it (the app's,
+    /// so a language change does not start it over), and the page is shown its
+    /// preview as soon as there is one, then the whole cloud in its place.
+    /// </summary>
+    private void OpenCloud(string path)
+    {
+        var entry = new Entry
+        {
+            Id = _count,
+            Path = path,
+            IsCloud = true,
+            // Everything under it is this cloud's file, whichever it is now (ServeCloudRange).
+            Url = $"https://{ViewerHost}/cloud/{_count}/",
+        };
+        _models.Add(entry);
+        if (!_watchingIndexer)
+        {
+            _watchingIndexer = true;
+            PointCloudIndexer.Changed += OnIndexerChanged;
+        }
+        var key = PointCloudCache.KeyFor(path);
+        if (key is not null && PointCloudCache.Find(key) is { } cached)
+        {
+            PointCloudCache.Hold(key);
+            ServeCloud(entry, cached);
+            return;
+        }
+        var job = PointCloudIndexer.Request(path);
+        if (job is null)
+        {
+            _models.Remove(entry);
+            Failed?.Invoke(this, (path, Lang.T("filen kunde inte läsas", "the file could not be read")));
+            return;
+        }
+        PointCloudCache.Hold(job.Key);
+        Indexing?.Invoke(this, (path, "reading", job.Share));
+        if (job.Preview is { } preview && File.Exists(preview))
+        {
+            ServeCloud(entry, preview);
+        }
+        if (!_started)
+        {
+            _ = StartAsync();
+        }
+    }
+
+    private bool _watchingIndexer;
+
+    /// <summary>An indexing job moved on (on the indexer's thread): on to the UI thread.</summary>
+    private void OnIndexerChanged(PointCloudIndexer.Job job)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed)
+            {
+                return;
+            }
+            foreach (var entry in _models.FindAll(e => e.IsCloud && string.Equals(e.Path, job.Path, StringComparison.OrdinalIgnoreCase)))
+            {
+                switch (job.State)
+                {
+                    case PointCloudIndexer.State.Reading:
+                    case PointCloudIndexer.State.Building:
+                        Indexing?.Invoke(this, (entry.Path, job.State == PointCloudIndexer.State.Reading ? "reading" : "building", job.Share));
+                        if (entry.Cloud is null && job.Preview is { } preview && File.Exists(preview))
+                        {
+                            ServeCloud(entry, preview);
+                        }
+                        break;
+                    case PointCloudIndexer.State.Done when job.Result is { } result:
+                        Indexing?.Invoke(this, (entry.Path, "done", 1));
+                        ServeCloud(entry, result);
+                        break;
+                    case PointCloudIndexer.State.Failed:
+                        _models.Remove(entry);
+                        entry.CloudHandle?.Dispose();
+                        Failed?.Invoke(this, (entry.Path, job.Error ?? Lang.T("punktmolnet kunde inte byggas", "the point cloud could not be built")));
+                        break;
+                    case PointCloudIndexer.State.Cancelled:
+                        break;
+                }
+            }
+        });
+    }
+
+    /// <summary>Serves `file` (an MVPC) for the cloud `entry` from now on, and tells the page when it is ready.</summary>
+    private void ServeCloud(Entry entry, string file)
+    {
+        if (entry.Cloud == file)
+        {
+            return;
+        }
+        try
+        {
+            var handle = File.OpenHandle(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var old = entry.CloudHandle;
+            entry.CloudHandle = handle;
+            entry.Cloud = file;
+            // The old one may still be read by a request on its way: let it go a little later.
+            if (old is not null)
+            {
+                _ = Task.Delay(TimeSpan.FromSeconds(10)).ContinueWith(_ => old.Dispose(), TaskScheduler.Default);
+            }
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("punktmoln: kunde inte öppnas", exception, new[] { file });
+            Failed?.Invoke(this, (entry.Path, exception.Message));
+            return;
+        }
+        if (!_started)
+        {
+            _ = StartAsync();
+            return;
+        }
+        if (_ready)
+        {
+            Send(entry);
+        }
+    }
+
     private void Send(Entry entry)
     {
+        if (entry.IsDrawing)
+        {
+            if (entry.Drawing is null)
+            {
+                return;
+            }
+            entry.Sent = true;
+            Post(new JsonObject
+            {
+                ["type"] = "open",
+                ["kind"] = "drawing",
+                ["id"] = entry.Id,
+                ["url"] = entry.Url,
+                ["name"] = Path.GetFileName(entry.Path),
+            }.ToJsonString());
+            return;
+        }
+        if (entry.IsCloud)
+        {
+            if (entry.Cloud is null || entry.CloudHandle is null)
+            {
+                return;
+            }
+            entry.Sent = true;
+            var replacing = entry.CloudSent is not null;
+            entry.CloudSent = entry.Cloud;
+            Post(new JsonObject
+            {
+                ["type"] = "open",
+                ["kind"] = "pointcloud",
+                ["id"] = entry.Id,
+                // A new address for the finished cloud, so nothing of the preview is taken for it.
+                ["url"] = $"{entry.Url}{(entry.Cloud.EndsWith(".preview.mvpc", StringComparison.OrdinalIgnoreCase) ? "preview" : "cloud")}/"
+                    + $"{Uri.EscapeDataString(Path.GetFileNameWithoutExtension(entry.Path))}.mvpc",
+                ["name"] = Path.GetFileName(entry.Path),
+                ["size"] = RandomAccess.GetLength(entry.CloudHandle),
+                ["keepView"] = replacing,
+            }.ToJsonString());
+            return;
+        }
         try
         {
             entry.Sent = true;
@@ -376,8 +625,29 @@ public sealed partial class ModelViewer : UserControl
     /// </summary>
     public void CloseModel()
     {
+        // A point cloud being indexed is not wanted any more either; what is built stays in the cache.
+        if (_models.Exists(entry => entry.IsCloud))
+        {
+            PointCloudIndexer.CancelAll();
+        }
+        ReleaseClouds();
         _models.Clear();
         Post("{\"type\":\"close\"}");
+    }
+
+    private void ReleaseClouds()
+    {
+        foreach (var entry in _models.FindAll(e => e.IsCloud))
+        {
+            var handle = entry.CloudHandle;
+            entry.CloudHandle = null;
+            // A request on its way may still read it.
+            if (handle is not null)
+            {
+                _ = Task.Delay(TimeSpan.FromSeconds(10)).ContinueWith(_ => handle.Dispose(), TaskScheduler.Default);
+            }
+        }
+        PointCloudCache.ReleaseAll();
     }
 
     public void ClearSelection() => Post("{\"type\":\"clear\"}");
@@ -628,6 +898,14 @@ public sealed partial class ModelViewer : UserControl
                 }
                 Failed?.Invoke(this, (failed?.Path, reason));
                 break;
+            case "closed":
+                // One drawing closed from the DWG page's own list; the others stay open.
+                if (EntryOf(message) is { } closed)
+                {
+                    _models.Remove(closed);
+                    Closed?.Invoke(this, closed.Path);
+                }
+                break;
             case "cached":
                 DiagnosticLog.Write("frag-cache: sparad", null, new[]
                 {
@@ -737,6 +1015,7 @@ public sealed partial class ModelViewer : UserControl
         // The page that comes back holds nothing: every model is gone, not
         // only the one being opened, and none is opened again by itself.
         var opening = _models.Find(entry => !entry.Opened);
+        ReleaseClouds();
         _models.Clear();
         var size = opening is not null && File.Exists(opening.Path) ? new FileInfo(opening.Path).Length : 0;
         Lost?.Invoke(this, args.Reason == CoreWebView2ProcessFailedReason.OutOfMemory || size > 0
@@ -776,6 +1055,26 @@ public sealed partial class ModelViewer : UserControl
     {
         foreach (var entry in _models)
         {
+            if (entry.IsDrawing)
+            {
+                if (entry.Drawing is { } drawing && string.Equals(args.Request.Uri, entry.Url, StringComparison.Ordinal))
+                {
+                    args.Response = sender.Environment.CreateWebResourceResponse(
+                        new MemoryStream(drawing, writable: false).AsRandomAccessStream(), 200, "OK",
+                        "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store");
+                    return;
+                }
+                continue;
+            }
+            if (entry.IsCloud)
+            {
+                if (args.Request.Uri.StartsWith(entry.Url, StringComparison.Ordinal) && args.Request.Uri.Contains('?'))
+                {
+                    args.Response = ServeCloudRange(sender, entry, args.Request.Uri);
+                    return;
+                }
+                continue;
+            }
             if (args.Request.Uri.StartsWith(entry.Url + "?", StringComparison.Ordinal))
             {
                 args.Response = ServeSlice(sender, entry.Path, args.Request.Uri);
@@ -991,6 +1290,84 @@ public sealed partial class ModelViewer : UserControl
     }
 
     /// <summary>
+    /// A range of a point cloud's file: <c>?offset=N&amp;length=M</c>. Not read
+    /// here: the response is a stream over the open file, read when WebView2 reads
+    /// it, so no buffer the size of the range is made for each of the hundreds of
+    /// requests a second a moving camera makes.
+    /// </summary>
+    private static CoreWebView2WebResourceResponse ServeCloudRange(CoreWebView2 sender, Entry entry, string uri)
+    {
+        try
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(new Uri(uri).Query);
+            if (entry.CloudHandle is not { } handle || !long.TryParse(query["offset"], out var offset) || !int.TryParse(query["length"], out var length)
+                || offset < 0 || length <= 0 || length > SliceBytes)
+            {
+                return sender.Environment.CreateWebResourceResponse(null, 400, "Bad range", string.Empty);
+            }
+            var size = RandomAccess.GetLength(handle);
+            var available = Math.Max(0, Math.Min(length, size - offset));
+            var stream = new RangeStream(handle, offset, available);
+            return sender.Environment.CreateWebResourceResponse(stream.AsRandomAccessStream(), 200, "OK",
+                $"Content-Type: application/octet-stream\r\nContent-Length: {available}\r\nCache-Control: no-store");
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("punktmoln", exception, new[] { entry.Path, uri });
+            return sender.Environment.CreateWebResourceResponse(null, 500, "Read failed", string.Empty);
+        }
+    }
+
+    /// <summary>A read-only, seekable window on a file, read with RandomAccess (thread-safe, no shared position).</summary>
+    private sealed class RangeStream : Stream
+    {
+        private readonly SafeFileHandle _handle;
+        private readonly long _start;
+        private readonly long _length;
+        private long _position;
+
+        public RangeStream(SafeFileHandle handle, long start, long length) => (_handle, _start, _length) = (handle, start, length);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _length;
+        public override long Position { get => _position; set => _position = Math.Clamp(value, 0, _length); }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            var take = (int)Math.Min(buffer.Length, _length - _position);
+            if (take <= 0)
+            {
+                return 0;
+            }
+            var got = RandomAccess.Read(_handle, buffer[..take], _start + _position);
+            _position += got;
+            return got;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            Position = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                _ => _length + offset,
+            };
+            return _position;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// The file behind a request, or null. The model only by the exact URL
     /// handed out; a bundle file only when its RESOLVED path lies inside the
     /// bundle, so ".." in a request buys nothing.
@@ -1025,6 +1402,9 @@ public sealed partial class ModelViewer : UserControl
     private void OnLanguageChanged(object? sender, EventArgs args)
     {
         Lang.Changed -= OnLanguageChanged;
+        // The indexing goes on (it is the app's): the new page asks for the same files.
+        PointCloudIndexer.Changed -= OnIndexerChanged;
+        ReleaseClouds();
         _closed = true;
         _ready = false;
         try

@@ -23,6 +23,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { startBench } from "../../harness.mjs";
 import { unzip } from "../unzip.mjs";
 import { asApp } from "./as-app.mjs";
@@ -32,7 +33,12 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, "..", "fixtures", "canary.ifc");
 /** A hand-made sheet that draws the fixture's walls under their Tags (test/fixtures/make-sheet.mjs). */
 const SHEET = join(here, "..", "fixtures", "canary-sheet.pdf");
+/** A made-up scan of the fixture, in its coordinates (test/fixtures/make-cloud.mjs). */
+const CLOUD = join(here, "..", "fixtures", "canary-cloud.mvpc");
 const NAME = "canary.ifc";
+/** Three storeys of three see-through IfcSpatialZone takt zones over a slab each (IFC4, made with ifcopenshell.api). */
+const ZONES = join(here, "..", "fixtures", "canary-zones.ifc");
+const ZONES_NAME = "canary-zones.ifc";
 const headed = process.argv.includes("--headed");
 
 // The fixture in the viewer's frame (metres, Y up, IFC Y -> -Z): wall A runs
@@ -63,6 +69,9 @@ async function check(name, guards, body) {
     clearTimeout(timer);
     results.push({ name, ok: false, detail: String(error?.message ?? error), guards, ms: Date.now() - started });
   }
+  // Progress as it goes (stderr): the summary comes only at the end, and a run that stalls between checks said nothing.
+  const last = results.at(-1);
+  process.stderr.write(`${last.ok ? "ok  " : "FAIL"} ${name} (${(last.ms / 1000).toFixed(1)} s)\n`);
 }
 
 function expect(condition, message) {
@@ -73,7 +82,7 @@ function expect(condition, message) {
 
 const LIB = join(here, "..", "..", "dist", "lib");
 const bench = await startBench({
-  models: [FIXTURE, SHEET],
+  models: [FIXTURE, SHEET, CLOUD, ZONES],
   port: 0,
   mounts: { "/lib/": LIB, "/fixtures/": join(here, "..", "fixtures"), "/lib-test/": here },
 });
@@ -127,6 +136,120 @@ async function until(page, stage, ms = 60000) {
 const settle = (page, ms = 300) => page.evaluate((wait) => new Promise((done) => {
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, wait)));
 }), ms);
+
+/** The pixels of a PNG (8-bit RGB or RGBA, not interlaced): `{ width, height, channels, data }`. */
+function decodePng(png) {
+  let at = 8;
+  let width = 0;
+  let height = 0;
+  let channels = 0;
+  const idat = [];
+  while (at < png.length) {
+    const length = png.readUInt32BE(at);
+    const type = png.toString("latin1", at + 4, at + 8);
+    const body = png.subarray(at + 8, at + 8 + length);
+    if (type === "IHDR") {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      channels = { 2: 3, 6: 4 }[body[9]];
+      if (body[8] !== 8 || !channels || body[12] !== 0) {
+        throw new Error("only 8-bit RGB(A) PNGs, not interlaced");
+      }
+    } else if (type === "IDAT") {
+      idat.push(body);
+    }
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  const data = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? data[y * stride + x - channels] : 0;
+      const b = y > 0 ? data[(y - 1) * stride + x] : 0;
+      const c = x >= channels && y > 0 ? data[(y - 1) * stride + x - channels] : 0;
+      const p = a + b - c;
+      const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c)
+        ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+      const predict = [0, a, b, (a + b) >> 1, paeth][filter];
+      data[y * stride + x] = (line[x] + predict) & 255;
+    }
+  }
+  return { width, height, channels, data };
+}
+
+/** How many pixels of the view are the canary scan's wall red (make-cloud.mjs: 230, 30, 30), as drawn on screen. */
+async function redPixels(page) {
+  // The cut's gizmo is drawn in the accent, a red too: the overlay is left out of the count (the
+  // accent buttons over the canvas still give a few anti-aliased pixels: the checks allow 1 %).
+  await page.evaluate(() => {
+    window.bench.engine.overlay.visible = false;
+    window.bench.engine.requestRender();
+  });
+  await settle(page, 400);
+  const png = await page.locator(".mv-stage canvas").screenshot();
+  await page.evaluate(() => {
+    window.bench.engine.overlay.visible = true;
+    window.bench.engine.requestRender();
+  });
+  const { data, channels } = decodePng(png);
+  let red = 0;
+  for (let i = 0; i < data.length; i += channels) {
+    if (data[i] > 150 && data[i + 1] < 90 && data[i + 2] < 90) {
+      red++;
+    }
+  }
+  return red;
+}
+
+/**
+ * Looks from `eye` at `target`, presses "Klicka yta" and clicks the middle of
+ * the view: the face cut that click laid (the plane's normal and constant), what
+ * was hit, and the fit a scan's point got (bench.lastScanFit) when that was it.
+ */
+async function faceCutAtCentre(page, { eye, target }) {
+  await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [eye, target]);
+  await settle(page);
+  await page.evaluate(() => {
+    window.bench.lastScanFit = null;
+    window.bench.section.choose("face");
+  });
+  expect(await page.evaluate(() => window.bench.section.armed), "Klicka yta did not arm");
+  const box = await page.locator(".mv-stage canvas").boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForFunction(() => window.bench.section.mode === "face", null, { timeout: 10000 });
+  return page.evaluate(() => ({
+    normal: window.bench.section.plane.normal.toArray(),
+    constant: window.bench.section.plane.constant,
+    fit: window.bench.lastScanFit,
+    hit: window.bench.lastHit,
+  }));
+}
+
+/**
+ * How many of the cut's planes reach the first point cloud's shader, once a frame has
+ * brought them there. The uniform is set only in the frame's onBeforeFrame (viewer.js,
+ * clouds.frame), and frames are drawn on demand, so right after a cut changes the
+ * uniform still holds the last frame's count: read at once it said "0 planes" or
+ * "1 planes" now and then (a release stopped on it, 2026-11-20). Waits up to 5 s for
+ * `expected`, then gives whatever is there, so a cut that never reaches the shader
+ * still fails the check.
+ */
+async function planesInShader(page, expected) {
+  const count = () => [...window.bench.pointClouds.clouds.values()][0].material.uniforms.planeCount.value;
+  await page.waitForFunction(`(${count})() === ${expected}`, null, { timeout: 5000 }).catch(() => {});
+  return page.evaluate(count);
+}
+
+/** Moves the section's slider to `value` (0..1000 along the cut's range); the cut's offset then. */
+const slide = (page, value) => page.evaluate((v) => {
+  const slider = document.querySelector("[data-mv='section-slider']");
+  slider.value = String(v);
+  slider.dispatchEvent(new Event("input"));
+  return window.bench.section.offset;
+}, value);
 
 /** Looks from `eye` at `target` and clicks the middle of the view; the `select` it causes. */
 async function clickCentre(page, { eye, target }) {
@@ -248,6 +371,44 @@ try {
     return `${capped} materials capped, shaders compiled`;
   });
 
+  await check("section-more-faces", "\"+\" after Klicka yta adds a face cut and keeps the one before: two renderer clipping planes; Esc keeps them; Klicka yta again takes both off", async () => {
+    const planes = () => page.evaluate(() => window.bench.engine.clippingPlanes().length);
+    /** Looks from `eye` at `target` and clicks the middle: the armed pick takes it. */
+    const pickFace = async ({ eye, target }) => {
+      await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [eye, target]);
+      await settle(page);
+      const box = await page.locator(".mv-stage canvas").boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForFunction(() => !window.bench.section.armed, null, { timeout: 10000 });
+      await settle(page);
+    };
+    const add = page.locator("[data-mv='section-add']");
+    expect(!(await add.isVisible()), "\"+\" shows with no face cut on");
+    await page.evaluate(() => window.bench.section.choose("face"));
+    await pickFace(WALL_A_FRONT);
+    expect(await planes() === 1, `one face picked: ${await planes()} planes`);
+    expect(await add.isVisible(), "\"+\" does not show with a face cut on");
+    const first = await page.evaluate(() => window.bench.section.plane.normal.toArray());
+    await add.click();
+    expect(await page.evaluate(() => window.bench.section.adding), "\"+\" did not arm the pick");
+    await pickFace(ROOM_FROM_ABOVE);
+    const after = await page.evaluate(() => ({
+      kept: window.bench.section.kept, normal: window.bench.section.plane.normal.toArray(), mode: window.bench.section.mode,
+    }));
+    expect(await planes() === 2, `two faces picked: ${await planes()} planes`);
+    expect(after.kept.length === 1 && after.kept[0].normal.every((v, i) => Math.abs(v - first[i]) < 1e-9),
+      `the first cut was not kept as it was: ${JSON.stringify(after.kept)}`);
+    expect(after.mode === "face" && Math.abs(after.normal[1]) > 0.99, `the second cut is not the slab's top: ${JSON.stringify(after)}`);
+    expect((await add.textContent()).trim() === "2", `"+" reads "${await add.textContent()}", expected 2`);
+    await add.click();
+    await page.keyboard.press("Escape");
+    expect(!(await page.evaluate(() => window.bench.section.armed)) && await planes() === 2, "Esc after \"+\" changed the cuts");
+    await page.evaluate(() => window.bench.section.choose("face"));
+    expect(await planes() === 0, `Klicka yta again left ${await planes()} planes`);
+    expect(!(await add.isVisible()), "\"+\" still shows with every cut off");
+    return "1 plane, 2 with \"+\", 2 after Esc, 0 after Klicka yta";
+  });
+
   await check("renders-on-demand", "RendererMode.MANUAL: nothing is drawn while nothing changes, and a camera move draws (BESLUT 19)", async () => {
     await settle(page, 800);
     const idle = await page.evaluate(() => window.bench.engine.renderStats().frames);
@@ -289,6 +450,303 @@ try {
     await page.evaluate(() => window.bench.section.off());
     expect(after > before, "the overlay was not drawn with the cut on");
     return `${after - before} overlay frame(s)`;
+  });
+
+  await check("look-mode", "Titta runt in camera-controls: the orbit point held at the camera, infinityDolly off, pan and wheel the viewer's own (src/look.js, engine enterLook)", async () => {
+    const canvas = page.locator(".mv-stage canvas");
+    const box = await canvas.boundingBox();
+    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const state = () => page.evaluate(() => {
+      const { position, direction } = window.bench.engine.view();
+      return {
+        mode: window.bench.engine.navigation,
+        position: position.toArray(),
+        direction: direction.toArray(),
+        ...window.bench.camera(),
+        // The globe stands for Orbit: lit (and pressed) in Orbit, off in Titta runt.
+        lit: document.querySelector("[data-mv='look']").classList.contains("on"),
+        pressed: document.querySelector("[data-mv='look']").getAttribute("aria-pressed"),
+      };
+    });
+    const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+    // Standing in the room, looking at wall B (the slab's top is y 0; wall B is at x 0..0.2).
+    await page.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.4, -3]));
+    await settle(page);
+    const before = await state();
+    // At load the camera is Orbit and the globe is lit.
+    expect(before.mode === "orbit", `the camera starts in ${before.mode}, not orbit`);
+    expect(before.lit && before.pressed === "true", `the globe is not lit at load (on ${before.lit}, aria-pressed ${before.pressed})`);
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page, 600);
+    const looking = await state();
+    expect(!looking.lit && looking.pressed === "false", "the globe is still lit in Titta runt");
+    expect(apart(looking.position, before.position) < 1e-3, `entering moved the camera ${apart(looking.position, before.position).toFixed(4)} m`);
+    expect(apart(looking.direction, before.direction) < 1e-3, "entering turned the view");
+    expect(looking.maxDistance < 0.01 && looking.distance < 0.01, `the orbit point is ${looking.distance} m ahead (at most ${looking.maxDistance}), not at the camera`);
+    expect(looking.infinityDolly === false, "infinityDolly is still on while looking around");
+
+    // The keys (BESLUT 28): W goes forward along the view, S comes back, D goes right, E up; the view turns nowhere.
+    const hold = async (key, ms = 300) => {
+      await page.keyboard.down(key);
+      await page.waitForTimeout(ms);
+      await page.keyboard.up(key);
+      await settle(page, 300);
+      return state();
+    };
+    const walked = await hold("w");
+    const ahead = looking.direction.reduce((sum, v, i) => sum + v * (walked.position[i] - looking.position[i]), 0);
+    expect(ahead > 0.1, `W went ${ahead.toFixed(3)} m forward`);
+    expect(apart(walked.direction, looking.direction) < 1e-3, "W turned the view");
+    const strafed = await hold("d");
+    // Looking -X, right is -Z.
+    expect(strafed.position[2] < walked.position[2] - 0.05, `D did not go right: z ${walked.position[2].toFixed(3)} to ${strafed.position[2].toFixed(3)}`);
+    const raisedUp = await hold("e");
+    expect(raisedUp.position[1] > strafed.position[1] + 0.05, "E did not go up");
+    // Back where it was, near enough, for what follows.
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [[7, 1.6, -3], [3, 1.4, -3]]);
+    await settle(page);
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page, 600);
+    const keyed = await state();
+
+    // A drag turns the camera where it stands, taking the scene along: right looks left, DOWN looks up, never past 85°.
+    const drag = async (dx, dy, button = "left") => {
+      await page.mouse.move(centre.x, centre.y);
+      await page.mouse.down({ button });
+      await page.mouse.move(centre.x + dx, centre.y + dy, { steps: 10 });
+      await page.mouse.up({ button });
+      await settle(page, 700);
+      return state();
+    };
+    const turned = await drag(150, 0);
+    expect(apart(turned.position, keyed.position) < 0.005, `turning moved the camera ${apart(turned.position, keyed.position).toFixed(4)} m`);
+    // Looking -X, left is +Z.
+    expect(turned.direction[2] > 0.1, `a drag right did not look left (direction ${turned.direction.map((v) => v.toFixed(2))})`);
+    // The drag takes the scene along (StreamBIM's walk camera, user 2026-11-25): a drag down looks up.
+    const raised = await drag(0, 600);
+    const pitch = Math.asin(raised.direction[1]) * (180 / Math.PI);
+    expect(pitch > 30 && pitch < 86, `a long drag down pitched the view to ${pitch.toFixed(1)}° (at most 85°)`);
+    expect(apart(raised.position, keyed.position) < 0.005, "turning up moved the camera");
+
+    // Look back at wall B, level, for the wheel and the pan.
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 10000 });
+    await page.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.6, -3]));
+    await settle(page);
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page);
+    const facing = await state();
+
+    // The wheel steps toward the cursor (here the middle: along the line of sight) and back, still looking the same way.
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.wheel(0, -100);
+    await settle(page, 800);
+    const stepped = await state();
+    const forward = facing.position[0] - stepped.position[0];
+    expect(forward > 0.3 && forward < 6, `the wheel stepped ${forward.toFixed(2)} m toward the wall`);
+    expect(apart(stepped.direction, facing.direction) < 1e-3, "the wheel turned the view");
+    await page.mouse.wheel(0, 100);
+    await settle(page, 800);
+    const back = await state();
+    expect(apart(back.position, facing.position) < 0.05, `the wheel back did not return (${apart(back.position, facing.position).toFixed(3)} m off)`);
+
+    // Right drag pans: the camera moves across, the view keeps its direction. Dragging right moves the camera left (+Z here).
+    const panned = await drag(120, 0, "right");
+    expect(apart(panned.direction, back.direction) < 1e-3, "the pan turned the view");
+    const across = panned.position[2] - back.position[2];
+    expect(across > 0.1, `a right drag panned ${across.toFixed(3)} m across`);
+    const middle = await drag(0, 120, "middle");
+    expect(middle.position[1] > panned.position[1] + 0.1, "a middle drag down did not pan the camera up");
+
+    // A click still picks while looking around.
+    const sentBefore = await page.evaluate(() => window.bench.sent.length);
+    await page.mouse.click(centre.x, centre.y);
+    await page.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), sentBefore, { timeout: 10000 });
+    const picked = await page.evaluate((n) => window.bench.sent.slice(n).filter((m) => m.type === "select").pop().item?.name, sentBefore);
+    expect(picked === "Wall B", `a click while looking around picked ${picked}`);
+
+    // Back to Orbit with the button: no jump, the orbit point on the wall ahead, the limits back.
+    const last = await state();
+    await page.locator("[data-mv='look']").click();
+    await page.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 10000 });
+    await settle(page, 600);
+    const orbit = await state();
+    expect(apart(orbit.position, last.position) < 0.01, `going back to Orbit moved the camera ${apart(orbit.position, last.position).toFixed(3)} m`);
+    const toWall = last.position[0] - 0.2;
+    expect(Math.abs(orbit.distance - toWall) < 0.1, `the orbit point is ${orbit.distance.toFixed(2)} m ahead, the wall ${toWall.toFixed(2)}`);
+    expect(orbit.maxDistance === before.maxDistance, `maxDistance ${orbit.maxDistance}, was ${before.maxDistance}`);
+    expect(orbit.infinityDolly === true, "infinityDolly did not come back");
+    expect(orbit.lit && orbit.pressed === "true", "the globe is not lit back in Orbit");
+
+    // F from Titta runt is a fit, in Orbit.
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await page.keyboard.press("f");
+    await settle(page, 900);
+    const fitted = await state();
+    expect(fitted.mode === "orbit" && fitted.distance > 5, `after F: ${fitted.mode}, ${fitted.distance} m out`);
+
+    // After more than a full turn, a wheel step only moves: it never turns the view, not even
+    // mid-step. camera-controls' heading grows with every turn while a smooth setLookAt aims
+    // for -180°..180°, so without engine.step's normalizeRotations the step spun back through
+    // every turn (the user's report, 2026-11-19).
+    await page.evaluate(() => window.bench.lookAt([7, 1.6, -3], [3, 1.6, -3]));
+    await settle(page);
+    await canvas.focus();
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "look", null, { timeout: 10000 });
+    await settle(page);
+    const startAzimuth = (await state()).azimuth;
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(box.x + 10, centre.y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 10, centre.y, { steps: 20 });
+      await page.mouse.up();
+      await settle(page, 300);
+    }
+    await settle(page, 700);
+    const spun = await state();
+    const turns = Math.abs(spun.azimuth - startAzimuth) / (2 * Math.PI);
+    expect(turns > 1, `three drags turned only ${turns.toFixed(2)} turn(s)`);
+    // Every frame of the step: the camera's heading against where it looked before the wheel.
+    await page.evaluate(() => {
+      const camera = () => window.bench.engine.camera;
+      const ahead = camera().getWorldDirection(camera().position.clone());
+      const record = { frames: [], stop: false };
+      const sample = () => {
+        record.frames.push(camera().getWorldDirection(ahead.clone()).angleTo(ahead));
+        if (!record.stop) {
+          requestAnimationFrame(sample);
+        }
+      };
+      requestAnimationFrame(sample);
+      window.__swing = record;
+    });
+    await page.mouse.move(centre.x, centre.y);
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(1500);
+    const swing = await page.evaluate(() => {
+      const record = window.__swing;
+      record.stop = true;
+      return { frames: record.frames.length, most: Math.max(...record.frames) };
+    });
+    const stepped2 = await state();
+    expect(apart(stepped2.position, spun.position) > 0.3, `after ${turns.toFixed(2)} turns the wheel moved ${apart(stepped2.position, spun.position).toFixed(2)} m`);
+    expect(swing.most < 1e-3, `after ${turns.toFixed(2)} turns a wheel step swung the view ${swing.most.toFixed(4)} rad off its heading (${swing.frames} frames)`);
+    await page.keyboard.press("g");
+    await page.waitForFunction(() => window.bench.engine.navigation === "orbit", null, { timeout: 10000 });
+    return `entered in place, W / D / E moved without turning, wheel ${forward.toFixed(2)} m, pan ${across.toFixed(2)} m, picked ${picked}, back to Orbit ${orbit.distance.toFixed(2)} m ahead; after ${turns.toFixed(2)} turns a step swung ${swing.most.toFixed(4)} rad`;
+  });
+
+  await check("navigation-streambim", "Orbit turns about the pressed point; a right click opens the menu; Snitt här puts the arrow at the click; a kept cut keeps its arrow (BESLUT 28)", async () => {
+    const canvas = await page.locator(".mv-stage canvas").boundingBox();
+    const pixel = ([x, y]) => [canvas.x + ((x + 1) / 2) * canvas.width, canvas.y + ((1 - y) / 2) * canvas.height];
+    const off = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(page);
+    // Press on the wall away from the middle and drag: the pressed point stays under the pointer's start.
+    const press = [canvas.x + canvas.width / 2 + 120, canvas.y + canvas.height / 2 + 40];
+    await page.mouse.move(...press);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.bench.pivot.visible, null, { timeout: 10000 });
+    await page.mouse.move(press[0] + 140, press[1] + 30, { steps: 12 });
+    const during = await page.evaluate(() => ({ visible: window.bench.pivot.visible, point: window.bench.pivot.point }));
+    await page.mouse.up();
+    await settle(page, 900);
+    const after = await page.evaluate((p) => window.bench.onScreen(p), during.point);
+    const drift = off(pixel(after), press);
+    expect(during.visible, "no ring at the orbit's point during the drag");
+    expect(drift < 4, `the pressed point moved ${drift.toFixed(1)} px on screen while orbiting about it`);
+    expect(!(await page.evaluate(() => window.bench.pivot.visible)), "the ring stayed after the drag");
+
+    // A click on a wall NEARER than the orbit's least distance (6 m, from components):
+    // the camera stays put. It was pushed back to 6 m on the press, a jump on every click.
+    await page.evaluate(() => window.bench.lookAt([5, 1.5, 3], [5, 1.5, 0]));
+    await settle(page);
+    const near = await page.evaluate(() => window.bench.camera().position);
+    await page.mouse.move(canvas.x + canvas.width / 2 + 60, canvas.y + canvas.height / 2 + 20);
+    await page.mouse.down();
+    await page.waitForTimeout(80);
+    await page.mouse.up();
+    await settle(page, 600);
+    const afterClick = await page.evaluate(() => window.bench.camera().position);
+    const jump = Math.hypot(afterClick[0] - near[0], afterClick[1] - near[1], afterClick[2] - near[2]);
+    expect(jump < 0.01, `a click 3 m from a wall moved the camera ${jump.toFixed(3)} m`);
+
+    // A right click on the wall: the menu, with the wall selected.
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(page);
+    const spot = [canvas.x + canvas.width / 2 - 90, canvas.y + canvas.height / 2 + 30];
+    await page.mouse.click(...spot, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    const labels = await page.evaluate(() => window.bench.menu.labels);
+    for (const label of ["Snitt här", "Snittbox runt", "Isolera", "Dölj", "Zooma till", "Visa allt", "Zooma till allt"]) {
+      expect(labels.includes(label), `the menu has no "${label}": ${labels.join(", ")}`);
+    }
+    // The arrows step through the menu and do not move the camera (they are the viewer's move keys).
+    const eyeNow = () => page.evaluate(() => window.bench.engine.camera.position.toArray());
+    const beforeKeys = await eyeNow();
+    await page.keyboard.down("ArrowDown");
+    await page.waitForTimeout(300);
+    await page.keyboard.up("ArrowDown");
+    await settle(page, 300);
+    const keyMoved = Math.hypot(...(await eyeNow()).map((v, i) => v - beforeKeys[i]));
+    expect(keyMoved < 1e-6, `ArrowDown in the menu moved the camera ${keyMoved.toFixed(3)} m`);
+    expect(await page.evaluate(() => window.bench.menu.open), "ArrowDown closed the menu");
+    await page.locator(".mv-menu button", { hasText: /^Snitt här$/ }).click();
+    await settle(page);
+    const cut = await page.evaluate(() => ({ mode: window.bench.section.mode, at: window.bench.onScreen(window.bench.section.gizmo.centre.toArray()) }));
+    expect(cut.mode === "face", `Snitt här left the cut ${cut.mode}`);
+    const arrowOff = off(pixel(cut.at), spot);
+    expect(arrowOff < 4, `the cut's arrow is ${arrowOff.toFixed(1)} px from the click`);
+
+    // SHIFT + drag on the cut's face, away from its arrow: the cut moves, the camera stays.
+    const shiftFrom = await page.evaluate(() => ({ offset: window.bench.section.offset, eye: window.bench.camera().position }));
+    await page.keyboard.down("Shift");
+    await page.mouse.move(spot[0] + 40, spot[1] - 25);
+    await page.mouse.down();
+    await page.mouse.move(spot[0] + 40, spot[1] - 95, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await settle(page);
+    const shiftTo = await page.evaluate(() => ({ offset: window.bench.section.offset, eye: window.bench.camera().position }));
+    const eyeMoved = Math.hypot(...shiftTo.eye.map((v, i) => v - shiftFrom.eye[i]));
+    expect(Math.abs(shiftTo.offset - shiftFrom.offset) > 0.05, `shift+drag on the cut's face left it at ${shiftTo.offset.toFixed(3)} (was ${shiftFrom.offset.toFixed(3)})`);
+    expect(eyeMoved < 0.01, `shift+drag on the cut's face moved the camera ${eyeMoved.toFixed(3)} m`);
+
+    // "+" and the slab from above: the wall's cut is kept, its arrow still shown.
+    await page.locator("[data-mv='section-add']").click();
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [ROOM_FROM_ABOVE.eye, ROOM_FROM_ABOVE.target]);
+    await settle(page);
+    await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.waitForFunction(() => window.bench.section.kept.length === 1, null, { timeout: 10000 });
+    const kept = await page.evaluate(() => window.bench.section.keptGizmos.map((g) => g.visible));
+    expect(kept.length === 1 && kept[0], `the kept cut's arrow is not shown: ${JSON.stringify(kept)}`);
+    await page.evaluate(() => window.bench.section.choose("face"));
+    expect(await page.evaluate(() => window.bench.section.keptGizmos.length) === 0, "a kept arrow stayed with every cut off");
+
+    // Dölj, then Visa allt.
+    await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(page);
+    await page.mouse.click(...spot, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    await page.locator(".mv-menu button", { hasText: /^Dölj$/ }).click();
+    await settle(page);
+    await page.mouse.click(...spot, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    const showAll = page.locator(".mv-menu button", { hasText: /^Visa allt$/ });
+    expect(await showAll.isEnabled(), "Visa allt is off with a wall hidden");
+    await showAll.click();
+    await settle(page);
+    await page.keyboard.press("Escape");
+    return `the pressed point drifted ${drift.toFixed(1)} px; menu: ${labels.length} items; arrow ${arrowOff.toFixed(1)} px from the click; kept arrow shown; hidden and shown again`;
   });
 
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
@@ -341,6 +799,23 @@ try {
   });
   await hidden.page.close();
 
+  // --------------------------------------------------------- spatial zones
+  const zoned = await newPage({ url: bench.url(ZONES_NAME) });
+  await check("spatial-zones-drawn", "IFCSPATIALZONE added to IfcImporter.classes.elements is drawn, and shown with no setting (BESLUT 29)", async () => {
+    await until(zoned.page, "opened");
+    const seen = await zoned.page.evaluate(async () => {
+      const entry = window.bench.models()[0];
+      const zones = entry.classes?.get("IFCSPATIALZONE")?.ids ?? [];
+      const shown = zones.length ? await entry.model.visibleOf(zones) : [];
+      return { zones: zones.length, shown: shown.filter(Boolean).length };
+    });
+    expect(seen.zones === 9, `${seen.zones} zones drawn, expected the fixture's 9`);
+    expect(seen.shown === 9, `${seen.shown} of 9 zones shown`);
+    expect(zoned.record.errors.length === 0, zoned.record.errors.join("; "));
+    return "9 zones converted and shown";
+  });
+  await zoned.page.close();
+
   // ------------------------------------------- the stage before viewer.css applied
   // components' renderer puts an inline `position: relative` on a stage it finds
   // `static`, as it does when the page's sheet has not applied yet (seen in the
@@ -374,6 +849,274 @@ try {
     return `canvas ${size.canvas.join(" x ")}`;
   });
   await late.page.close();
+
+  // ------------------------------------------------------------ point clouds
+  // test/fixtures/canary-cloud.mvpc (make-cloud.mjs): red points 1 cm in front
+  // of wall A and a patch of floor, in the canary IFC's own coordinates.
+  const clouds = await newPage({ url: `${bench.url(NAME)}&nocache=1` });
+  const cloudPage = clouds.page;
+  const openCloud = async () => {
+    const before = await cloudPage.evaluate(() => window.bench.sent.filter((m) => m.type === "opened").length);
+    await cloudPage.evaluate(() => window.bench.add("/model/canary-cloud.mvpc"));
+    await cloudPage.waitForFunction((n) => window.bench.sent.filter((m) => m.type === "opened" || m.type === "failed").length > n, before, { timeout: 30000 });
+    const failed = await cloudPage.evaluate(() => window.bench.sent.filter((m) => m.type === "failed"));
+    expect(failed.length === 0, `the page failed: ${failed.map((m) => m.message).join("; ")}`);
+  };
+
+  await check("cloud-opens", "an MVPC opens beside the model: its header and hierarchy read, its nodes fetched and drawn as raw-shader points (src/pointcloud/)", async () => {
+    await until(cloudPage, "opened");
+    await openCloud();
+    await settle(cloudPage, 800);
+    const state = await cloudPage.evaluate(() => ({
+      models: window.bench.models().length,
+      kinds: window.bench.pointClouds.clouds.size,
+      stats: { ...window.bench.pointClouds.stats },
+      opened: window.bench.sent.filter((m) => m.type === "opened").map((m) => m.from),
+    }));
+    expect(state.kinds === 1, `${state.kinds} clouds open`);
+    expect(state.stats.points === 24000, `${state.stats.points} of the fixture's 24 000 points drawn`);
+    expect(state.opened.includes("pointcloud"), `opened from ${state.opened.join(", ")}`);
+    const shaders = clouds.record.errors.filter((e) => /shader|WebGLProgram|GL_INVALID/i.test(e));
+    expect(shaders.length === 0, shaders.join("; "));
+    return `${state.stats.points} points in ${state.stats.shown} nodes`;
+  });
+
+  await check("cloud-on-model", "a cloud in the project's coordinates lands on the IFC: model.frame() (matrixWorld x getCoordinationMatrix) times Z up -> Y up", async () => {
+    const box = await cloudPage.evaluate(() => {
+      const cloud = [...window.bench.pointClouds.clouds.values()][0];
+      const b = window.bench.pointClouds.boxOf(cloud, { fit: false });
+      return { min: b.min.toArray(), max: b.max.toArray() };
+    });
+    // In the viewer's frame: the wall's points at z +0.01 (IFC y -0.01), up to 2.8 m; the floor's at y 0.005, out to z 3.
+    const near = (a, b, tolerance = 0.03) => Math.abs(a - b) <= tolerance;
+    expect(near(box.min[1], 0.005) && near(box.max[1], 2.8, 0.05), `cloud from y ${box.min[1]} to ${box.max[1]}, expected 0.005 to 2.8`);
+    expect(near(box.min[2], 0.01, 0.02) && near(box.max[2], 3, 0.05), `cloud from z ${box.min[2]} to ${box.max[2]}, expected 0.01 to 3`);
+    expect(near(box.min[0], 0.5, 0.05) && near(box.max[0], 9.5, 0.05), `cloud from x ${box.min[0]} to ${box.max[0]}, expected 0.5 to 9.5`);
+    return `cloud ${box.min.map((v) => v.toFixed(2)).join(", ")} .. ${box.max.map((v) => v.toFixed(2)).join(", ")}`;
+  });
+
+  await check("cloud-picked-in-front", "a click on the wall picks the scan's point 1 cm in front of it (pointclouds.pick), with its project coordinates", async () => {
+    const { item } = await clickCentre(cloudPage, WALL_A_FRONT);
+    expect(item?.category === "Punktmoln", `picked ${item?.category} ${item?.name}`);
+    const [x, y, z] = item.point;
+    expect(Math.abs(y + 0.01) < 0.01 && Math.abs(z - 1.5) < 0.3 && Math.abs(x - 5) < 0.3, `the point is at ${item.point}`);
+    return `point at ${item.point.map((v) => v.toFixed(3)).join(", ")}`;
+  });
+
+  await check("cloud-cut-by-section", "the section's planes reach the points as the viewer's own uniforms: a Plan cut leaves the wall's points above it undrawn and unpicked", async () => {
+    await cloudPage.evaluate(() => window.bench.section.choose("plan"));
+    await settle(cloudPage, 400);
+    const state = await cloudPage.evaluate(() => {
+      return { offset: window.bench.section.offset };
+    });
+    state.planes = await planesInShader(cloudPage, 1);
+    expect(state.planes === 1, `${state.planes} planes reach the points`);
+    // The view from the front at 1.5 m: above a cut lower than that, no point of the wall is there to pick.
+    const lowered = await cloudPage.evaluate(() => {
+      const slider = document.querySelector("[data-mv='section-slider']");
+      slider.value = "100";
+      slider.dispatchEvent(new Event("input"));
+      return window.bench.section.offset;
+    });
+    const { item } = await clickCentre(cloudPage, WALL_A_FRONT);
+    expect(item?.category !== "Punktmoln", `a cut at ${lowered.toFixed(2)} m still lets the wall's point at 1.5 m be picked`);
+    await cloudPage.evaluate(() => window.bench.section.off());
+    return `cut at ${lowered.toFixed(2)} m: 1 plane in the shader, nothing picked above it`;
+  });
+
+  await check("cloud-face-cut-mixed", "Klicka yta on a scan in front of a model: the cut lies in the scan's wall (a plane fitted to its points, plumb), and it clips both the points and the IFC", async () => {
+    try {
+      return await faceCutMixed();
+    } finally {
+      // A cut left on would cut the next checks' points away too.
+      await cloudPage.evaluate(() => window.bench.section.off());
+    }
+  });
+  async function faceCutMixed() {
+    await cloudPage.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    const red = await redPixels(cloudPage);
+    expect(red > 2000, `only ${red} red pixels of the scan's wall before the cut`);
+    const cut = await faceCutAtCentre(cloudPage, WALL_A_FRONT);
+    expect(cut.hit?.cloud, "the click did not hit the scan in front of the wall");
+    expect(cut.fit?.fitted, "no plane fitted to the scan's points around the click");
+    // Wall A's face looks toward +z (the viewer): the cut keeps z <= ~0.01, so the plane's normal is -z.
+    expect(Math.abs(cut.normal[2] + 1) < 1e-6 && cut.normal[1] === 0, `cut normal ${cut.normal}`);
+    // The plane keeps z <= constant: just in front of the scan's points (z 0.01), not in them.
+    expect(cut.constant > 0.01 && cut.constant < 0.03, `cut at z ${cut.constant}, the scan is at 0.01`);
+    const planes = await planesInShader(cloudPage, 1);
+    expect(planes === 1, `${planes} planes reach the points`);
+    // Behind wall A (z 0..-0.2): the scan's points and the wall are both cut away; a click goes through to what is behind.
+    const at = await slide(cloudPage, 300);
+    expect(at < -0.3, `the slider's 30 % is at z ${at.toFixed(2)}, not behind wall A`);
+    const left = await redPixels(cloudPage);
+    expect(left < red * 0.01, `${left} red pixels left with the cut at z ${at.toFixed(2)}, behind the scan`);
+    // Beside the middle, where the cut's arrow is (a press on it drags the cut, it picks nothing); still on wall A.
+    const before = await cloudPage.evaluate(() => window.bench.sent.length);
+    const box = await cloudPage.locator(".mv-stage canvas").boundingBox();
+    await cloudPage.mouse.click(box.x + box.width / 2 + 200, box.y + box.height / 2);
+    await cloudPage.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), before, { timeout: 10000 });
+    const hit = await cloudPage.evaluate(() => window.bench.lastHit);
+    expect(!hit?.cloud && (!hit || hit.point[2] < at + 0.01), `a click with the cut at z ${at.toFixed(2)} hit ${JSON.stringify(hit)}`);
+    return `red ${red} -> ${left}; cut at z ${at.toFixed(2)}, the click went through to ${hit ? `z ${hit.point[2].toFixed(2)}` : "nothing"}`;
+  }
+
+  await check("cloud-idle", "with a cloud open, nothing is drawn while nothing changes: the rest frame is the last (BESLUT 19)", async () => {
+    await settle(cloudPage, 800);
+    const idle = await cloudPage.evaluate(() => window.bench.engine.renderStats().frames);
+    await cloudPage.waitForTimeout(1500);
+    const still = await cloudPage.evaluate(() => window.bench.engine.renderStats().frames);
+    expect(still === idle, `${still - idle} frames drawn in 1.5 s with nothing changing`);
+    return "0 frames idle";
+  });
+
+  await check("planes-follow-scene", "near and far follow what is open: near 0.1 m with the eye inside it, far beyond its farthest corner", async () => {
+    await cloudPage.evaluate(() => window.bench.lookAt([5, 1.5, 1.5], [5, 1.5, 0]));
+    await settle(cloudPage, 300);
+    const inside = await cloudPage.evaluate(() => ({ near: window.bench.engine.camera.near, far: window.bench.engine.camera.far }));
+    expect(Math.abs(inside.near - 0.1) < 1e-9, `near ${inside.near} with the eye inside the scene`);
+    expect(inside.far >= 1000, `far ${inside.far}`);
+    await cloudPage.evaluate(() => window.bench.lookAt([5, 1.5, 400], [5, 1.5, 0]));
+    await settle(cloudPage, 300);
+    const outside = await cloudPage.evaluate(() => window.bench.engine.camera.near);
+    expect(outside === 1, `near ${outside} with the eye 400 m away`);
+    return `near ${inside.near} inside, ${outside} far off`;
+  });
+
+  await check("cloud-preview-replaced", "an open with the same id replaces a cloud in place (the app's preview, then the cloud), keeping its placement", async () => {
+    // Close enough that the whole fixture is wanted (the check before left the eye 400 m off).
+    await cloudPage.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    const id = await cloudPage.evaluate(() => [...window.bench.pointClouds.clouds.keys()][0]);
+    await cloudPage.evaluate((same) => window.bench.add("/model/canary-cloud.mvpc", { id: same, keepView: true }), id);
+    await cloudPage.waitForFunction(() => window.bench.sent.filter((m) => m.type === "opened" && m.from === "pointcloud").length >= 2, null, { timeout: 30000 });
+    await settle(cloudPage, 600);
+    const state = await cloudPage.evaluate(() => ({ size: window.bench.pointClouds.clouds.size, points: window.bench.pointClouds.stats.points }));
+    expect(state.size === 1, `${state.size} clouds after the replacement`);
+    expect(state.points === 24000, `${state.points} points drawn after it`);
+    return "one cloud, all its points";
+  });
+
+  await check("layers-panel", "the rail's layers panel lists the IFC and the scan; unticking the IFC hides the whole model (setModelVisible): Fit leaves it out, a click goes through it, a filter change keeps it hidden; ticking shows it again", async () => {
+    const listed = await cloudPage.evaluate(() => ({
+      toggle: !document.querySelector("[data-mv='cloud-toggle']").hidden,
+      models: [...document.querySelectorAll("[data-mv='layer-model-list'] .mv-filter-name")].map((e) => e.textContent),
+      clouds: [...document.querySelectorAll("[data-mv='cloud-list'] .mv-filter-name")].map((e) => e.textContent),
+    }));
+    expect(listed.toggle, "the layers button is hidden");
+    expect(listed.models.length === 1 && listed.clouds.length === 1, `listed models ${listed.models.join(", ")}; clouds ${listed.clouds.join(", ")}`);
+    const tick = (on) => cloudPage.evaluate((want) => {
+      const box = document.querySelector("[data-mv='layer-model-list'] input");
+      if (box.checked !== want) {
+        box.click();
+      }
+    }, on);
+    await tick(false);
+    await settle(cloudPage, 300);
+    const hidden = await cloudPage.evaluate(() => {
+      const cloud = [...window.bench.pointClouds.clouds.values()][0];
+      const box = window.bench.box();
+      const only = window.bench.pointClouds.boxOf(cloud, { fit: true });
+      return {
+        shown: window.bench.models()[0].model.shown,
+        fitIsCloud: box.min.distanceTo(only.min) < 1e-6 && box.max.distanceTo(only.max) < 1e-6,
+        checked: document.querySelector("[data-mv='layer-model-list'] input").checked,
+      };
+    });
+    expect(hidden.shown === false && hidden.checked === false, `model shown ${hidden.shown}, box ticked ${hidden.checked}`);
+    expect(hidden.fitIsCloud, "Fit's box still counts the hidden model");
+    // With the scan unticked too, a click on the wall finds nothing: the hidden model is not picked.
+    await cloudPage.evaluate(() => window.bench.section.off());
+    await cloudPage.evaluate(() => document.querySelector("[data-mv='cloud-list'] input").click());
+    const { item } = await clickCentre(cloudPage, WALL_A_FRONT);
+    await cloudPage.evaluate(() => document.querySelector("[data-mv='cloud-list'] input").click());
+    expect(item === null, `a click picked ${item?.category} ${item?.name} with the model and the scan hidden`);
+    await cloudPage.evaluate(() => document.querySelector("[data-mv='filter-reset']").click());
+    await settle(cloudPage, 300);
+    const afterFilter = await cloudPage.evaluate(() => window.bench.models()[0].model.shown);
+    expect(afterFilter === false, "a filter change showed the hidden model again");
+    await tick(true);
+    await settle(cloudPage, 300);
+    const back = await cloudPage.evaluate(() => window.bench.models()[0].model.shown);
+    expect(back === true, "ticking did not show the model again");
+    return `listed ${listed.models[0]} and ${listed.clouds[0]}; hidden, fit on the scan alone, kept hidden by a filter reset, shown again`;
+  });
+
+  await check("cloud-close", "close() takes the clouds away with the models", async () => {
+    await cloudPage.evaluate(() => window.bench.receive({ type: "close" }));
+    await settle(cloudPage, 300);
+    const left = await cloudPage.evaluate(() => ({ clouds: window.bench.pointClouds.clouds.size, children: window.bench.engine.scene.children.filter((c) => c.name.startsWith("pointcloud:")).length }));
+    expect(left.clouds === 0 && left.children === 0, `${left.clouds} clouds, ${left.children} groups left`);
+    expect(clouds.record.errors.length === 0, clouds.record.errors.slice(0, 5).join("; "));
+    expect(clouds.record.offsite.length === 0, `fetched off the page: ${clouds.record.offsite.join(", ")}`);
+  });
+  await cloudPage.close();
+
+  await check("cloud-alone-cut", "with only a point cloud open (no IFC) the section tool works: Plan and Klicka yta cut the points, and the face cut lies in the scan's wall", async () => {
+    const only = await newPage({ url: `${bench.url(null)}?nocache=1` });
+    const page = only.page;
+    try {
+      await page.waitForFunction(() => window.bench?.add, null, { timeout: 30000 });
+      await page.evaluate(() => window.bench.add("/model/canary-cloud.mvpc"));
+      await page.waitForFunction(() => window.bench.sent.some((m) => m.type === "opened" || m.type === "failed"), null, { timeout: 30000 });
+      const failed = await page.evaluate(() => window.bench.sent.filter((m) => m.type === "failed"));
+      expect(failed.length === 0, `the page failed: ${failed.map((m) => m.message).join("; ")}`);
+      expect(await page.evaluate(() => window.bench.models().length) === 0, "a model is open");
+      // Without the IFC the scan is where its own coordinates put it: look at its wall from in front.
+      const box = await page.evaluate(() => {
+        const b = window.bench.pointClouds.boxOf([...window.bench.pointClouds.clouds.values()][0], { fit: false });
+        return { min: b.min.toArray(), max: b.max.toArray() };
+      });
+      const mid = [(box.min[0] + box.max[0]) / 2, box.min[1] + 1.5, box.min[2]];
+      const view = { eye: [mid[0], mid[1], mid[2] + 10], target: mid };
+      await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [view.eye, view.target]);
+      const red = await redPixels(page);
+      expect(red > 2000, `only ${red} red pixels of the scan's wall`);
+
+      await page.evaluate(() => window.bench.section.choose("plan"));
+      expect(await page.evaluate(() => window.bench.section.mode) === "plan", "Plan did not start with only a cloud open");
+      const planAt = await slide(page, 300);
+      const belowPlan = await redPixels(page);
+      expect(belowPlan < red * 0.6, `a Plan cut at y ${planAt.toFixed(2)} left ${belowPlan} of ${red} red pixels`);
+      await page.evaluate(() => window.bench.section.off());
+
+      const cut = await faceCutAtCentre(page, view);
+      expect(cut.hit?.cloud, "the click did not hit the scan");
+      expect(cut.fit?.fitted, "no plane fitted to the scan's points around the click");
+      expect(Math.abs(cut.normal[2] + 1) < 1e-6 && cut.normal[1] === 0, `cut normal ${cut.normal}, not the wall's`);
+      const inFace = await redPixels(page);
+      expect(inFace > red * 0.8, `the cut in the scan's wall took ${red - inFace} of its ${red} red pixels: it should lie just in front of them`);
+      // The slider's start is just behind the scan's wall (the range's margin): every point of it is cut away.
+      const at = await slide(page, 0);
+      const behind = await redPixels(page);
+      expect(behind < red * 0.01, `${behind} red pixels left with the cut behind the scan's wall (z ${at.toFixed(3)})`);
+      await page.evaluate(() => document.querySelector("[data-mv='section-flip']").click());
+      const flipped = await redPixels(page);
+      expect(flipped > red * 0.8, `flipped, only ${flipped} of ${red} red pixels come back`);
+
+      // "+" then a click on the scan's floor: a second face cut, level, beside the first, both in the shader.
+      const floor = { eye: [mid[0], box.min[1] + 6, (box.min[2] + box.max[2]) / 2 + 0.3], target: [mid[0], box.min[1], (box.min[2] + box.max[2]) / 2 + 0.3] };
+      await page.evaluate(([e, t]) => window.bench.lookAt(e, t), [floor.eye, floor.target]);
+      await settle(page);
+      await page.locator("[data-mv='section-add']").click();
+      expect(await page.evaluate(() => window.bench.section.adding), "\"+\" did not arm the pick");
+      const canvas = await page.locator(".mv-stage canvas").boundingBox();
+      await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+      await page.waitForFunction(() => window.bench.section.kept.length === 1 && !window.bench.section.armed, null, { timeout: 10000 });
+      const two = await page.evaluate(() => ({
+        normal: window.bench.section.plane.normal.toArray(),
+        kept: window.bench.section.kept,
+        hit: window.bench.lastHit,
+      }));
+      two.planes = await planesInShader(page, 2);
+      expect(two.hit?.cloud, `the "+" click did not hit the scan's floor: ${JSON.stringify(two.hit)}`);
+      expect(Math.abs(two.normal[1] + 1) < 1e-6, `the floor's cut normal ${two.normal}, not level`);
+      expect(Math.abs(two.kept[0].normal[2]) > 0.999, `the wall's cut was not kept: ${JSON.stringify(two.kept)}`);
+      expect(two.planes === 2, `${two.planes} planes reach the points with two face cuts`);
+      expect(only.record.errors.length === 0, only.record.errors.slice(0, 5).join("; "));
+      return `red ${red}; plan cut ${belowPlan}; face cut ${inFace} in it, ${behind} behind it, ${flipped} flipped; "+" on the floor: ${two.planes} planes`;
+    } finally {
+      await page.close();
+    }
+  });
 
   // ------------------------------------------------------------ the library
   // What another app gets from npm: two viewers on one host page.
@@ -730,6 +1473,116 @@ try {
     return "on, kept through a context model, taken away by Plan, cleared";
   });
 
+  await check("lib-measure", "setMeasureMode: two clicks on the model give a length, a line and its label, and a measure event; clearMeasurements takes them away (MV-13)", async () => {
+    const spots = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      b.fit();
+      await new Promise((d) => setTimeout(d, 1200));
+      const r = b.canvas.getBoundingClientRect();
+      const hits = [];
+      for (let y = 0.3; y <= 0.7 && hits.length < 2; y += 0.1) {
+        for (let x = 0.2; x <= 0.8 && hits.length < 2; x += 0.1) {
+          const cx = r.left + x * r.width;
+          const cy = r.top + y * r.height;
+          const hit = await b.pickAt(cx, cy);
+          if (hit && (!hits.length || Math.hypot(...hit.point.map((v, i) => v - hits[0].point[i])) > 0.5)) {
+            hits.push({ cx, cy, point: hit.point });
+          }
+        }
+      }
+      window.measured = [];
+      window.stopMeasured = b.on("measure", (d) => window.measured.push(d));
+      b.setMeasureMode(true);
+      return hits;
+    });
+    expect(spots.length === 2, `found ${spots.length} points on the model to measure between`);
+    for (const s of spots) {
+      await libPage.mouse.click(s.cx, s.cy);
+      await libPage.waitForTimeout(400);
+    }
+    const out = await libPage.evaluate((spots) => {
+      const b = window.lib.viewers.b;
+      const labels = document.querySelectorAll("#b .mv-measure-label").length;
+      const event = window.measured[0] ?? null;
+      const expected = Math.hypot(...spots[0].point.map((v, i) => v - spots[1].point[i]));
+      b.clearMeasurements();
+      b.setMeasureMode(false);
+      window.stopMeasured();
+      return { labels, event, expected, after: document.querySelectorAll("#b .mv-measure-label").length };
+    }, spots);
+    expect(out.event && Math.abs(out.event.length - out.expected) < 1e-6, `measured ${out.event?.length}, expected ${out.expected}`);
+    expect(out.labels === 1 && out.after === 0, `labels ${out.labels}, after clearing ${out.after}`);
+    return `${out.event.length.toFixed(3)} m between two clicks, cleared`;
+  });
+
+  await check("lib-cuts-by-id", "addCut puts a cut exactly where given (BCF planes), getCuts reads them back, removeCut takes one off; capture draws a PNG (BESLUT 28)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      b.clearSections();
+      const first = b.addCut({ normal: [1, 0, 0], point: [3, 1, -2] }, { add: false });
+      const second = b.addCut({ normal: [0, -1, 0], point: [0, 0.5, 0] });
+      const outside = b.addCut({ normal: [0, 0, 1], point: [0, 0, 500] });
+      const outsidePoint = b.getCuts().find((c) => c.id === outside)?.point;
+      b.removeCut(outside);
+      const bad = b.addCut({ normal: [0, 0, 0], point: [0, 0, 0] });
+      const listed = b.getCuts();
+      const planes = b.debug.engine.clippingPlanes().length;
+      await b.hideGuids(["1Canary0000000000000WA"]);
+      const hidden = b.hiddenGuids.join();
+      await b.clearHidden();
+      const removed = b.removeCut(first);
+      const left = b.getCuts();
+      const png = b.capture();
+      b.clearSections();
+      return { hidden, first, second, listed, planes, removed, left, png: png.slice(0, 22), pngLength: png.length, after: b.getCuts().length, outsidePoint, bad };
+    });
+    const byId = new Map(out.listed.map((c) => [c.id, c]));
+    const a = byId.get(out.first);
+    const b = byId.get(out.second);
+    expect(out.listed.length === 2 && a && b, `cuts listed: ${JSON.stringify(out.listed)}`);
+    expect(a.normal.join() === "1,0,0" && Math.abs(a.point[0] - 3) < 1e-9, `the first cut came back as ${JSON.stringify(a)}`);
+    expect(b.normal.join() === "0,-1,0" && Math.abs(b.point[1] - 0.5) < 1e-9, `the second cut came back as ${JSON.stringify(b)}`);
+    expect(out.planes === 2, `${out.planes} clipping planes with two cuts`);
+    expect(out.removed && out.left.length === 1 && out.left[0].id === out.second, `after removing the first: ${JSON.stringify(out.left)}`);
+    expect(out.png === "data:image/png;base64," && out.pngLength > 1000, `capture gave ${out.png} (${out.pngLength} chars)`);
+    expect(out.after === 0, "clearSections left cuts");
+    expect(out.outsidePoint && Math.abs(out.outsidePoint[2] - 500) < 1e-9, `a plane outside the model came back at ${out.outsidePoint}`);
+    expect(out.bad === null, `a zero normal gave cut ${out.bad}`);
+    expect(out.hidden === "1Canary0000000000000WA", `hideGuids hid ${out.hidden}`);
+    return `two exact cuts, one removed, a ${out.pngLength}-char PNG`;
+  });
+
+  await check("lib-isolate-ghost", "isolate(guids, { ghost }) keeps the rest drawn, see-through; a plain isolate (the button) hides it again, the ghost gone (BESLUT 28)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      const [first] = b.getModels().filter((m) => m.kind === "ifc");
+      const model = b.getFragmentsModel(first.id);
+      const all = await model.getItemsIdsWithGeometry();
+      const [wa] = await model.getLocalIdsByGuids([WA]);
+      const others = all.filter((id) => id !== wa);
+      const visibleOthers = async () => (await model.getVisible(others)).filter(Boolean).length;
+      // What is drawn before (IfcSpace is hidden by default): the baseline.
+      const r = { others: await visibleOthers() };
+      await b.isolate([WA], { ghost: 0.2 });
+      await new Promise((d) => setTimeout(d, 300));
+      r.ghosted = await visibleOthers();
+      // The tool's own Isolera button: a plain isolation of the same target.
+      await b.isolate(null);
+      await b.isolate([WA]);
+      await new Promise((d) => setTimeout(d, 300));
+      r.plain = await visibleOthers();
+      await b.isolate(null);
+      await new Promise((d) => setTimeout(d, 300));
+      r.back = await visibleOthers();
+      return r;
+    });
+    expect(out.others > 0 && out.ghosted === out.others, `ghosted: ${out.ghosted} of ${out.others} other elements still drawn`);
+    expect(out.plain === 0, `a plain isolate left ${out.plain} other elements drawn`);
+    expect(out.back === out.others, `after isolate(null) ${out.back} of ${out.others} drawn`);
+    return `ghosted ${out.ghosted}/${out.others} drawn, plain 0, back ${out.back}`;
+  });
+
   await check("lib-section-box-arrows", "X Y Z put arrows on the box's sides; dragging one moves that side and nothing else, and selects nothing", async () => {
     const before = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
@@ -739,8 +1592,9 @@ try {
       await new Promise((done) => setTimeout(done, 1500));
       const root = document.querySelector("#b .mv-section");
       const shown = getComputedStyle(root.querySelector(".mv-tool-boxaxes")).display !== "none";
-      root.querySelector("[data-box-axis='0']").click();
-      root.querySelector("[data-box-axis='2']").click();
+      // Every side has its arrow from the start; Y (scene Z) off leaves X and Z.
+      const all = b.debug.section.boxHandles.axes.join();
+      root.querySelector("[data-box-axis='1']").click();
       await new Promise((done) => setTimeout(done, 300));
       const s = b.debug.section;
       const canvas = b.canvas.getBoundingClientRect();
@@ -750,12 +1604,14 @@ try {
       };
       return {
         shown,
+        all,
         arrows: s.boxHandles.axes.join(),
         from: to(s.boxHandles.centre(0, 1)),
         far: to(s.boxHandles.centre(0, 1).clone().setX(s.boxHandles.centre(0, 1).x + 0.5)),
         extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()],
       };
     });
+    expect(before.all === "0,1,2", `the box came with arrows on axes ${before.all}, not all three`);
     expect(before.shown && before.arrows === "0,2", `axis buttons shown ${before.shown}, arrows on axes ${before.arrows}`);
     await libPage.mouse.move(...before.from);
     await libPage.mouse.down();
@@ -782,6 +1638,155 @@ try {
     expect(after.planes === 6 && after.arrows === false, `planes ${after.planes}, arrows left ${after.arrows}`);
     expect(after.oneOff === "2" && after.allOff === false, `one axis off left ${after.oneOff}, all off left arrows ${after.allOff}`);
     return `the high side from ${before.extent[1][0].toFixed(2)} to ${after.extent[1][0].toFixed(2)}, nothing selected`;
+  });
+
+  await check("lib-section-box-turned", "a box turned about Y: planes, outline and arrows in its own frame, a drag moves one side along its turned axis; orient auto on a square wall is the world box exactly", async () => {
+    const before = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const WA = "1Canary0000000000000WA";
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const r = {};
+      await b.sectionBox([WA]);
+      const plain = b.sectionBoxExtent;
+      await b.sectionBox([WA], { orient: "auto" });
+      const auto = b.sectionBoxExtent;
+      r.autoSame = auto.rotation === 0 && auto.min.join() === plain.min.join() && auto.max.join() === plain.max.join();
+      r.own = await b.orientedBoxOfGuids([WA]);
+      // The same box turned 30°: its own frame is the scene turned back by 30° about Y.
+      const turn = Math.PI / 6;
+      const events = [];
+      const stop = b.on("section-box", ({ box }) => events.push(box));
+      b.sectionBoxAround(plain, { rotation: turn });
+      stop();
+      await wait(300);
+      const s = b.debug.section;
+      r.rotation = b.sectionBoxExtent.rotation;
+      r.eventRotation = events.at(-1)?.rotation;
+      r.normals = b.debug.engine.clippingPlanes().map((p) => p.normal.toArray().map((v) => Number(v.toFixed(6))));
+      const centre = b.sectionBoxExtent.centre;
+      r.keepsCentre = b.debug.engine.clippingPlanes().every((p) => p.distanceToPoint(new window.lib.THREE.Vector3(...centre)) >= 0);
+      // A point just inside the turned box's corner in its own X, put into the scene; and one beyond it.
+      const toScene = ([x, y, z]) => [x * Math.cos(turn) + z * Math.sin(turn), y, -x * Math.sin(turn) + z * Math.cos(turn)];
+      const kept = (p) => b.debug.engine.clippingPlanes().every((q) => q.distanceToPoint(new window.lib.THREE.Vector3(...p)) >= 0);
+      const mid = [0, 1, 2].map((i) => (plain.min[i] + plain.max[i]) / 2);
+      r.inX = kept(toScene([plain.max[0] - 0.05, mid[1], mid[2]]));
+      r.outX = kept(toScene([plain.max[0] + 0.05, mid[1], mid[2]]));
+      // The X arrows point along the box's own X.
+      const arrow = s.boxHandles.centre(0, 1);
+      const low = s.boxHandles.centre(0, 0);
+      const dir = arrow.clone().sub(low).normalize().toArray();
+      r.arrowDir = dir.map((v) => Number(v.toFixed(6)));
+      const canvas = b.canvas.getBoundingClientRect();
+      const to = (p) => {
+        const [x, y] = b.debug.onScreen(p);
+        return [canvas.left + ((x + 1) / 2) * canvas.width, canvas.top + ((1 - y) / 2) * canvas.height];
+      };
+      const far = arrow.clone().addScaledVector(new window.lib.THREE.Vector3(...dir), 0.5);
+      r.from = to(arrow.toArray());
+      r.far = to(far.toArray());
+      r.extent = [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()];
+      return r;
+    });
+    await libPage.mouse.move(...before.from);
+    await libPage.mouse.down();
+    await libPage.mouse.move(...before.far, { steps: 5 });
+    await libPage.mouse.up();
+    const after = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const s = b.debug.section;
+      const out = { extent: [s.boxExtent.min.toArray(), s.boxExtent.max.toArray()], rotation: s.boxRotation };
+      b.clearSectionBox();
+      out.planes = b.debug.engine.clippingPlanes().length;
+      return out;
+    });
+    const c = Math.cos(Math.PI / 6);
+    const sn = Math.sin(Math.PI / 6);
+    const has = (n) => before.normals.some((m) => m.every((v, i) => Math.abs(v - n[i]) < 1e-5));
+    expect(before.autoSame, "orient auto on an unturned wall is not exactly the world box");
+    expect(before.own && before.own.rotation === 0, `orientedBoxOfGuids: ${JSON.stringify(before.own)}`);
+    expect(Math.abs(before.rotation - Math.PI / 6) < 1e-12 && Math.abs(before.eventRotation - Math.PI / 6) < 1e-12, `rotation ${before.rotation}, event ${before.eventRotation}`);
+    expect(has([c, 0, -sn]) && has([-c, 0, sn]) && has([sn, 0, c]) && has([-sn, 0, -c]) && has([0, 1, 0]) && has([0, -1, 0]), `normals ${JSON.stringify(before.normals)}`);
+    expect(before.keepsCentre && before.inX && !before.outX, `centre kept ${before.keepsCentre}, inside X ${before.inX}, beyond X ${before.outX}`);
+    expect(Math.abs(before.arrowDir[0] - c) < 1e-5 && Math.abs(before.arrowDir[2] + sn) < 1e-5, `the X arrows point ${before.arrowDir}`);
+    expect(after.extent[1][0] > before.extent[1][0] + 0.2, `the turned high X side moved from ${before.extent[1][0]} to ${after.extent[1][0]}`);
+    expect(after.extent[0].join() === before.extent[0].join() && after.extent[1][1] === before.extent[1][1] && after.extent[1][2] === before.extent[1][2], "another side moved");
+    expect(after.planes === 0, `planes left ${after.planes}`);
+    return `turned 30°: six turned planes, X arrows along the box, the X side dragged ${(after.extent[1][0] - before.extent[1][0]).toFixed(2)} m`;
+  });
+
+  await check("lib-section-box-arrows-hidden", "setBoxArrows: hidden, the box still cuts with its outline and no arrow can be grabbed; shown again, they are back; pixels sizes them on screen", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const s = b.debug.section;
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      await b.sectionBox(["1Canary0000000000000WA"]);
+      await wait(1200);
+      const r = { start: { ...b.boxArrows }, shown: s.boxHandles.visible };
+      const scale = () => s.boxHandles.centre(0, 1) && b.debug.engine.overlay.children.find((c) => c.visible && c.children.length === 4)?.scale.x;
+      r.scale90 = scale();
+      b.setBoxArrows({ pixels: 45 });
+      r.scale45 = scale();
+      b.setBoxArrows({ visible: false });
+      r.hidden = { arrows: s.boxHandles.visible, axes: s.boxHandles.axes.length, planes: b.debug.engine.clippingPlanes().length, on: b.sectionBoxOn, state: { ...b.boxArrows } };
+      // A box placed while hidden comes without arrows too.
+      await b.sectionBox(["1Canary0000000000000WB"]);
+      r.hiddenAfterMove = s.boxHandles.visible;
+      b.setBoxArrows({ visible: true, pixels: 90 });
+      r.back = s.boxHandles.visible && s.boxHandles.axes.length === 3;
+      b.clearSectionBox();
+      return r;
+    });
+    expect(out.start.visible === true && out.start.pixels === 90 && out.shown, `defaults ${JSON.stringify(out.start)}, shown ${out.shown}`);
+    expect(out.scale90 > 0 && Math.abs(out.scale45 / out.scale90 - 0.5) < 1e-6, `scale at 90 px ${out.scale90}, at 45 px ${out.scale45}`);
+    expect(!out.hidden.arrows && out.hidden.axes === 0 && out.hidden.planes === 6 && out.hidden.on && out.hidden.state.visible === false, `hidden: ${JSON.stringify(out.hidden)}`);
+    expect(out.hiddenAfterMove === false && out.back, `after a move ${out.hiddenAfterMove}, back ${out.back}`);
+    return "hidden and shown again, the box cutting throughout; 45 px is half of 90";
+  });
+
+  await check("lib-home-view", "getView / setView / setHome: a model-frame home (the project hub's viewer_home) comes back after a fit, by goHome, the house and H (BESLUT 28)", async () => {
+    const out = await libPage.evaluate(async () => {
+      const b = window.lib.viewers.b;
+      const root = document.querySelector("#b");
+      const house = root.querySelector("[data-mv='home']");
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const r = { hiddenBefore: house.hidden };
+      // A view of our own, saved in the model's frame as the hub does.
+      b.setView({ position: [12, 9, 14], target: [4, 1, -3] }, { animate: false });
+      await wait(300);
+      const saved = b.getView({ frame: "model" });
+      const scene = b.getView();
+      r.setOk = b.setHome({ position: { x: saved.position[0], y: saved.position[1], z: saved.position[2] },
+        target: { x: saved.target[0], y: saved.target[1], z: saved.target[2] }, frame: "model" });
+      r.shown = !house.hidden;
+      const off = (v) => Math.hypot(...v.position.map((x, i) => x - scene.position[i])) + Math.hypot(...v.target.map((x, i) => x - scene.target[i]));
+      b.fit();
+      await wait(1200);
+      r.afterFit = off(b.getView());
+      r.went = b.goHome({ animate: false });
+      await wait(300);
+      r.byApi = off(b.getView());
+      b.fit();
+      await wait(1200);
+      house.click();
+      await wait(1500);
+      r.byButton = off(b.getView());
+      b.fit();
+      await wait(1200);
+      b.canvas.focus();
+      b.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true }));
+      await wait(1500);
+      r.byKey = off(b.getView());
+      r.badKept = b.setHome({ position: [0, 0, 0], target: [0, 0, 0] }) === false && b.home !== null;
+      b.setHome(null);
+      r.hiddenAfter = house.hidden;
+      return r;
+    });
+    expect(out.hiddenBefore && out.setOk && out.shown && out.hiddenAfter, `the house: hidden ${out.hiddenBefore}, set ${out.setOk}, shown ${out.shown}, hidden again ${out.hiddenAfter}`);
+    expect(out.afterFit > 0.5, `the fit did not move the camera off the home (${out.afterFit})`);
+    expect(out.went && out.byApi < 1e-3, `goHome landed ${out.byApi} m off`);
+    expect(out.byButton < 1e-2 && out.byKey < 1e-2, `the house landed ${out.byButton} m off, H ${out.byKey} m off`);
+    expect(out.badKept, "a view of no length replaced the home");
+    return `home back within ${Math.max(out.byApi, out.byButton, out.byKey).toExponential(1)} m by goHome, the house and H`;
   });
 
   await check("lib-uncut", "setUncutGuids draws an element from getItemsGeometry, in the model's depth, with shaders no cut reaches, also when the element is hidden", async () => {
@@ -865,6 +1870,59 @@ try {
     return `hsl #${colours.painted}, oklch #${colours.modern}, token #${colours.selected}`;
   });
 
+  await check("lib-cloud", "openPointCloud({url}) in the library: a cloud-opened event, a kind in getModels, hidden by setModelVisible, the other viewer untouched", async () => {
+    const opened = await libPage.evaluate(async () => {
+      const v = window.lib.viewers.a;
+      const result = await v.openPointCloud({ url: "/fixtures/canary-cloud.mvpc", name: "canary-cloud.mvpc", keepView: true });
+      await new Promise((done) => setTimeout(done, 600));
+      const models = v.getModels();
+      v.setModelVisible(result.id, false);
+      const hidden = v.getModels().find((m) => m.kind === "pointcloud").shown;
+      v.setModelVisible(result.id, true);
+      return {
+        result,
+        kinds: models.map((m) => m.kind),
+        hidden,
+        event: window.lib.log.some((e) => e.viewer === "a" && e.type === "cloud-opened" && e.from === "pointcloud"),
+        other: window.lib.viewers.b.getModels().filter((m) => m.kind === "pointcloud").length,
+        style: v.setPointCloudStyle({ mode: "height" }),
+      };
+    });
+    expect(opened.result?.from === "pointcloud", `opened from ${opened.result?.from}`);
+    expect(opened.kinds.includes("pointcloud") && opened.kinds.includes("ifc"), `kinds ${opened.kinds.join(", ")}`);
+    expect(opened.hidden === false, "setModelVisible did not hide the cloud");
+    expect(opened.event, "no cloud-opened event");
+    expect(opened.other === 0, "the other viewer got the cloud too");
+    expect(opened.style.mode === "height", `style ${JSON.stringify(opened.style)}`);
+    return `kinds ${opened.kinds.join(", ")}`;
+  });
+
+  await check("lib-layers-panel", "with two IFCs and a scan open, the layers panel lists all three, and unticking one IFC hides that model alone", async () => {
+    const state = await libPage.evaluate(async () => {
+      const v = window.lib.viewers.b;
+      const root = document.getElementById("b");
+      const cloud = await v.openPointCloud({ url: "/fixtures/canary-cloud.mvpc", name: "canary-cloud.mvpc", keepView: true });
+      const ifcs = v.getModels().filter((m) => m.kind === "ifc");
+      const names = (list) => [...root.querySelectorAll(`[data-mv='${list}'] .mv-filter-name`)].map((e) => e.textContent);
+      const listed = { models: names("layer-model-list"), clouds: names("cloud-list"), toggle: !root.querySelector("[data-mv='cloud-toggle']").hidden };
+      root.querySelector("[data-mv='layer-model-list'] input").click();
+      const after = v.getModels().filter((m) => m.kind === "ifc").map((m) => m.shown);
+      root.querySelector("[data-mv='layer-model-list'] input").click();
+      const again = v.getModels().every((m) => m.shown);
+      v.setModelVisible(cloud.id, false);
+      const cloudUnticked = root.querySelector("[data-mv='cloud-list'] input").checked === false;
+      v.setModelVisible(cloud.id, true);
+      return { ifcs: ifcs.length, listed, after, again, cloudUnticked };
+    });
+    expect(state.ifcs >= 2, `${state.ifcs} IFCs open in viewer b`);
+    expect(state.listed.toggle, "the layers button is hidden");
+    expect(state.listed.models.length === state.ifcs && state.listed.clouds.length === 1, `listed ${state.listed.models.join(", ")} | ${state.listed.clouds.join(", ")}`);
+    expect(state.after[0] === false && state.after.slice(1).every(Boolean), `shown after unticking the first: ${state.after.join(", ")}`);
+    expect(state.again, "ticking it again did not show everything");
+    expect(state.cloudUnticked, "setModelVisible on the cloud left its box ticked");
+    return `${state.listed.models.length} models + ${state.listed.clouds.length} cloud listed; one unticked hid that one alone`;
+  });
+
   await check("lib-destroy", "destroy() takes one viewer away and leaves the other working", async () => {
     await libPage.evaluate(() => window.lib.viewers.a.destroy());
     const left = await libPage.evaluate(() => document.getElementById("a").childElementCount);
@@ -888,9 +1946,17 @@ try {
   const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf&layout=app`;
   const ritning = await newPage({ url: sheetUrl });
   const sheetPage = ritning.page;
+  /**
+   * Until the page and the viewer have nothing in flight (bench.idle): what a click, a key or a choice started
+   * goes through the fragments worker, and how long that takes depends on how busy the machine is. A fixed
+   * pause of 600-900 ms read the state before it was done when it was (1.0.62's release), and the check that
+   * threw left the Box on and the class changed for every check after it.
+   */
+  const idle = () => sheetPage.evaluate(() => window.bench.idle());
   const choose = async (key) => {
     await sheetPage.selectOption(".sp-class", key);
     await sheetPage.waitForFunction((k) => window.bench.page().class === k && window.bench.page().rows.length > 0, key, { timeout: 60000 });
+    await idle();
   };
 
   await check("sheet-reads-element-marks", "pdf.js's operator list still gives /Element<id> marks, constructPath draw codes and the CTM the way sheet/pdf-elements.js reads them", async () => {
@@ -1218,7 +2284,7 @@ try {
     return `${seen.count}; ${Object.entries(seen.tally).map(([name, n]) => `${name} ${n}`).join(", ")}; walls on Plan 1`;
   });
 
-  await check("sheet-box-and-isolate", "nothing of a dependency's: the section tool's Box and Isolera are of what is lit in the Ritning tab - off with nothing lit, and Isolera draws that alone in the model until it is pressed again", async () => {
+  await check("sheet-box-and-isolate", "nothing of a dependency's: the section tool's Box and Isolera are of what is lit in the Ritning tab - off with nothing lit, and Isolera draws that alone in the model, following another row picked (not a click in the model), until it is pressed again", async () => {
     const tools = () => sheetPage.evaluate(async () => {
       const button = (name) => document.querySelector(`#viewer [data-mv="section-${name}"]`);
       let drawn = 0;
@@ -1233,28 +2299,52 @@ try {
     });
     const press = async () => {
       await sheetPage.click('#viewer [data-mv="section-isolate"]');
-      await sheetPage.waitForTimeout(600);
+      await idle();
     };
-    const before = await tools();
-    expect(!before.box && !before.isolate && before.lit === 0 && before.label === "Isolera", `with nothing lit: ${JSON.stringify(before)}`);
-    // One wall, lit from the table.
-    await sheetPage.locator(".tb-row[data-guid] .tb-cell").first().click({ modifiers: ["Alt"] });
-    await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
-    await sheetPage.waitForTimeout(300);
-    const lit = await tools();
-    expect(lit.box && lit.isolate && !lit.on && lit.lit === 1, `with a wall lit: ${JSON.stringify(lit)}`);
-    await press();
-    const alone = await tools();
-    expect(alone.on && alone.alone === 1 && alone.drawn === 1, `isolated: ${JSON.stringify(alone)}, of ${lit.drawn} drawn before`);
-    // Lit off, the isolation stays until its button is pressed again.
-    await sheetPage.keyboard.press("Escape");
-    await sheetPage.waitForTimeout(300);
-    const kept = await tools();
-    expect(kept.on && kept.isolate && kept.drawn === 1 && kept.lit === 0, `after Esc: ${JSON.stringify(kept)}`);
-    await press();
-    const after = await tools();
-    expect(!after.on && !after.isolate && after.drawn === lit.drawn && after.alone === 0, `pressed again: ${JSON.stringify(after)}`);
-    return `1 of ${lit.drawn} drawn while isolated, all back after`;
+    // Whatever fails below, the checks after this one start with nothing isolated and nothing lit.
+    try {
+      const before = await tools();
+      expect(!before.box && !before.isolate && before.lit === 0 && before.label === "Isolera", `with nothing lit: ${JSON.stringify(before)}`);
+      // One wall, lit from the table.
+      await sheetPage.locator(".tb-row[data-guid] .tb-cell").first().click({ modifiers: ["Alt"] });
+      await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
+      await idle();
+      const lit = await tools();
+      expect(lit.box && lit.isolate && !lit.on && lit.lit === 1, `with a wall lit: ${JSON.stringify(lit)}`);
+      await press();
+      const alone = await tools();
+      expect(alone.on && alone.alone === 1 && alone.drawn === 1, `isolated: ${JSON.stringify(alone)}, of ${lit.drawn} drawn before`);
+      // Another row picked while it is on: that row is isolated instead of the first (reported from 1.0.54).
+      const first = await sheetPage.evaluate(() => window.bench.viewer.isolated?.[0]);
+      await sheetPage.locator(`.tb-row[data-guid]:not([data-guid="${first}"]) .tb-cell`).first().click({ modifiers: ["Alt"] });
+      await sheetPage.waitForFunction((was) => window.bench.page().pick && window.bench.page().pick.guid !== was, first, { timeout: 10000 });
+      await idle();
+      const moved = await tools();
+      const follows = await sheetPage.evaluate(() => ({ now: window.bench.viewer.isolated?.[0], lit: window.bench.page().pick?.guid }));
+      expect(moved.on && moved.alone === 1 && moved.drawn === 1 && follows.now === follows.lit && follows.now !== first,
+        `another row while isolated: ${JSON.stringify({ ...moved, ...follows, first })}`);
+      // A click in the model, which can only hit what is isolated, does not narrow it to the one element clicked.
+      await sheetPage.evaluate(([a, b]) => window.bench.viewer.isolate([a, b]), [follows.now, first]);
+      await sheetPage.evaluate((guid) => window.bench.viewer.selectGuid(guid), first);
+      await sheetPage.waitForFunction((guid) => window.bench.page().pick?.guid === guid, first, { timeout: 10000 });
+      await idle();
+      const clicked = await tools();
+      expect(clicked.on && clicked.alone === 2 && clicked.drawn === 2 && clicked.lit === 1, `a click in the model while isolated: ${JSON.stringify(clicked)}`);
+      // Lit off, the isolation stays until its button is pressed again (the model's selection let go too, so nothing is left to isolate).
+      await sheetPage.evaluate(() => window.bench.viewer.clearSelection());
+      await sheetPage.keyboard.press("Escape");
+      await idle();
+      const kept = await tools();
+      expect(kept.on && kept.isolate && kept.drawn === 2 && kept.alone === 2 && kept.lit === 0, `after Esc: ${JSON.stringify(kept)}`);
+      await press();
+      const after = await tools();
+      expect(!after.on && !after.isolate && after.drawn === lit.drawn && after.alone === 0, `pressed again: ${JSON.stringify(after)}`);
+      return `1 of ${lit.drawn} drawn while isolated, followed to another row, all back after`;
+    } finally {
+      await sheetPage.evaluate(() => window.bench.viewer.isolated && window.bench.viewer.isolate(null));
+      await sheetPage.keyboard.press("Escape");
+      await idle();
+    }
   });
 
   await check("sheet-room-box", "nothing of a dependency's: a Box around rooms is the rooms' own - they are drawn whole, see-through and dashed (setUncutGuids) and not as elements, with the building around them cut to the Box, held with nothing lit until the Box is off; a Box around a wall draws nothing whole", async () => {
@@ -1275,7 +2365,7 @@ try {
       const page = window.bench.page();
       return { rooms, other, whole: window.bench.uncut.parts.length, boxed: page.boxed, held: page.boxRooms.length, on: window.bench.viewer.sectionBoxOn, lit: page.pick?.guids.length ?? 0 };
     });
-    const settle = () => sheetPage.waitForTimeout(900);
+    const settle = idle;
     const box = async () => {
       await sheetPage.click('#viewer [data-mv="section-box"]');
       await settle();
@@ -1285,50 +2375,63 @@ try {
       await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
       await settle();
     };
-    // A wall: the Box as it was.
-    await choose("IFCWALL");
-    await light();
-    const wallBefore = await state();
-    await box();
-    const wall = await state();
-    expect(wall.on && wall.boxed && wall.held === 0 && wall.whole === 0 && wall.other === wallBefore.other, `a Box around a wall: ${JSON.stringify(wall)}, before ${JSON.stringify(wallBefore)}`);
-    await box();
-    await sheetPage.keyboard.press("Escape");
-    // A room. The sheet shows none: the table is of the whole model while this is tried.
-    await sheetPage.uncheck(".sp-only-box");
-    await choose("IFCSPACE");
-    await settle();
-    const before = await state();
-    expect(before.rooms > 0 && before.other === 0 && before.whole === 0 && !before.boxed, `the rooms' table before: ${JSON.stringify(before)}`);
-    await light();
-    await box();
-    const boxedNow = await state();
-    expect(boxedNow.on && boxedNow.boxed && boxedNow.held === 1 && boxedNow.whole > 0 && boxedNow.rooms === 0 && boxedNow.other > 0, `a Box around a room: ${JSON.stringify(boxedNow)}`);
-    // Nothing lit: the Box keeps its room.
-    await sheetPage.keyboard.press("Escape");
-    await settle();
-    const kept = await state();
-    expect(kept.lit === 0 && kept.held === 1 && kept.whole === boxedNow.whole && kept.rooms === 0 && kept.other === boxedNow.other, `after Esc: ${JSON.stringify(kept)}`);
-    await box();
-    const after = await state();
-    expect(!after.on && !after.boxed && after.held === 0 && after.whole === 0 && after.rooms === before.rooms && after.other === 0, `the Box off: ${JSON.stringify(after)}`);
-    // In the whole building's table a room is a row and not drawn: in a Box it is, whole, the building as it was.
-    await choose("*");
-    await settle();
-    const guid = await sheetPage.evaluate(() => window.bench.page().rows.find((row) => row.category === "IFCSPACE")?.guid);
-    const wholeBefore = await state();
-    await sheetPage.evaluate((g) => window.bench.light(g), guid);
-    await settle();
-    await box();
-    const both = await state();
-    expect(both.boxed && both.held === 1 && both.whole > 0 && both.rooms === 0 && both.other === wholeBefore.other, `a room of the whole building in a Box: ${JSON.stringify(both)}, before ${JSON.stringify(wholeBefore)}`);
-    await box();
-    await sheetPage.keyboard.press("Escape");
-    await sheetPage.check(".sp-only-box");
-    await choose(was);
-    // The table's rows are in before its outlines are laid on the sheet: the next check clicks one.
-    await settle();
-    return `${boxedNow.whole} parts drawn whole, ${boxedNow.other} of the building around; the same for a room of the whole building's table`;
+    // Whatever fails below, the checks after this one get the walls' table on the sheet back, with no Box.
+    try {
+      // A wall: the Box as it was.
+      await choose("IFCWALL");
+      await light();
+      const wallBefore = await state();
+      await box();
+      const wall = await state();
+      expect(wall.on && wall.boxed && wall.held === 0 && wall.whole === 0 && wall.other === wallBefore.other, `a Box around a wall: ${JSON.stringify(wall)}, before ${JSON.stringify(wallBefore)}`);
+      await box();
+      await sheetPage.keyboard.press("Escape");
+      // A room. The sheet shows none: the table is of the whole model while this is tried.
+      await sheetPage.uncheck(".sp-only-box");
+      await choose("IFCSPACE");
+      await settle();
+      const before = await state();
+      expect(before.rooms > 0 && before.other === 0 && before.whole === 0 && !before.boxed, `the rooms' table before: ${JSON.stringify(before)}`);
+      await light();
+      await box();
+      const boxedNow = await state();
+      expect(boxedNow.on && boxedNow.boxed && boxedNow.held === 1 && boxedNow.whole > 0 && boxedNow.rooms === 0 && boxedNow.other > 0, `a Box around a room: ${JSON.stringify(boxedNow)}`);
+      // Nothing lit: the Box keeps its room.
+      await sheetPage.keyboard.press("Escape");
+      await settle();
+      const kept = await state();
+      expect(kept.lit === 0 && kept.held === 1 && kept.whole === boxedNow.whole && kept.rooms === 0 && kept.other === boxedNow.other, `after Esc: ${JSON.stringify(kept)}`);
+      await box();
+      const after = await state();
+      expect(!after.on && !after.boxed && after.held === 0 && after.whole === 0 && after.rooms === before.rooms && after.other === 0, `the Box off: ${JSON.stringify(after)}`);
+      // In the whole building's table a room is a row and not drawn: in a Box it is, whole, the building as it was.
+      await choose("*");
+      await settle();
+      const guid = await sheetPage.evaluate(() => window.bench.page().rows.find((row) => row.category === "IFCSPACE")?.guid);
+      const wholeBefore = await state();
+      await sheetPage.evaluate((g) => window.bench.light(g), guid);
+      await settle();
+      await box();
+      const both = await state();
+      expect(both.boxed && both.held === 1 && both.whole > 0 && both.rooms === 0 && both.other === wholeBefore.other, `a room of the whole building in a Box: ${JSON.stringify(both)}, before ${JSON.stringify(wholeBefore)}`);
+      await box();
+      await sheetPage.keyboard.press("Escape");
+      await sheetPage.check(".sp-only-box");
+      await choose(was);
+      // The table's rows are in before its outlines are laid on the sheet: the next check clicks one.
+      await settle();
+      return `${boxedNow.whole} parts drawn whole, ${boxedNow.other} of the building around; the same for a room of the whole building's table`;
+    } finally {
+      if (await sheetPage.evaluate(() => window.bench.viewer.sectionBoxOn)) {
+        await box();
+      }
+      await sheetPage.keyboard.press("Escape");
+      await sheetPage.check(".sp-only-box");
+      if (await sheetPage.evaluate(() => window.bench.page().class) !== was) {
+        await choose(was);
+      }
+      await settle();
+    }
   });
 
   await check("sheet-click-lights-all-three", "a click on an element's outline on the sheet lights it there, in the table and in the model (setGuidColours), and Esc lets it go", async () => {
@@ -1341,7 +2444,7 @@ try {
       const [guid] = page.pick.guids;
       const model = window.bench.models()[0].model;
       const [localId] = await model.localIdsOf([guid]);
-      await new Promise((done) => setTimeout(done, 500));
+      await window.bench.idle();
       return {
         guid,
         debug: JSON.stringify({ pick: page.pick, cls: page.class, listed: page.listed.map((r) => r.guid), hidden: page.hidden, items: document.querySelectorAll(".sv-item").length, rows: document.querySelectorAll(".tb-row[data-guid]").length, boxed: page.boxed }),
@@ -1362,10 +2465,10 @@ try {
     const grouped = await sheetPage.evaluate(async () => {
       [...document.querySelectorAll(".tb-th[data-sort]")].find((th) => th.querySelector(".tb-column-name").textContent === "Name")
         .querySelector(".tb-group-toggle").click();
-      await new Promise((done) => setTimeout(done, 100));
+      await window.bench.idle();
       const groups = [...document.querySelectorAll(".tb-group")].map((e) => e.dataset.label);
       document.querySelector(".tb-group input[data-check]").click();
-      await new Promise((done) => setTimeout(done, 700));
+      await window.bench.idle();
       return {
         groups,
         checked: window.bench.page().checked.length,
@@ -1446,7 +2549,7 @@ try {
       const [guid] = window.bench.page().pick.guids;
       const model = window.bench.models()[0].model;
       const [localId] = await model.localIdsOf([guid]);
-      await new Promise((done) => setTimeout(done, 500));
+      await window.bench.idle();
       const canvas = window.bench.viewer.canvas;
       return { colour: (await model.coloursOf([localId]))[0], canvas: [canvas.clientWidth, canvas.clientHeight], sheetZoom: window.bench.sheet.debug.view.zoom };
     });
@@ -1513,6 +2616,30 @@ try {
       return "model and table, 2 walls listed";
     } finally {
       await alone.page.close();
+    }
+  });
+
+  await check("sheet-embedded", "inside a host page (`?embed`, a portal's same-origin iframe) the page has no Öppna IFC of its own and opens what the host sends: an `open` carrying a viewer source (a plain URL here), heard back on the window's \"viewer\" event", async () => {
+    const hosted = await newPage({ url: `${origin}/sheet.html?embed`, before: () => {
+      window.heard = [];
+      window.addEventListener("viewer", (event) => window.heard.push(event.detail));
+    } });
+    try {
+      await hosted.page.waitForFunction(() => window.heard.some((m) => m.type === "ready"), null, { timeout: 60000 });
+      const own = await hosted.page.evaluate(() => Boolean(document.querySelector(".sp-ifc-open, .sp-ifc-close")));
+      expect(!own, "the page shows its own Öppna IFC / Stäng in embed mode");
+      await hosted.page.evaluate(() => window.viewer.receive({
+        type: "open", id: "embedded-1", name: "canary.ifc", source: { url: "/fixtures/canary.ifc", cacheKey: `embed-canary-${Date.now()}` },
+      }));
+      await hosted.page.waitForFunction(() => [...document.querySelector(".sp-class").options].some((o) => o.value === "IFCWALL"), null, { timeout: 60000 });
+      await hosted.page.selectOption(".sp-class", "IFCWALL");
+      await hosted.page.waitForFunction(() => window.bench.page().rows.length === 2, null, { timeout: 60000 });
+      const opened = await hosted.page.evaluate(() => window.heard.filter((m) => m.type === "opened").length);
+      expect(opened === 1, `"opened" heard ${opened} times`);
+      expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));
+      return "opened from the host, 2 walls listed";
+    } finally {
+      await hosted.page.close();
     }
   });
 

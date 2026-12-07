@@ -152,10 +152,10 @@ function Test-PackageContents([string]$package) {
     if ($names -notcontains "Assets/viewer/index.html") {
         throw "The package has no Assets\viewer\index.html - the model viewer is missing. Build again without -SkipViewer."
     }
-    $data = @($names | Where-Object { $_ -match '(?i)\.(ifc|ifczip|rvt|dwg|pdf|xlsx|csv)$' })
+    $data = @($names | Where-Object { $_ -match '(?i)\.(ifc|ifczip|rvt|dwg|pdf|xlsx|csv|e57|las|laz|mvpc)$' })
     if ($data.Count -gt 0) {
         $data | ForEach-Object { Write-Host "   $_" -ForegroundColor Red }
-        throw "The package carries $($data.Count) model, drawing, workbook or table file(s), listed above. Nothing of a project belongs in a package - find where they came from (app\Assets\ is packed whole) and build again."
+        throw "The package carries $($data.Count) model, scan, drawing, workbook or table file(s), listed above. Nothing of a project belongs in a package - find where they came from (app\Assets\ is packed whole) and build again."
     }
     $viewerCount = @($names | Where-Object { $_ -like "Assets/viewer/*" }).Count
     Write-Host ("   {0} files: Assets\viewer\ {1}, no project files" -f $names.Count, $viewerCount) -ForegroundColor DarkGray

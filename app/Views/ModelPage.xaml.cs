@@ -31,6 +31,9 @@ public sealed partial class ModelPage : Page
 
     private static bool _launchFileTaken;
 
+    /// <summary>The point clouds being indexed: the bar shows their progress until each is done.</summary>
+    private readonly HashSet<string> _indexing = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>When each open started, for the log line that says how long it took.</summary>
     private readonly Dictionary<string, DateTime> _openedAt = new(StringComparer.OrdinalIgnoreCase);
 
@@ -73,10 +76,43 @@ public sealed partial class ModelPage : Page
                 ? Lang.T($"{path} — läser {share * 3:P0}", $"{path} — reading {share * 3:P0}")
                 : Lang.T($"{path} — bearbetar {(share - 1.0 / 3) * 1.5:P0}", $"{path} — processing {(share - 1.0 / 3) * 1.5:P0}");
         };
+        Viewer.Indexing += (_, indexing) =>
+        {
+            if (!IsOpen(indexing.Path))
+            {
+                return;
+            }
+            var (path, stage, share) = indexing;
+            if (stage == "done")
+            {
+                _indexing.Remove(path);
+                if (_indexing.Count == 0)
+                {
+                    Progress.Visibility = Visibility.Collapsed;
+                    ShowOpen();
+                }
+                return;
+            }
+            _indexing.Add(path);
+            Progress.Visibility = Visibility.Visible;
+            Progress.IsIndeterminate = share <= 0;
+            Progress.Value = share;
+            // Pass A reads the scan (the first 30 %), pass B builds the octree; a preview is shown in between.
+            FileText.Text = stage == "reading"
+                ? Lang.T($"{Path.GetFileName(path)} — läser punktmolnet {share / 0.3:P0}", $"{Path.GetFileName(path)} — reading the point cloud {share / 0.3:P0}")
+                : Lang.T($"{Path.GetFileName(path)} — bygger punktmolnet {(share - 0.3) / 0.7:P0} (förhandsvisning)",
+                    $"{Path.GetFileName(path)} — building the point cloud {(share - 0.3) / 0.7:P0} (preview)");
+        };
         Viewer.Opened += (_, opened) =>
         {
             if (!IsOpen(opened.Path))
             {
+                return;
+            }
+            if (_indexing.Contains(opened.Path))
+            {
+                // A preview is on screen; the cloud is still being built.
+                FitButton.IsEnabled = true;
                 return;
             }
             Progress.Visibility = Visibility.Collapsed;
@@ -104,6 +140,7 @@ public sealed partial class ModelPage : Page
                 return;
             }
             _paths.RemoveAll(open => string.Equals(open, path, StringComparison.OrdinalIgnoreCase));
+            _indexing.Remove(path);
             Progress.Visibility = Visibility.Collapsed;
             if (_paths.Count == 0)
             {
@@ -213,7 +250,7 @@ public sealed partial class ModelPage : Page
     private void ShowOpenLabel()
     {
         var adding = _paths.Count > 0;
-        OpenText.Text = adding ? Lang.T("Lägg till IFC", "Add IFC") : Lang.T("Öppna IFC", "Open IFC");
+        OpenText.Text = adding ? Lang.T("Lägg till", "Add") : Lang.T("Öppna", "Open");
         OpenIcon.Glyph = adding ? "" : "";
     }
 
@@ -234,7 +271,8 @@ public sealed partial class ModelPage : Page
     {
         try
         {
-            if (await Pickers.OpenFileAsync(".ifc") is { } path)
+            // Several at once: a project's models and its scans, in the order the dialog gives them.
+            foreach (var path in await Pickers.OpenFilesAsync(".ifc", ".e57", ".dwg", ".dxf"))
             {
                 Open(path);
             }
@@ -252,6 +290,7 @@ public sealed partial class ModelPage : Page
     {
         _paths.Clear();
         _openedAt.Clear();
+        _indexing.Clear();
         Viewer.CloseModel();
         ShowEmpty();
     }
@@ -275,11 +314,14 @@ public sealed partial class ModelPage : Page
             }
             var items = await args.DataView.GetStorageItemsAsync();
             var ifcs = items.OfType<StorageFile>()
-                .Where(file => file.FileType.Equals(".ifc", StringComparison.OrdinalIgnoreCase))
+                .Where(file => file.FileType.Equals(".ifc", StringComparison.OrdinalIgnoreCase)
+                    || file.FileType.Equals(".e57", StringComparison.OrdinalIgnoreCase)
+                    || file.FileType.Equals(".dwg", StringComparison.OrdinalIgnoreCase)
+                    || file.FileType.Equals(".dxf", StringComparison.OrdinalIgnoreCase))
                 .ToList();
             if (ifcs.Count == 0)
             {
-                FileText.Text = Lang.T("Bara .ifc-filer kan öppnas.", "Only .ifc files can be opened.");
+                FileText.Text = Lang.T("Bara .ifc-, .e57-, .dwg- och .dxf-filer kan öppnas.", "Only .ifc, .e57, .dwg and .dxf files can be opened.");
                 return;
             }
             // Several at once are opened one after another, in the order dropped.

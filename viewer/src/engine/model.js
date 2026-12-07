@@ -51,11 +51,13 @@ export function wrapModel(model, engine) {
     }
     for (const { definition, localIds: group } of await model.getItemsMaterialDefinition(ids)) {
       // The colour comes from the fragments worker as a structured-cloned
-      // THREE.Color: `isColor` and r/g/b (linear) survive the copy, its
-      // methods do not, so it is read by its fields.
+      // THREE.Color: `isColor` and r/g/b survive the copy, its methods do not,
+      // so it is read by its fields. Those are the model's sRGB values (the
+      // material is built from them as sRGB): read as linear, every tinted
+      // colour came out lighter and pinker, a brick-red column salmon.
       const own = definition?.color;
       const colour = typeof own?.r === "number"
-        ? new THREE.Color().setRGB(own.r, own.g, own.b)
+        ? new THREE.Color().setRGB(own.r, own.g, own.b, THREE.SRGBColorSpace)
         : new THREE.Color(0.8, 0.8, 0.8);
       await model.setColor(group, colour.lerp(tint.colour, tint.strength));
     }
@@ -213,6 +215,8 @@ export function wrapModel(model, engine) {
   }
 
   return {
+    /** fragments' own FragmentsModel, for a host's queries beyond this wrapper (getFragmentsModel). */
+    raw: model,
     /** Unique per open: the same file may be open twice from two folders. */
     modelId: model.modelId,
     /** The model's three.js root, where fragments placed it (autoCoordinate moves all but the first). */
@@ -235,6 +239,37 @@ export function wrapModel(model, engine) {
         dom: engine.canvas,
       });
       return hit?.point ? { point: hit.point, normal: hit.normal ?? null, localId: hit.localId } : null;
+    },
+
+    /**
+     * The first surface along a ray from `origin` in `direction` (THREE.Vector3,
+     * unit): `{ point, distance }`, or null. For Titta runt: what is straight
+     * ahead of the camera, for the orbit point on going back to Orbit.
+     * Fragments raycasts only from a camera through a point on the canvas,
+     * so a narrow camera is put at `origin` looking along the ray, and its
+     * middle is the point asked about.
+     */
+    async raycastAlong(origin, direction) {
+      const rect = engine.canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) {
+        return null;
+      }
+      const camera = new THREE.PerspectiveCamera(1, rect.width / rect.height, 0.01, 1e7);
+      camera.position.copy(origin);
+      // Straight up or down, the scene's up is along the ray and lookAt has no roll to go by.
+      camera.up.set(0, 1, 0);
+      if (Math.abs(direction.y) > 0.999) {
+        camera.up.set(0, 0, -1);
+      }
+      camera.lookAt(origin.clone().add(direction));
+      camera.updateMatrixWorld(true);
+      camera.updateProjectionMatrix();
+      const hit = await model.raycast({
+        camera,
+        mouse: new THREE.Vector2(rect.left + rect.width / 2, rect.top + rect.height / 2),
+        dom: engine.canvas,
+      });
+      return hit?.point ? { point: hit.point, distance: hit.point.distanceTo(origin) } : null;
     },
 
     /** Draws the item `localId` as selected: in `color`, solid and from both sides. */
@@ -288,6 +323,19 @@ export function wrapModel(model, engine) {
         });
       }
       return new Set([...left, ...changed]);
+    },
+
+    /**
+     * Where the IFC's own coordinates are in the scene: a THREE.Matrix4 taking a
+     * point of the IFC (metres, already Y up: x, z, -y) to the scene - the
+     * model's place (autoCoordinate) times web-ifc's coordination matrix, which
+     * fragments keeps with the model. What a point cloud in the project's
+     * coordinates is placed by (src/pointcloud/clouds.js).
+     */
+    async frame() {
+      const coordination = await model.getCoordinationMatrix();
+      model.object.updateMatrixWorld(true);
+      return model.object.matrixWorld.clone().multiply(coordination);
     },
 
     /** Shows the whole model, or hides it (and it is not picked while hidden). */

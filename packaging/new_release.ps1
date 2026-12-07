@@ -39,9 +39,10 @@
          nothing: the viewer's npm ci and npm test, the library's types, its
          build and the canary checks (the built viewer and library in a
          headless Edge on a test IFC: the That Open behaviours it leans on,
-         viewer\UPGRADING.md), and tools\UpdatesCheck -
+         viewer\UPGRADING.md), tools\UpdatesCheck -
          the updater's version comparison and choice of asset, because a
-         release with a broken updater strands every installation on it.
+         release with a broken updater strands every installation on it -
+         and tools\PointCloudCheck, the E57 reader and octree builder.
       3. The version is bumped in version.txt and stamped into
          app/Package.appxmanifest with the csproj's own StampPackageVersion
          target, then committed, tagged (annotated) and pushed - main first,
@@ -163,6 +164,14 @@
     switch is for a gate that is broken, and the reason belongs in the
     commit that follows.
 
+.PARAMETER SkipCanary
+    Check the viewer with npm ci, npm test, npm run typecheck and npm run
+    build, but not npm run canary (the built viewer in the installed Edge, on
+    a test IFC, for every That Open behaviour it leans on). A loud warning
+    says the release is not covered by the canary checks. This switch is for
+    a canary check that is known to be broken or flaky and is being fixed
+    separately; never for an inconvenient failure.
+
 .PARAMETER DryRun
     Says what it would do and changes nothing.
 
@@ -189,6 +198,7 @@ param(
     [switch]$CreateCertificate,
     [switch]$NewCertificate,
     [switch]$SkipReleaseGate,
+    [switch]$SkipCanary,
     [switch]$DryRun,
     [switch]$Rehearse
 )
@@ -581,7 +591,13 @@ Write-Host ""
 
 if ($DryRun) {
     Write-Host "-DryRun: nothing changed. It would have:" -ForegroundColor DarkGray
-    Write-Host "   run the viewer's npm ci, npm test, npm run typecheck, npm run build and npm run canary, and tools\UpdatesCheck"
+    if ($SkipCanary) {
+        Write-Host "   run the viewer's npm ci, npm test, npm run typecheck and npm run build, tools\UpdatesCheck and tools\PointCloudCheck"
+        Write-Host "   SKIPPED the canary checks, npm run canary (-SkipCanary)" -ForegroundColor Yellow
+    }
+    else {
+        Write-Host "   run the viewer's npm ci, npm test, npm run typecheck, npm run build and npm run canary, tools\UpdatesCheck and tools\PointCloudCheck"
+    }
     if (-not $OnlyPublish -and -not $Rehearse) {
         Write-Host "   written $next to version.txt, stamped app\Package.appxmanifest, committed, tagged $tag, pushed main and the tag"
     }
@@ -639,7 +655,10 @@ Invoke-Step "Checking the viewer (npm ci, npm test, npm run typecheck, npm run c
         if ($LASTEXITCODE -eq 0) { & npm test }
         if ($LASTEXITCODE -eq 0) { & npm run typecheck }
         if ($LASTEXITCODE -eq 0) { & npm run build }
-        if ($LASTEXITCODE -eq 0) { & npm run canary }
+        if ($SkipCanary) {
+            Write-Warning "The canary checks were SKIPPED on purpose (-SkipCanary). This release is NOT covered by them: the built viewer was not checked in Edge against That Open's behaviour."
+        }
+        elseif ($LASTEXITCODE -eq 0) { & npm run canary }
     }
     finally { Pop-Location }
 }
@@ -648,6 +667,12 @@ Invoke-Step "Checking the updater (tools\UpdatesCheck)" {
     # The app's own Updates.cs against made-up release JSON. Offline: a release
     # must not fail on GitHub's uptime or on the 60 open requests an hour.
     & dotnet run --project (Join-Path $root "tools\UpdatesCheck") -c Release --nologo -v q
+}
+
+Invoke-Step "Checking the point cloud indexer (tools\PointCloudCheck)" {
+    # The app's own E57 reader and octree builder: E57s written by libE57Format
+    # read back exactly, and the octrees built from them whole and the same each time.
+    & dotnet run --project (Join-Path $root "tools\PointCloudCheck") -c Release --nologo -v q
 }
 
 # --------------------------------------------------------------- bump, tag, push

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Modellvisaren.Views.DwgPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:loc="using:Modellvisaren.Views"
+    xmlns:views="using:Modellvisaren.Views"
+    AllowDrop="True"
+    DragOver="OnDragOver"
+    Drop="OnDrop">
+
+    <!-- The DWG tab: a DWG or DXF seen flat, as in a CAD program (viewer/src/drawing-page.js). -->
+    <Grid Padding="16,8,16,16" RowSpacing="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="OpenButton" Click="OnOpen" Style="{StaticResource AccentButtonStyle}"
+                    AutomationProperties.AutomationId="OpenDrawing">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon x:Name="OpenIcon" Glyph="&#xE8E5;" FontSize="14" />
+                    <TextBlock x:Name="OpenText" Text="{loc:T Sv='Öppna', En='Open'}" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="1" x:Name="FitButton" Click="OnFit" IsEnabled="False"
+                    ToolTipService.ToolTip="{loc:T Sv='Visa hela ritningen (F, dubbelklick)', En='Show the whole drawing (F, double-click)'}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE9A6;" FontSize="14" />
+                    <TextBlock Text="{loc:T Sv='Hela ritningen', En='Whole drawing'}" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2" x:Name="CloseButton" Click="OnClose" IsEnabled="False"
+                    ToolTipService.ToolTip="{loc:T Sv='Stäng alla ritningar', En='Close every drawing'}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE711;" FontSize="14" />
+                    <TextBlock Text="{loc:T Sv='Stäng', En='Close'}" />
+                </StackPanel>
+            </Button>
+            <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
+                <TextBlock x:Name="FileText" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ProgressBar x:Name="Progress" Visibility="Collapsed" IsIndeterminate="True" MaxWidth="320"
+                             HorizontalAlignment="Left" Width="320" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1" CornerRadius="8" BorderThickness="1"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <Grid>
+                <views:ModelViewer x:Name="Viewer" PageFile="drawing.html" />
+                <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Spacing="8" IsHitTestVisible="False">
+                    <FontIcon Glyph="&#xE81E;" FontSize="40"
+                              Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}"
+                               Text="{loc:T Sv='Ingen ritning öppen', En='No drawing open'}" />
+                    <TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="360" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="{loc:T Sv='Öppna en DWG eller DXF, eller dra hit den. Flera ritningar läggs på varandra i sina egna koordinater.', En='Open a DWG or DXF, or drag it here. Several drawings are laid on each other in their own coordinates.'}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1" Grid.Column="1" Width="320" Margin="8,0,0,0"
+                Style="{StaticResource CardBorderStyle}" Padding="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Padding="16,14,16,10" Spacing="2">
+                    <TextBlock Text="{loc:T Sv='Egenskaper', En='Properties'}"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Name="ItemTitle" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                               Style="{StaticResource SubtitleTextBlockStyle}" Visibility="Collapsed" />
+                    <TextBlock x:Name="ItemSubtitle" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" Padding="8,0,8,12">
+                    <StackPanel x:Name="Groups" Spacing="4" />
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

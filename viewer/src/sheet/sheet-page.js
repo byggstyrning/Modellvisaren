@@ -43,6 +43,11 @@
  * The page is opened with ?lang=sv|en, ?theme=light|dark and ?version= (the app's, for what it writes out). In the bench
  * (harness.mjs), `?model=/model/x.ifc&sheet=/sheet/x.pdf` opens both, and the
  * state is kept in localStorage.
+ *
+ * `?embed`: the page in a same-origin iframe of another web page (a project portal), which opens the models.
+ * The host calls `frame.contentWindow.viewer.receive(message)` - an `open` then carries `source`, a viewer source as
+ * the library's open takes it (`{ url, fragments: { url }, cacheKey }`) - and hears the page on the frame window's
+ * "viewer" event (host.js). The page's own Öppna IFC, Stäng and IFC drop are not there.
  */
 
 import { FORMAT, createViewer } from "../viewer.js";
@@ -103,6 +108,11 @@ app.dataset.theme = query.get("theme") === "light" ? "light" : "dark";
 // properties beside it, the table under both (sheet.css .sp-qto). In the app the views stand side by side,
 // as the app's own pane buttons expect; `?layout=app` gives a browser that layout too (the canary checks it there).
 const takeOff = !webview && query.get("layout") !== "app";
+// `?embed`: the page inside another web page of the same origin (a project portal's iframe), which opens the models:
+// it sends `open` messages carrying a viewer source (`source`: url, fragments, cacheKey, as the library's open takes)
+// through window.viewer.receive and hears the page on the frame window's "viewer" event. No Öppna IFC, Stäng or drop
+// of IFC files here, and no models of the person's own opened again; malls, filters and layouts are kept as before.
+const embedded = !webview && query.has("embed");
 app.classList.toggle("sp-qto", takeOff);
 app.innerHTML = `
   <section class="sp-pane sp-sheet" style="flex-grow:34">
@@ -119,8 +129,8 @@ app.innerHTML = `
       <button type="button" class="sp-measure-open" title="${t("Mät ytor på ett element: klicka en yta så tänds den och summeras. Jämför med elementets egen area (BIP.Area) för att se vad den betyder.", "Measure faces on an element: click a face and it is lit and summed. Compare with the element's own area (BIP.Area) to see what it means.")}">${t("Mät yta", "Measure faces")}</button>
       <div class="sp-measure" hidden></div>
     </div>
-    <div class="sp-hint sp-model-hint">${webview
-      ? t("Öppna en IFC-modell.", "Open an IFC model.")
+    <div class="sp-hint sp-model-hint">${webview || embedded
+      ? (embedded ? t("Välj modeller att öppna.", "Choose models to open.") : t("Öppna en IFC-modell.", "Open an IFC model."))
       : t("Öppna en eller flera IFC-modeller med Öppna IFC…, eller dra hit filerna.", "Open one or more IFC models with Open IFC…, or drag the files here.")}</div>
   </section>
   ${takeOff ? `<section class="sp-props"></section>` : ""}
@@ -128,7 +138,7 @@ app.innerHTML = `
   <section class="sp-pane sp-table" style="flex-grow:40">
     <div class="sp-tabs" role="tablist" hidden></div>
     <div class="sp-bar">
-      ${webview ? "" : `<button type="button" class="sp-ifc-open" title="${t("Öppna en eller flera IFC-filer. De läggs till de som redan är öppna; filerna kan också dras hit.", "Open one or more IFC files. They are added to those already open; the files can be dragged here too.")}">${t("Öppna IFC…", "Open IFC…")}</button>
+      ${webview || embedded ? "" : `<button type="button" class="sp-ifc-open" title="${t("Öppna en eller flera IFC-filer. De läggs till de som redan är öppna; filerna kan också dras hit.", "Open one or more IFC files. They are added to those already open; the files can be dragged here too.")}">${t("Öppna IFC…", "Open IFC…")}</button>
       <input type="file" class="sp-ifc-file" accept=".ifc" multiple hidden />
       <button type="button" class="sp-ifc-close" title="${t("Stäng alla modeller", "Close every model")}" disabled>${t("Stäng", "Close")}</button>`}
       <button type="button" class="sp-models-open" hidden title="${t("Modellerna som är öppna: slå på och av var och en i 3D", "The models open: turn each on and off in 3D")}"></button>
@@ -218,10 +228,31 @@ function keptLookups(value) {
 let checked = new Set();
 /** Hidden with the eye: for this session only, like a filter. */
 let hidden = new Set();
+/**
+ * The page's work in flight that nobody awaits (a class read, the rows applied, the model shown, ...).
+ * The bench's idle() waits for it and for the viewer's own (viewer.debug.settled), so a check waits for what
+ * a click started rather than a guessed number of ms.
+ */
+const working = new Set();
+function busy(promise) {
+  working.add(promise);
+  promise.then(() => working.delete(promise), () => working.delete(promise));
+  return promise;
+}
+
 let saveTimer = 0;
+/** While a save waits for its timer: what it resolves (busy). */
+let savePending = null;
+let saveWritten = () => {};
 function save() {
   clearTimeout(saveTimer);
+  // Until it is written, the bench's idle() waits for it too.
+  savePending ??= busy(new Promise((done) => {
+    saveWritten = done;
+  }));
   saveTimer = setTimeout(() => {
+    savePending = null;
+    saveWritten();
     kept.checked = [...checked];
     if (webview) {
       post({ type: "state", value: kept });
@@ -304,6 +335,8 @@ const viewer = createViewer(document.getElementById("viewer"), {
   // The page colours what is lit and what is checked itself.
   drawSelection: false,
   progress: !webview,
+  // The Box and "Snittbox runt" turn to the element's own heading: a slanted wall gets a box along it.
+  boxOrient: "auto",
 });
 
 const sheet = createSheetView(document.getElementById("sheet"), {
@@ -454,6 +487,8 @@ let reading = 0;
 let readCache = { models: "", items: new Map() };
 /** What is lit: `{ column, value, guids, guid }`, or null. */
 let pick = null;
+/** Where it was picked: "table", "sheet" or "model". Isolera follows a pick, but not one clicked in the model (applyStates). */
+let pickFrom = null;
 /** The views the app has open (`panes`). The sheet's also needs a sheet to show. */
 let shown = { sheet: true, model: true, table: true };
 
@@ -680,11 +715,11 @@ function refreshClasses() {
   const found = classes.find((c) => c.key === wanted) ?? classes[0];
   select.value = found ? found.key : "";
   if (found && (found.key !== current.key || found.count !== current.count)) {
-    void readClass(found);
+    void busy(readClass(found));
   } else if (!found && current.key) {
     current = NOTHING();
     table.setData({ columns: [], rows: [], emptyText: emptyText() });
-    void applyRows();
+    void busy(applyRows());
   } else if (!found) {
     table.setData({ columns: [], rows: [], emptyText: emptyText() });
     describe();
@@ -920,21 +955,22 @@ function applyStates({ model = true } = {}) {
   sheet.setStates({ lit, checked });
   table.setStates({ lit, checked, hidden, selected: pick?.guid ?? null });
   // The section tool's Box and Isolera are of what is lit: a row, a group of the table, what was clicked on the sheet.
-  viewer.setBoxTarget(pick ? pick.guids : null).catch(report);
+  // Isolera, while on, moves to a new pick - but not to one clicked in the model, which is already inside what is isolated.
+  busy(viewer.setBoxTarget(pick ? pick.guids : null, { follow: pickFrom !== "model" })).catch(report);
   if (model && boxed) {
-    showModel().catch(report);
+    busy(showModel()).catch(report);
   }
   const mine = [...current.byGuid.keys()];
   const litOnly = mine.filter((guid) => lit.has(guid));
   const done = mine.filter((guid) => checked.has(guid) && !lit.has(guid));
   // The later a colour stands, the more it counts (model.paint): the groups' first, so what is lit or checked shows over them.
   const failing = current.check ? mine.filter((guid) => !lit.has(guid) && !checked.has(guid)) : [];
-  viewer.setGuidColours([
+  busy(viewer.setGuidColours([
     ...groupColours,
     ...(failing.length > 0 ? [{ guids: failing, colour: FAIL }] : []),
     ...(done.length > 0 ? [{ guids: done, colour: CHECKED }] : []),
     ...(litOnly.length > 0 ? [{ guids: litOnly, colour: LIT }] : []),
-  ]).catch(report);
+  ])).catch(report);
   const chip = $(".sp-pick");
   $(".sp-pickbar").hidden = !pick;
   if (pick) {
@@ -2374,7 +2410,7 @@ function setPanes(next) {
   describe();
   if (opened) {
     framed = "";
-    applyRows().then(() => (pick ? viewer.frameGuids(pick.guids) : null)).catch(report);
+    busy(applyRows().then(() => (pick ? viewer.frameGuids(pick.guids) : null))).catch(report);
   }
 }
 
@@ -2384,6 +2420,7 @@ function setPanes(next) {
  */
 function setPick(next, from) {
   pick = next && next.guids.length > 0 ? next : null;
+  pickFrom = pick ? from : null;
   applyStates();
   if (pick?.guid || !pick) {
     showProps(pick?.guid ?? null);
@@ -2395,7 +2432,7 @@ function setPick(next, from) {
     sheet.frame(pick.guids);
   }
   if (from !== "model" && shown.model) {
-    viewer.frameGuids(pick.guids).catch(report);
+    busy(viewer.frameGuids(pick.guids)).catch(report);
   }
   if (from !== "table" && pick.guid) {
     table.reveal(pick.guid);
@@ -2483,7 +2520,7 @@ $(".sp-class").addEventListener("change", (event) => {
   const found = choices().find((c) => c.key === event.target.value);
   hidden = new Set();
   if (found) {
-    void readClass(found);
+    void busy(readClass(found));
   } else {
     reading++;
     current = NOTHING();
@@ -2491,13 +2528,13 @@ $(".sp-class").addEventListener("change", (event) => {
     save();
     pick = null;
     table.setData({ columns: [], rows: [], emptyText: emptyText() });
-    void applyRows();
+    void busy(applyRows());
   }
 });
 $(".sp-only-box").addEventListener("change", (event) => {
   kept.onlySheet = event.target.checked;
   save();
-  void applyRows();
+  void busy(applyRows());
 });
 $(".sp-clear").addEventListener("click", () => setPick(null, "table"));
 $(".sp-export").addEventListener("change", (event) => {
@@ -2505,7 +2542,7 @@ $(".sp-export").addEventListener("change", (event) => {
   const kind = event.target.value;
   event.target.value = "";
   if (kind) {
-    void exportTable(kind);
+    void busy(exportTable(kind));
   }
 });
 $(".sp-reveal").addEventListener("click", () => post({ type: "reveal" }));
@@ -2514,7 +2551,7 @@ $(".sp-mall-file").addEventListener("change", (event) => {
   const files = [...(event.target.files ?? [])];
   event.target.value = "";
   if (files.length > 0) {
-    void openMalls(files);
+    void busy(openMalls(files));
   }
 });
 $(".sp-mall-remove").addEventListener("click", () => removeMall());
@@ -2936,7 +2973,7 @@ tablePane.addEventListener("drop", (event) => {
     event.preventDefault();
   }
   if (files.length > 0) {
-    void openMalls(files);
+    void busy(openMalls(files));
   }
 });
 
@@ -2966,7 +3003,7 @@ function openIfcs(files) {
   }
   return ifcs.length;
 }
-if (!webview) {
+if (!webview && !embedded) {
   $(".sp-ifc-open").addEventListener("click", () => $(".sp-ifc-file").click());
   $(".sp-ifc-file").addEventListener("change", (event) => {
     const files = [...(event.target.files ?? [])];
@@ -3014,7 +3051,7 @@ viewer.on("opened", () => {
   refreshClasses();
   // Another model: the sheet is fitted to what is open now.
   if (sheetInfo) {
-    void refit();
+    void busy(refit());
   }
 });
 viewer.on("failed", () => {
@@ -3025,7 +3062,7 @@ viewer.on("failed", () => {
 viewer.on("section-box", ({ on }) => {
   if (Boolean(on) !== boxed) {
     boxed = Boolean(on);
-    showModel().catch(report);
+    busy(showModel()).catch(report);
   }
 });
 viewer.on("select", ({ item }) => {
@@ -3135,7 +3172,8 @@ function receive(message) {
       opening++;
       $(".sp-model-hint").hidden = true;
       describe();
-      viewer.open(sourceOf(message, offered)).catch(() => {
+      // From a host page (`?embed`): a viewer source as it is, its conversion kept in the browser (browser-cache.js).
+      viewer.open(message.source ? { id: message.id, name: message.name, ...message.source } : sourceOf(message, offered)).catch(() => {
         // Already told: the viewer's "failed" event is posted above.
       });
       break;
@@ -3151,12 +3189,12 @@ function receive(message) {
       placed = new Map();
       tags = new Map();
       tagsFor = null;
-      viewer.close().then(refreshClasses).then(describeSheet).catch(report);
+      busy(viewer.close().then(refreshClasses).then(describeSheet)).catch(report);
       break;
     case "sheets":
       sheets = Array.isArray(message.sheets) ? message.sheets : [];
       // `current` null is a choice too: no sheet, the whole model.
-      void showSheet(message.current ?? null);
+      void busy(showSheet(message.current ?? null));
       break;
     case "panes":
       setPanes({ sheet: message.sheet !== false, model: message.model !== false, table: message.table !== false });
@@ -3197,6 +3235,21 @@ const bench = Object.assign(viewer.debug, {
   /** Opens a mall from its bytes, as the person's file would be: `name` is the file's. */
   openMall: (bytes, name) => openMall(new File([bytes], name)),
   removeMall,
+  /** Resolves once the page and the viewer have nothing left in flight, and a frame has been drawn after it. */
+  idle: async () => {
+    for (;;) {
+      if (working.size > 0) {
+        await Promise.allSettled([...working]);
+      } else if (viewer.debug.busy) {
+        await viewer.debug.settled();
+      } else {
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+        if (working.size === 0 && !viewer.debug.busy) {
+          return;
+        }
+      }
+    }
+  },
 });
 window.bench = bench;
 
@@ -3218,7 +3271,7 @@ if (!webview) {
   const asked = query.getAll("model");
   viewer.ready.then(() => Promise.all(asked.map((url) => bench.add(url)))).catch(report);
   // What was open from the disk last time: opened again from the browser's cache, without its IFC.
-  if (asked.length === 0) {
+  if (asked.length === 0 && !embedded) {
     viewer.ready.then(async () => {
       const kept = [];
       for (const one of localModels()) {

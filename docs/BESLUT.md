@@ -137,7 +137,7 @@ and the arrow, and the arrow lights in the accent lightened.
 
 ## 13 · Conversions are cached as .frag; the next open skips the IFC
 
-The same idea as the Nobel Hub viewer and the CDE's fragmenter (convert once, load the fragments model after
+The same idea as the project hub viewer and the CDE's fragmenter (convert once, load the fragments model after
 that), without a server. After a model is on screen the page posts the converted model's bytes (the
 conversion worker's output, decision 14) to the app in slices; `Services/FragCache.cs` writes them to
 `LocalState\frag-cache\{key}.frag`. The key is a hash of the fragments format (stamped into the page by
@@ -520,8 +520,12 @@ plain JavaScript like the rest of the viewer:
   never told the viewer what its Box was to go around. Now every pick - a row, a group of the table, an element
   on the sheet - is the Box's target (`setBoxTarget`). *Isolera* stands beside it in the viewer's own bar, so
   the Modell tab and every host of the library have it too (`isolate(guids)`, the `isolate` event): it draws
-  only that, on top of `showOnlyGuids` and the filter, and holds what was lit when it was pressed until it is
-  pressed again - a click inside what is isolated does not change it.
+  only that, on top of `showOnlyGuids` and the filter, until it is pressed again.
+  **While it is on it follows the pick** (user, 2026-11-19, from 1.0.54: "when i then press a new row and i got
+  isolera pressed i want it to then isolate that table row"): a new non-empty target - another row or group of the
+  table, an element on the sheet - is isolated instead (`setBoxTarget`, `isolationFor` in `section.js`). The pick
+  cleared (Esc, nothing lit) leaves the isolation as it is, and so does a click in the model (`follow: false`): it
+  can only hit what is isolated, and must not narrow a group to the one element clicked.
 - **A Box around a room is the room's own** (user, 2026-11-11: "Jag vill att box-verktyget för IfcSpaces ska
   funka lite annorlunda än för de andra objekten ... det med streckade linjer och de ej påverkas av section.
   Endast för spaces", pointing at how the Operan portal's Rumsdata does it). A room is a solid that fills the
@@ -850,7 +854,188 @@ does. The screen sorts, groups and searches the values themselves.
 nothing for; dropping a workbook on the table in the app - the page takes a drop, but the app's own window takes
 files dropped on it (`SheetPage.OnDrop`, .pdf and .ifc) and that was not tried; *Mall…* is the way in.
 
-## 27 · A quantity take-off in the Ritning table: BIP first, BIP's categories, dragged columns and coloured groups
+## 27 · E57 point clouds: an octree built once in the app, streamed by the page against a point budget
+
+Decided 2026-11-18 (user: "Jag vill kunna läsa in denna typen av filer i modelvisaren och det ska flytta på riktigt
+bra"), on the eight E57s of Fresenius Kabi Hus 22: 84 MB to 7.2 GB each, 2.7 to 378 million points, 1.27 billion
+together, from two writers (Leica: 32-bit scaled integers, CloudCompare/libE57Format 3.1.1: single floats around
+a pose). The page cannot read these as it reads an IFC (BESLUT 10, 14): it holds the whole file in memory, and a
+WebView2 page has a few GB.
+
+**The app builds each scan once into an octree file of its own** (`app/Services/PointClouds/`, plain C# in the
+app's own process: no engine and no second runtime, so BESLUT 2 holds). The reader is written from the
+standard and checked against libE57Format: E57s that library writes (bit-packed fields of 11, 13 and 17 bits,
+spherical coordinates, invalid points, a constant field, poses, two scans) read back exactly, and the real
+samples give libE57's counts, bounds and first points (`tools/PointCloudCheck`). Two passes over the E57: the
+first counts (bounds, a grid of counts, the intensities' spread, a sample), the second puts every point as a
+16-byte record (a 63-bit Morton key and its colour) into memory in rounds that fit, and each task (at most 24
+million points, at most 6 levels down) is sorted and built top down on threads below normal priority: a node
+keeps one point per cell of a 64³ grid over it, the rest go to its children. No temporary copy of the E57: the
+only disk a build needs is its output (`LocalState\pointcloud-cache\`, 12 bytes a point). The sample becomes a
+preview file after the first pass. Measured on the development machine (Ryzen 7 9800X3D, NVMe), Release:
+378 million points in 32 s in one round (preview at 12 s, 6.5 GB of memory at most, 4.5 GB out) and in 44 s in two;
+all eight one after another in 139 s. In the Debug dev copy, beside the running app, all eight took ten minutes.
+
+**The page streams it** (`viewer/src/pointcloud/`, three.js only; the engine gained a before-frame hook and near
+and far planes that follow the scene). A node's points are GPU-ready in the file (u16 position in the node's cube
+and intensity, u8 colour), drawn by one RawShaderMaterial per cloud, placed by the node object's matrix so the
+large coordinates stay in doubles. Before each frame the nodes are chosen against ONE point budget for all clouds,
+largest on screen first; what is missing is fetched in merged ranges (the app serves them from the open file, no
+buffer per request); what is not drawn for longest goes past 32 million points. Point size follows the deepest
+node drawn under the point (Potree's adaptive size), so there are no holes close up. The section's planes reach
+the points as the viewer's own uniforms: three's clipping discards per fragment, recompiles on the first cut, and
+does not update a RawShaderMaterial's plane count.
+
+**What drew the line on the GPU, measured first** (ANGLE D3D11, RTX 5070 Ti, 2560 × 1440): points with a
+`gl_PointSize` cost about 0.65 ms per million (ANGLE draws them through a geometry shader), one-pixel points 0.06
+ms, instanced quads more than sized points. Vulkan would make sized points nearly free, but is a different GPU
+backend for the whole app; not taken. So the budget: about 4 million points while the camera moves (adjusted to
+the frames' own pace) and up to 10 million once it has rested 150 ms.
+
+**Measured in the app**, all eight scans and A-40.ifc open, a 1 900 × 1 280 view on a 240 Hz display: a scripted
+orbit drew 10 million points a frame, a frame every 4.7 ms (median), p99 6 ms, the longest gap 10 ms, none over
+50 ms; with indexing running beside it, median 4.3 ms and p99 9.7 ms. The floors of all eight scans lie within
+2.5 cm of A-40's levels.
+
+**Placement** is BESLUT 3's: a scan's coordinates are its project's, placed by the first IFC's own coordinates
+(`model.frame()`: its place times the coordination matrix fragments keeps); with no IFC, the first scan's middle is
+the origin. Nothing bridges two coordinate systems.
+
+**The library** opens the same files: `openPointCloud`, a `cloud-opened` event of its own (so a host that reads
+`opened`'s `from` is not handed a kind it does not know), `kind` in `getModels`, `setPointCloudStyle`. The file
+format (MVPC v1) is documented in `viewer/src/pointcloud/format.js` and `viewer/lib/README.md`.
+
+**Not built:** measuring, and colouring the scan by its distance to the model; eye-dome lighting; LAS/LAZ; scans on
+the Ritning page; a setting for the cache's folder; compressing the cache; a first-person (walk) mode.
+
+## 28 · Navigation as StreamBIM's, a right-click menu, every cut with its arrow
+
+Decided 2026-11-24 by the project hub's user, who wants Modellvisaren's camera to behave like StreamBIM's (the hub's
+viewer is to move onto this library). Behaviour only: StreamBIM's code was read for its numbers, none of it is copied.
+
+- **Titta runt turns the way it is dragged.** A drag up looks up, a drag right looks right. This undoes the inverted
+  vertical of 2026-11-19 ("a drag up looks down"). The speed is StreamBIM's: a drag across the whole view turns
+  2.2 rad (about 126°), sideways for its width, up and down for its height (`look.js` `LOOK_TURN`, `lookSpeeds`).
+  Before, a drag the view's width turned about 320° on a wide screen.
+- **The wheel in Titta runt** goes a fifth of the way to what is under the cursor, and a notch back undoes it
+  (`wheelStepToward`). It slows down near a wall and never goes through it. With nothing under the cursor it
+  keeps the model-sized step.
+- **Orbit turns about the point under the press**, with a ring there while the drag lasts. camera-controls' own left
+  drag is off: its orbit point must not change during a drag. The viewer raycasts on the press, sets the point
+  with `setOrbitPoint` (a focal offset, the camera does not move), and turns with `rotate`. Once the camera is
+  still, the offset is folded back in (`engine.settleOrbit`) with the view unchanged, before anything sets the
+  camera by eye and target. Touch keeps camera-controls' one-finger orbit.
+- **A right click** (a press and release in one place; a right drag still pans) selects what is under it and
+  opens a menu: Snitt här, Snittbox runt, Isolera, Dölj, Zooma till, then Visa allt and Zooma till allt. Dölj is a
+  new hidden set by GlobalId, under the filter and Isolera (`hidden` event, `clearHidden()`, `hiddenGuids`).
+  `contextMenu: false` turns the menu off.
+- **A face cut's arrow stands where the face was clicked**, slid along the cut as it moves, not in the middle of
+  the outline. A plan cut keeps the middle.
+- **Every cut has its arrow.** The cuts kept by "+" keep their outline and arrow. A press on one of those arrows
+  makes that cut the active one (the slider and the flip follow it), and the cut that was active is kept in its place.
+- **The section box comes with arrows on all six sides.** X, Y and Z still take an axis's arrows off and back
+  (decision 21 otherwise stands).
+
+- **The keys move the camera, in either mode** (user, same day: "add keybindings"). This undoes "no key moves
+  it". `W` `A` `S` `D` and the arrows go forward, left, back and right. Up and down are `E` / `Page Up` and `Q` /
+  `Page Down`; StreamBIM has R and F there, but F stays "fit". All of these move in the camera's own frame. The
+  speed is StreamBIM's: the distance to what is straight ahead, a second, never under 0.3 m/s. `Shift` makes it
+  2.2 times as fast. `1` is Titta runt and `2` Orbit, as in StreamBIM; `G` still switches. Keys are read by
+  their place (`KeyboardEvent.code`), so a Swedish layout moves the same.
+
+- **A home view the host sets** (user, same day: "should be able to accept a set home position"). `setHome` /
+  the `home` option, `getView`, `setView`, `goHome`, a house on the rail (shown only with a home) and `H`. A fresh
+  open fits, then goes home. Views can be in the scene's frame or in the "model" frame: the IFC placement
+  turned Y up, which is scene minus the fragments base coordinates (the first model's own). That is the frame
+  of the project hub's saved `viewer_home`, so its homes work unchanged. Saving one stays the host's (who may save
+  is the host's rule).
+
+- **No camera smoothing on what the user does** (user, same day: "remove the camera smoothing, attempt to match
+  streambims smoothing"). StreamBIM moves the camera on the frame a drag, a wheel notch or a key comes in, and
+  only its fly-to glides (500 ms). camera-controls' `smoothTime` (0.2 s from components) and
+  `draggingSmoothTime` (0.125 s) are now 0; a fit, a frame, home and `setView` glide with a smooth time of 0.12 s
+  (about half a second to land), and the smoothing goes back to none once the camera is still.
+
+- **Fragments streams in small steps while the camera moves, with a margin round the view** (user, 2026-11-25:
+  "laggy when it loads in new stuff"; the project portal's viewer was smooth). With no smoothing, camera-controls
+  fires `rest` on nearly every mouse move (57 in a 60-move drag, against 1 with smoothing), and the viewer forced a
+  full fragments update on each: a re-cull of about 100 ms on the A1-400 models, 20 a second, frames of 75-155 ms.
+  Now (`engine/index.js`): `maxUpdateRate` 16 ms (fragments' default 100), an unforced update on every camera
+  update, and ONE forced update 120 ms after the last `rest`, as the portal does. Fragments culls with a camera of
+  its own that stands where the real one does with twice its field of view (at most 140°), so what lies beside
+  the view is loaded before it is turned to; its size culling keeps the real field of view. Loading everything
+  instead (no camera for fragments) drew 18 M triangles at 28 ms a frame on an RTX 5070 Ti and was dropped.
+  Measured on a scripted fly-around (orbit, fly-over, dive, a fast turn; each frame waiting for the GPU), against
+  the forced update on every `rest`: frames over 50 ms 38 → 9, p99 of the orbit 46 → 21 ms and of the dive
+  75 → 34 ms, about the same frame rate. A 360° turn in 3 s still pops in (52 % of the settled view drawn while
+  turning, against 61 %).
+
+- **Annotations are drawn in front of what they lie on** (user, same day: only some fills showed, looking straight
+  at a sheet). The ostskivor exporter puts a sheet's drawing on its own body's face (body −3..−1 mm, fills at
+  −1 mm), and the fills were pushed BACK in depth, so the plate won in patches. They are pulled forward now:
+  fills a little, lines more, text most (`annotation-view.js` `DEPTH`).
+
+- **Annotations are drawn in chunks, cheaply, with a level of detail** (user, same day: model elements are fast,
+  annotations are not; then "needs to be faster still"). The 154 MB Ostskiva facade drawings (33,727 annotations,
+  3,958 texts, 855,000 line segments) drew 16,170 draw calls a frame against a model's 45. Now (`annotation-view.js`):
+  - annotations go into chunks by place and SIZE: the cell of their box's middle on a grid as coarse as they are
+    big (`CELL` 16 m, 32 m, ...), so a crop frame round a sheet no longer swells a detail's chunk and it is culled;
+  - a chunk draws in few calls: one mesh for its fills, one line object per line width, one mesh per atlas page of
+    text, colours in the vertices, materials shared;
+  - lines are plain GL lines until wider than `FAT_PIXELS` on screen; three's fat lines (a quad a segment) are built
+    only for chunks seen that close. All 855,000 fat was most of the cost;
+  - `LOD` by the drawing's scale on screen: lines from 8 px a metre, text once a line of it is 4 px high, nothing
+    for a chunk under 2 px. By the chunk's size, big chunks drew fine lines from far; by the size of what is in
+    it, a readable sheet lost its hatching.
+  Measured headless (SwiftShader), the published S2 model with three of the drawing files: 1.0 s and 417 draw calls a
+  frame at a fit (the model alone 0.6 s and 128), against 12.8 s at the start. Opening an IFC is the conversion.
+- **A sheet's drawing goes with the sheet.** The reader records each annotation's `host`, the element that
+  aggregates (or nests) it - an ostskiva's sheet - and the cache format is `annotations-3`. Isolera, the filter,
+  Dölj and showOnlyGuids hide the drawing of every element they hide: the chunks holding it are drawn again without it.
+- **Ink, as a PDF viewer replaces a document's colours** (user, same day: text black instead of white; white lines
+  too). `annotationInk` / `setAnnotationInk(colour)` draws every label and the black, white and grey lines in one
+  colour; coloured lines and fills keep theirs. "auto" (the default) is the file's colours on the theme.
+
+- **Line weights everywhere, right at any angle, and the drawings inside the view** (user, same day, as done in
+  thin-ifc's studio viewer):
+  - a line whose IfcCurveStyle gives no CurveWidth (a filled region's boundary and hatching), or that has no
+    style, is drawn `DEFAULT_WIDTH` = 0.018 m wide in the model, a 0.18 mm pen at 1:100 (the converter's
+    fallback pen), not as a 1-pixel hairline;
+  - a fat line's width on screen is worked out per vertex in the shader from its own depth, 1..24 px; one width
+    per object from its middle was only right looking straight at the drawing;
+  - the fit and the near and far planes take the drawings' box with the elements' (`annotations.box()`): with
+    few elements, text and lines beyond the elements' box were cut off.
+
+- **What a host needs to run its own viewers on this one** (user, same day: the project hub moves all its 3D
+  viewers onto the library). `origin` fixes the world origin (MV-1: `[0, 0, 0]` makes the scene the IFC frame
+  turned Y up, as the hub keeps its homes and BCF points); `isolate(guids, { ghost })` draws the rest see-through
+  (MV-3; the button and every other path isolate plainly and clear the ghost); `onRender` / `requestRender`,
+  `onCameraMove` / `onCameraRest` (MV-4, for a host's markers); `itemsOfGuids`, `pickAt`, `cutThrough`,
+  `sectionBoxAround`, `clearSections` / `sectionCount`; the open's id on a selected item; and, marked advanced,
+  `getFragmentsModel`, `renderer` and `controls`. An open with `keepView` shows the tools too (a host that
+  places the camera opens everything that way).
+
+- **Measuring** (MV-13; the hub's "Mät", which its viewers had): `setMeasureMode(on)`, then two clicks on the
+  model give a length - a line drawn over the model and its value in metres beside it - and a `measure` event;
+  Esc drops a half-made one, `clearMeasurements()` and a close take them away. Points only on surfaces, no snapping yet.
+
+- **Cuts by id and a snapshot, for BCF** (the hub's BCF tab moves onto the library): `addCut({ normal, point })`
+  puts a cut exactly where given - the side the normal points to is cut away, as a BCF clipping plane and
+  That Open's Clipper have it - `getCuts()` reads them back by id, `removeCut(id)` takes one off; `capture()`
+  draws a frame and reads it as a PNG in the same task.
+
+Not done: StreamBIM's third, aerial mode.
+
+## 29 · IfcSpatialZone is drawn, always
+
+Decided 2026-12-03 (user, of a takt-zone model where only the slabs showed: "fix it", then "just turn it on straight
+away. no setting ... always"). Fragments 3.4.8's importer draws only the classes on its own list, which has IFCSPACE
+but not IFCSPATIALZONE, so zones were dropped geometry and all. `convertIfc` adds IFCSPATIALZONE to
+`importer.classes.elements`, and `FORMAT` gained `+spatial-zones-1` so models cached without zones are converted
+again. Unlike IfcSpace (BESLUT 11) there is no setting: zones are drawn for everyone,
+and the filter's IfcSpatialZone row hides them like any other class.
+
+## 30 · A quantity take-off in the Ritning table: BIP first, BIP's categories, dragged columns and coloured groups
 
 **Asked for** (user, 2026-11-15): a QTO tool on Modellvisaren, as Solibri's information take-off: one or more IFCs
 in, properties dragged into a list, the rows grouped; starting from Pset BIP, then BaseQuantities, and the
@@ -882,7 +1067,7 @@ it to keep in step. Chosen with the user: build the take-off into that table. Wh
 **Not built:** the BIP columns in a mall (no IFC holds them, and the quantity pipeline reads the mall as IfcCSV
 paths); a colour column in the export; colours chosen by hand.
 
-## 28 · Grouping merges rows, from an icon in each header
+## 31 · Grouping merges rows, from an icon in each header
 
 **Asked (2026-11-16):** no *Gruppera* bar; an icon in every column's header to group on it, and grouping that
 merges the rows with the same value into one, the other columns showing all their values in one cell and the

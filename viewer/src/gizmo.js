@@ -78,7 +78,7 @@ function buildArrow(material) {
  * drawn over the model, keeping their size on screen as the camera moves. Any of the
  * axes can have them at once.
  */
-export function createBoxHandles(scene) {
+export function createBoxHandles(scene, { pixels = 90 } = {}) {
   /** The usual colours of the axes: IFC's X red, Y green, Z blue, and IFC's Y is the scene's Z (markup.js, viewer.css). */
   const AXIS_COLOURS = ["#d9302c", "#2f6fdb", "#2a9d4b"];
   const axes = AXIS_COLOURS.map((colour) => {
@@ -92,15 +92,21 @@ export function createBoxHandles(scene) {
   });
   const raycaster = new THREE.Raycaster();
   const zAxis = new THREE.Vector3(0, 0, 1);
+  const yAxis = new THREE.Vector3(0, 1, 0);
   /** The arrows on show, each with its axis and side (0 the low one, 1 the high one). */
   const shown = () => axes.flatMap(({ arrows }, axis) => arrows.flatMap((arrow, side) => (arrow.visible ? [{ arrow, axis, side }] : [])));
-  /** Arrows this long on screen, in CSS pixels. */
-  const SCREEN_PIXELS = 90;
+  /** Arrows this long on screen, in CSS pixels (the viewer's `boxArrows.pixels`; 90 unless asked). */
+  let screenPixels = pixels;
   return {
-    /** On the sides of `box` (THREE.Box3) along each axis (0, 1, 2) in `on` (a Set), hidden on the others. */
-    place(box, on) {
+    /**
+     * On the sides of `box` (THREE.Box3, in its own frame) along each axis (0, 1, 2) in `on` (a Set), hidden on the
+     * others. The box is turned `rotation` radians about scene Y (section.js toWorld): its arrows point along its own
+     * axes.
+     */
+    place(box, on, rotation = 0) {
+      const turn = new THREE.Quaternion().setFromAxisAngle(yAxis, rotation);
       axes.forEach(({ arrows }, axis) => {
-        const along = new THREE.Vector3().setComponent(axis, 1);
+        const along = new THREE.Vector3().setComponent(axis, 1).applyQuaternion(turn);
         arrows.forEach((arrow, side) => {
           arrow.visible = on.has(axis);
           if (!arrow.visible) {
@@ -109,6 +115,7 @@ export function createBoxHandles(scene) {
           arrow.quaternion.setFromUnitVectors(zAxis, along);
           box.getCenter(arrow.position);
           arrow.position.setComponent(axis, (side === 0 ? box.min : box.max).getComponent(axis));
+          arrow.position.applyQuaternion(turn);
         });
       });
     },
@@ -119,7 +126,7 @@ export function createBoxHandles(scene) {
       for (const { arrow } of shown()) {
         const distance = camera.position.distanceTo(arrow.position);
         const metresPerPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportHeight;
-        arrow.scale.setScalar((SCREEN_PIXELS / 2) * metresPerPixel);
+        arrow.scale.setScalar((screenPixels / 2) * metresPerPixel);
       }
     },
     /** The nearest arrow the pointer is on, as `{ axis, side }`, or null. */
@@ -137,6 +144,13 @@ export function createBoxHandles(scene) {
       return nearest;
     },
     centre: (axis, side) => axes[axis].arrows[side].position,
+    /** Their length on screen, CSS pixels. */
+    get pixels() {
+      return screenPixels;
+    },
+    set pixels(value) {
+      screenPixels = value;
+    },
     get visible() {
       return shown().length > 0;
     },
@@ -164,9 +178,10 @@ export function createBoxOutline(scene, accent = "#e8735a") {
   outline.visible = false;
   scene.add(outline);
   return {
-    /** Around `box` (THREE.Box3). */
-    place(box) {
-      box.getCenter(outline.position);
+    /** Around `box` (THREE.Box3, in its own frame), turned `rotation` radians about scene Y (section.js toWorld). */
+    place(box, rotation = 0) {
+      outline.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotation);
+      box.getCenter(outline.position).applyQuaternion(outline.quaternion);
       box.getSize(outline.scale);
       outline.visible = true;
     },
@@ -224,9 +239,11 @@ export function createGizmo(scene, accent = "#e8735a") {
 
     /**
      * Places the gizmo for a cut along `direction` (unit array) at `offset`,
-     * sized from the model's box (THREE.Box3).
+     * sized from the model's box (THREE.Box3). The arrow stands where `anchor`
+     * (a THREE.Vector3: the clicked point of a face cut) meets the cut, or in the
+     * middle of the outline without one.
      */
-    place(direction, offset, box) {
+    place(direction, offset, box, anchor = null) {
       const d = new THREE.Vector3(...direction);
       root.quaternion.setFromUnitVectors(zAxis, d);
       // The plane is sized to the model's outline ACROSS the cut: the box's
@@ -249,10 +266,14 @@ export function createGizmo(scene, accent = "#e8735a") {
       const width = Math.max(uMax - uMin, 0.1);
       const height = Math.max(vMax - vMin, 0.1);
       // The outline's centre, on the cut.
-      centre.copy(u).multiplyScalar((uMin + uMax) / 2)
-        .addScaledVector(v, (vMin + vMax) / 2)
-        .addScaledVector(d, offset);
-      root.position.copy(centre);
+      const uMid = (uMin + uMax) / 2;
+      const vMid = (vMin + vMax) / 2;
+      root.position.copy(u).multiplyScalar(uMid).addScaledVector(v, vMid).addScaledVector(d, offset);
+      // The arrow: where the click was, slid along the cut's direction onto it.
+      const uAt = anchor ? anchor.dot(u) : uMid;
+      const vAt = anchor ? anchor.dot(v) : vMid;
+      arrow.position.set(uAt - uMid, vAt - vMid, 0);
+      centre.copy(u).multiplyScalar(uAt).addScaledVector(v, vAt).addScaledVector(d, offset);
       plane.scale.set(width * 1.06, height * 1.06, 1);
       arrowLength = Math.max(Math.max(width, height) * 0.1, 0.5);
       arrow.scale.setScalar(arrowLength);
@@ -280,6 +301,14 @@ export function createGizmo(scene, accent = "#e8735a") {
 
     hide() {
       root.visible = false;
+    },
+
+    /** Takes the gizmo out of the scene for good (a kept cut taken off). */
+    dispose() {
+      scene.remove(root);
+      root.traverse((part) => part.geometry?.dispose());
+      rim.dispose();
+      handle.dispose();
     },
 
     /** The arrow's current scale in the model (for the bench). */
@@ -315,6 +344,54 @@ export function createGizmo(scene, accent = "#e8735a") {
       accent = colour;
       rim.uniforms.colour.value.set(colour);
       this.hot(hovered);
+    },
+  };
+}
+
+/**
+ * The point an orbit turns about, while the drag lasts (StreamBIM shows one too):
+ * a ring and a dot facing the camera, drawn over the model, the same size on screen
+ * wherever it is.
+ */
+export function createPivot(scene, accent = "#e8735a") {
+  const material = flat(accent, 0.9, { depthTest: false });
+  const marker = new THREE.Object3D();
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 32), material);
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.22, 16), material);
+  for (const part of [ring, dot]) {
+    part.renderOrder = 13;
+    marker.add(part);
+  }
+  marker.visible = false;
+  scene.add(marker);
+  /** Its radius on screen, CSS pixels. */
+  const SCREEN_PIXELS = 11;
+  return {
+    show(point) {
+      marker.position.copy(point);
+      marker.visible = true;
+    },
+    hide() {
+      marker.visible = false;
+    },
+    get visible() {
+      return marker.visible;
+    },
+    /** Where it is, for the bench. */
+    get point() {
+      return marker.position.toArray();
+    },
+    fitToView(camera, viewportHeight) {
+      if (!marker.visible || !camera.isPerspectiveCamera || viewportHeight <= 0) {
+        return;
+      }
+      marker.quaternion.copy(camera.quaternion);
+      const distance = camera.position.distanceTo(marker.position);
+      const metresPerPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / viewportHeight;
+      marker.scale.setScalar(SCREEN_PIXELS * metresPerPixel);
+    },
+    setAccent(colour) {
+      material.uniforms.colour.value.set(colour);
     },
   };
 }

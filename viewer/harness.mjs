@@ -28,6 +28,7 @@ const TYPES = {
   ".wasm": "application/wasm",
   ".txt": "text/plain; charset=utf-8",
   ".ifc": "application/octet-stream",
+  ".mvpc": "application/octet-stream",
   ".pdf": "application/pdf",
   ".json": "application/json; charset=utf-8",
 };

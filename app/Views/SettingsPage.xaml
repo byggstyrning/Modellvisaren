@@ -45,6 +45,18 @@
                               AutomationProperties.Name="{loc:T Sv='Visa rum (IfcSpace)', En='Show spaces (IfcSpace)'}" />
             </tk:SettingsCard>
 
+            <tk:SettingsCard Header="{loc:T Sv='Punktmoln', En='Point clouds'}"
+                             Description="{loc:T Sv='Ett E57-punktmoln byggs om till en egen fil första gången det öppnas, så att det sedan öppnas på ett par sekunder. Filerna sparas här tills du tömmer dem.', En='An E57 point cloud is built into a file of its own the first time it is opened, so that it opens in seconds after that. The files are kept here until you empty them.'}">
+                <tk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE81E;" />
+                </tk:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock x:Name="CloudCacheSize" VerticalAlignment="Center" AutomationProperties.AutomationId="CloudCacheSize" />
+                    <Button x:Name="CloudCacheClear" Click="OnClearCloudCache" AutomationProperties.AutomationId="CloudCacheClear"
+                            Content="{loc:T Sv='Töm', En='Empty'}" />
+                </StackPanel>
+            </tk:SettingsCard>
+
             <!-- Disabled, with the reason beside it, in an installation the
                  channel cannot update (Updates.Available). -->
             <tk:SettingsCard x:Name="UpdateCard"

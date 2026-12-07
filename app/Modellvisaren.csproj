@@ -49,6 +49,8 @@
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <DefaultLanguage>sv-SE</DefaultLanguage>
     <Nullable>enable</Nullable>
+    <!-- The point cloud indexer (Services/PointClouds/OctreeBuilder.cs) sorts its records in native memory. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <DotNetCliToolsTelemetryOptOut>true</DotNetCliToolsTelemetryOptOut>
@@ -63,6 +65,8 @@
     <!-- Pinned. 1.7 dies silently in XamlCompiler on .NET SDK 10; 1.8 works. -->
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260710003" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+    <!-- Reads DWG and DXF (Services/Drawings/DrawingReader.cs). MIT. The same version as tools/DrawingCheck. -->
+    <PackageReference Include="ACadSharp" Version="3.8.35" />
   </ItemGroup>
 
   <ItemGroup>

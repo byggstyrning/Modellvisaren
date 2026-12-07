@@ -31,8 +31,8 @@
                     AutomationProperties.AutomationId="OpenModel">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon x:Name="OpenIcon" Glyph="&#xE8E5;" FontSize="14" />
-                    <!-- "Lägg till IFC" once a model is in the view: ShowOpenLabel. -->
-                    <TextBlock x:Name="OpenText" Text="{loc:T Sv='Öppna IFC', En='Open IFC'}" />
+                    <!-- "Lägg till" once a model is in the view: ShowOpenLabel. -->
+                    <TextBlock x:Name="OpenText" Text="{loc:T Sv='Öppna', En='Open'}" />
                 </StackPanel>
             </Button>
             <Button Grid.Column="1" x:Name="FitButton" Click="OnFit" IsEnabled="False"
@@ -73,7 +73,7 @@
                                Text="{loc:T Sv='Ingen modell öppen', En='No model open'}" />
                     <TextBlock HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="360" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="{loc:T Sv='Öppna en IFC-fil eller dra hit den. Klicka sedan på ett element för att se dess egenskaper.', En='Open an IFC file or drag it here. Then click an element to see its properties.'}" />
+                               Text="{loc:T Sv='Öppna en IFC-modell eller ett E57-punktmoln, eller dra hit dem. Klicka sedan på ett element för att se dess egenskaper.', En='Open an IFC model or an E57 point cloud, or drag them here. Then click an element to see its properties.'}" />
                 </StackPanel>
             </Grid>
         </Border>

@@ -14,7 +14,7 @@ public partial class App : Application
     /// <summary>The main window; the file picker needs its handle.</summary>
     public static Window Window { get; private set; } = null!;
 
-    /// <summary>The .ifc the app was started on (Explorer, "Open with"), if any.</summary>
+    /// <summary>The .ifc or .e57 the app was started on (Explorer, "Open with"), if any.</summary>
     public static string? LaunchFile { get; private set; }
 
     public App()
@@ -65,6 +65,6 @@ public partial class App : Application
             DiagnosticLog.Write("activation", exception);
         }
         return Environment.GetCommandLineArgs().Skip(1)
-            .FirstOrDefault(arg => arg.EndsWith(".ifc", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(arg => arg.EndsWith(".ifc", StringComparison.OrdinalIgnoreCase) || arg.EndsWith(".e57", StringComparison.OrdinalIgnoreCase));
     }
 }

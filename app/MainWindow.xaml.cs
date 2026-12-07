@@ -129,6 +129,10 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(ModelItem, Lang.T(
             "Öppna en IFC-modell och klicka på ett element för att se dess egenskaper.",
             "Open an IFC model and click an element to see its properties."));
+        DwgItem.Content = "DWG";
+        ToolTipService.SetToolTip(DwgItem, Lang.T(
+            "Öppna en DWG eller DXF och se den platt, som i ett CAD-program: lager, och vad en linje är.",
+            "Open a DWG or DXF and see it flat, as in a CAD program: layers, and what a line is."));
         SheetItem.Content = Lang.T("Ritning", "Sheet");
         ToolTipService.SetToolTip(SheetItem, Lang.T(
             "Elementen av en IFC-klass i modellen och i en tabell, och på en ritning (PDF från Revit) om en öppnas.",
@@ -310,6 +314,9 @@ public sealed partial class MainWindow : Window
                 break;
             case "sheet":
                 Go(typeof(SheetPage));
+                break;
+            case "dwg":
+                Go(typeof(DwgPage));
                 break;
             case "about":
                 Go(typeof(AboutPage));

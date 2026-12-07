@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8" />
+<!--
+  The DWG tab's page (src/drawing-page.js): a DWG or DXF the app has read, seen
+  flat from above. Like index.html it runs inside a WebView2 in the app, never
+  over the network: the app serves this folder and the drawings' JSON on one
+  origin (Views/ModelViewer.xaml.cs). connect-src is 'self': nothing here may
+  reach outside the app.
+-->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none';
+               script-src 'self';
+               style-src 'self' 'unsafe-inline';
+               img-src 'self' data: blob:;
+               connect-src 'self' blob: data:;
+               font-src 'self' data:;
+               base-uri 'none';
+               form-action 'none'" />
+<title>Modellvisaren</title>
+<link rel="stylesheet" href="drawing.css" />
+</head>
+<body>
+  <div id="app" class="dw-root"></div>
+  <script src="drawing.js"></script>
+</body>
+</html>

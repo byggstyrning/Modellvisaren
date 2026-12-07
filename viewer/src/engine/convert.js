@@ -80,6 +80,21 @@ function takeEverything(importer) {
   return added;
 }
 
+/**
+ * IfcSpatialZone (IFC4 and later) is DRAWN, like IfcSpace. Fragments' list of
+ * the classes it draws has IFCSPACE but not IFCSPATIALZONE, so a zone - a takt
+ * zone, a fire compartment - was dropped with its geometry and all (3.4.8,
+ * verified 2026-12-03: 9 zones in, 0 out). Zones are always shown, with no
+ * setting (BESLUT 29); the filter can hide the class.
+ */
+function drawSpatialZones(importer) {
+  const code = WEBIFC.IFCSPATIALZONE;
+  if (typeof code === "number") {
+    importer.classes.abstract.delete(code);
+    importer.classes.elements.add(code);
+  }
+}
+
 /** Runs `work` with web-ifc's geometry model read for annotations before it is disposed. */
 async function withAnnotations(work) {
   const api = WEBIFC.IfcAPI.prototype;
@@ -119,6 +134,7 @@ export function convertIfc({ read, wasmPath, webIfc, onProgress }) {
   importer.wasm = { path: wasmPath, absolute: true };
   importer.webIfcSettings = webIfc;
   takeEverything(importer);
+  drawSpatialZones(importer);
   return withAnnotations(() => importer.process({
     readFromCallback: true,
     readCallback: read,

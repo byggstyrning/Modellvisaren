@@ -229,6 +229,21 @@
   color: #fff;
 }
 
+/* "+" (another face cut, keeping the ones on) only while a face cut is on. */
+.mv-tool button.mv-tool-add {
+  display: none;
+  min-width: 30px;
+  padding: 0 6px;
+}
+
+.mv-tool.face-cut button.mv-tool-add {
+  display: inline-flex;
+}
+
+.mv-tool.armed.adding button.mv-tool-add {
+  animation: mv-armed 1.1s ease-in-out infinite;
+}
+
 .mv-tool.armed button.mv-tool-face {
   animation: mv-armed 1.1s ease-in-out infinite;
 }
@@ -291,7 +306,8 @@
 }
 
 /* The filter panel open. */
-.mv-rail-button[data-mv="filter-toggle"].on {
+.mv-rail-button[data-mv="filter-toggle"].on,
+.mv-rail-button[data-mv="look"].on {
   background: var(--_mv-accent);
   color: var(--_mv-on-accent);
 }
@@ -388,6 +404,16 @@
 .mv-panel select optgroup {
   background: var(--_mv-surface);
   color: var(--_mv-text);
+}
+
+.mv-cloud-panel {
+  width: 260px;
+}
+
+.mv-cloud-panel input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--_mv-accent);
 }
 
 .mv-filter-list {
@@ -507,4 +533,74 @@
   border-radius: 2px;
   background: var(--_mv-accent);
   transition: width 200ms ease;
+}
+
+/* The right-click menu (src/context-menu.js), at the pointer. */
+.mv-menu {
+  position: absolute;
+  z-index: 30;
+  min-width: 190px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border-radius: var(--_mv-radius);
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  box-shadow: var(--_mv-shadow);
+  color: var(--_mv-text);
+  font: 13px/1.3 var(--_mv-font);
+  backdrop-filter: blur(8px);
+}
+
+.mv-menu[hidden] {
+  display: none;
+}
+
+.mv-menu button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mv-menu button:hover:not(:disabled),
+.mv-menu button:focus-visible {
+  background: var(--_mv-hover);
+  outline: none;
+}
+
+.mv-menu button:disabled {
+  color: var(--_mv-muted);
+  cursor: default;
+}
+
+.mv-menu-rule {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--_mv-border);
+}
+
+/* A length measured (setMeasureMode), beside its line. */
+.mv-measure-label {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -130%);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--_mv-surface);
+  border: 1px solid var(--_mv-border);
+  color: var(--_mv-text);
+  font: 600 12px/1.5 var(--_mv-font);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.mv-stage.measuring canvas {
+  cursor: crosshair;
 }

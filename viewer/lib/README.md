@@ -1,7 +1,7 @@
 # @byggstyrning/viewer
 
 The IFC viewer every Byggstyrning app embeds. It is Modellvisaren's view: open one or several IFC models,
-orbit, pan and zoom, cut sections, filter on class or property, see IfcAnnotations, and click an element for
+orbit, pan and zoom or look around inside them, cut sections, filter on class or property, see IfcAnnotations, and click an element for
 its properties. It is built from [`byggstyrning/Modellvisaren`](https://github.com/byggstyrning/Modellvisaren)
 (`viewer/`) and released with every Modellvisaren release, at the same version.
 
@@ -142,12 +142,36 @@ argument limits either call to those opens, the others being left whole.
 
 The section tool has a *Box* beside *Plan* and *Klicka yta*: only what is inside a box around the selected element, plus
 a metre (`boxMargin`; `boxTop` and `boxBottom` set the top and the bottom on their own, the top below the element's top if negative), is drawn or picked. `viewer.setBoxTarget(guids)` names what it goes around instead of the selection,
-and moves a box that is on; `viewer.sectionBox(guids)` and `viewer.clearSectionBox()` do it from the host, and
+and moves a box that is on; while *Isolera* is on, a new non-empty target is isolated instead (null or `[]` leaves the
+isolation alone, and so does `setBoxTarget(guids, { follow: false })`, for a pick that came from a click in the model); `viewer.sectionBox(guids)` and `viewer.clearSectionBox()` do it from the host, and
 `section-box` says `{ on, box }` when it is turned on, moved, resized or turned off, with `box` where it is in the
 scene. `viewer.boxesOfGuids(guids)` gives elements' boxes in the same frame. While a box is on, *X*, *Y* and *Z* each put arrows on two of its sides, any of them at once, to drag
 it larger or smaller; that moves the cut and nothing else. It is one cut among the tool's: choosing another takes it away. `viewer.setUncutGuids([{ guids, colour, edge }])`
 draws elements whole whatever is cut, see-through with dashed edges: the room a box goes around, with the walls cut around it. They lie behind what is in front of them, so the model keeps its look. `edge` defaults to `colour`. A model
 brought in only for context opens with `{ keepView: true, showSpaces: false }`.
+
+A box can be TURNED about the vertical (scene Y), so one around a slanted wall, or a door in one, lies along it
+instead of being a world-axis box of mostly empty space. Its planes, outline and arrows are in its own frame, and an
+arrow drags its side along the turned axis.
+
+- `boxOrient: "auto"` (an option of `createViewer`) turns the Box button's box, "Snittbox runt" and `sectionBox` without
+  `orient` to the elements' own heading. The default, 0, is the world-axis box, as before.
+- `viewer.sectionBox(guids, { orient: "auto" | radians, margin, top, bottom, frame })`: "auto" takes the heading from
+  the elements' vertices, the smallest rectangle around them in plan, so a door gets its wall's heading. Up to 64
+  elements; more, or a heading within 1 % of the world box's area, is the world-axis box. `margin`, `top` and `bottom`
+  replace the viewer's for this box, along its own axes; `frame: false` leaves the camera alone.
+- `viewer.orientedBoxOfGuids(guids)` gives `{ min, max, rotation }` unpadded, for a box of your own margins:
+  `viewer.sectionBoxAround({ min, max }, { rotation })`.
+- In a turned box `min` and `max` are in the box's own frame: the scene turned `rotation` radians about Y through the
+  origin, a scene point p being at (p.x cos r − p.z sin r, p.y, p.x sin r + p.z cos r). Seen from above in the IFC's
+  plan, a positive rotation turns the box's X counter-clockwise from IFC X.
+- `viewer.sectionBoxExtent` (and `section-box`'s `box`) is `{ min, max, rotation, centre, halfSize }`, `centre` in the
+  scene; null with no box.
+
+The box's drag arrows are a fixed length on screen, 90 CSS pixels by default, whatever the size of the view or of the
+box. `boxArrows: { visible, pixels }` (a `createViewer` option) and `viewer.setBoxArrows({ visible, pixels })` change
+that, also while a box is on. Hidden arrows leave the box cutting and outlined, with nothing to grab (a small preview
+window, say, that shows them when maximized). A box placed later keeps the setting.
 
 *Referens*, beside *Isolera*, is there while `showOnlyGuids` shows part of the models: the rest is then drawn as it is
 instead of hidden, as reference, and the part marked in blue (under `setGuidColours`) - to see whether something left out should be there too. `viewer.setReference(on)`
@@ -189,11 +213,13 @@ viewer.open({ file, cacheKey: `${FORMAT}|${file.name}|${file.size}|${file.lastMo
 |---|---|
 | `ready` | `{ format }` - the viewer can open models (opens before this are queued) |
 | `progress` | `{ id, share }` - 0..1 of one open |
-| `opened` | `{ id, name, from }` - on screen; `from` is `"ifc"` or `"cache"` |
+| `opened` | `{ id, name, from }` - on screen; `from` is `"ifc"`, `"cache"` or `"fragments"` |
+| `cloud-opened` | `{ id, name, from }` - a point cloud on screen; `from` is `"pointcloud"` or `"pointcloud-preview"` |
 | `failed` | `{ id?, message }` - an open that failed; without `id`, an error of the viewer's own |
 | `select` | `{ item }` - the picked element's attributes, property sets, quantities and type sets, or `null` |
 | `cached` | `{ key, bytes }` - a conversion handed to the cache |
 | `cache-bad` | `{ key }` - a cached entry that would not load |
+| `navigation` | `{ mode }` - `"orbit"` or `"look"`: the rail's button, `G`, `setNavigationMode`, or a fit going back to orbit |
 
 `on(type, listener)` returns the function that stops listening. `index.d.ts` has the shapes.
 
@@ -221,9 +247,74 @@ and no grid, so your page shows through: give the container the background you w
 - **No outlines.** Elements are drawn without an edge pass (removed in 1.0.17 with the `edges` option).
 - **On demand.** A frame is drawn when something changes - the camera, a selection, a cut, what is hidden -
   and never otherwise: an idle viewer costs no GPU.
-- **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*); the rail top right with the
-  filter and fit (also `F`); and, while a model opens, its progress top centre (`progress: false` when you show
+- **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*, with **+** for one more face cut); the rail top right with the
+  filter, fit (also `F`) and the *Lager* panel (each model and point cloud shown or hidden, the same as
+  `setModelVisible`); and, while a model opens, its progress top centre (`progress: false` when you show
   it yourself).
+
+## Point clouds
+
+```js
+await viewer.openPointCloud({ name: "Plan 1", size, read: (offset, length) => readRange(offset, length) });
+viewer.setPointCloudStyle({ mode: "intensity", size: 1.5 });   // "auto" | "rgb" | "intensity" | "height"
+```
+
+A point cloud is an MVPC file: an octree made once from a scan (Modellvisaren's app builds them from E57,
+`app/Services/PointClouds/`). Only its header and hierarchy are read at the open; its points are fetched as the
+camera asks for them, so give a big one as `read` + `size` (any range reader: HTTP `Range`, a `File`'s `slice`)
+rather than `url`, which fetches it whole. The same `id` again replaces a cloud's file where it stands (a preview by
+the finished file). It is placed by its own coordinates: on the first IFC's when one is open (`getModels()` lists it
+with `kind: "pointcloud"`, `setModelVisible` hides it), and the section tool cuts it. All clouds share one point
+budget, lower while the camera moves; a frame is still drawn only when something changes.
+
+The file, little-endian (`src/pointcloud/format.js` reads it, `CloudFile.cs` writes it):
+
+| Part | Layout |
+|---|---|
+| header, 256 B | `MVPC`, version 1, header size, flags (1 colour, 2 intensity, 4 preview), points (u64), nodes, bytes per point (8 or 12), the root cube's corner (3 × f64) and side (f64), bounds and fit box (min, max: 3 × f64 each), hierarchy offset and bytes (u64), intensity low and high (f32), spacing, source points, skipped (u64), deepest level |
+| payloads | per node, 4-byte aligned: n × (u16 x, y, z in the node's cube, u16 intensity), then with colour n × (u8 r, g, b, a: 255 where the point has a colour of its own) |
+| hierarchy | 24 B per node, breadth first: payload offset (u64), points (u32), child mask (u8, bit 0 = +x, 1 = +y, 2 = +z), level (u8), first child's index (u32) |
+
+Each node samples one point per cell of a 64³ grid across it; a point is in exactly one node.
+
+## Orbit and look around
+
+The viewer starts in **orbit**: left drag turns about a point, middle or right drag pans, the wheel zooms.
+**Look around** (*Titta runt* in Swedish) is for looking around inside a room: a left drag turns the camera
+where it stands (no roll, the pitch kept within 85° of level), the wheel moves it toward the point under the
+cursor and back (a metre a notch in an ordinary building, between half a metre and five), and middle or right
+drag pans, as in orbit. Left drag in orbit turns about the point under the press. A right click opens a menu
+(section here, section box, isolate, hide, zoom to, show all); `contextMenu: false` turns it off.
+
+**Home and views.** `getView({ frame })` reads the camera, `setView(view)` moves it, and `setHome(view)` (or the
+`home` option) gives the viewer a home: every fresh open goes there instead of staying fitted, and the house on
+the rail and `H` go back. A view is `{ position, target, frame }`. `frame: "model"` is the IFC placement frame
+turned Y up, the same whatever opens first, so a home saved by the project hub (`viewer_home`) works as it is;
+`"scene"` (the default) is the viewer's own scene. Saving a home is the host's: read `getView({ frame: "model" })`
+and keep it where you keep project settings.
+
+**Drawings (IfcAnnotation).** Drawn in chunks with a level of detail: lines appear once the drawing is big enough
+on screen, text once it is readable. A drawing hides with the element that aggregates it (an ostskiva's sheet):
+Isolera, the filter, Dölj, `showOnlyGuids`. `annotationInk` / `setAnnotationInk("#000000")` draws all text and the
+black, white and grey lines in one colour, as a PDF viewer can; "auto" keeps the file's colours on the theme.
+
+**Keys**, while the focus is in the viewer (a click puts it there), in either mode: `W` `A` `S` `D` or the arrows
+move forward, left, back and right, `E` / `Page Up` up and `Q` / `Page Down` down, in the camera's own frame, as
+fast as the distance to what is straight ahead a second (slower toward a wall); `Shift` is 2.2 times as fast.
+`1` is look around, `2` orbit, `G` switches, `F` fits, `Esc` clears the selection. Picking, the section tool, the filter, the layers and the point
+clouds work the same.
+
+```js
+await viewer.setNavigationMode("look");   // resolves to the mode now
+viewer.navigationMode;                     // "orbit" | "look"
+viewer.on("navigation", ({ mode }) => setLookButton(mode === "look"));
+```
+
+The viewer's own rail has a globe button for it, and `G` switches while the focus is in the view (typed into an
+input or a list it is a letter). Switching moves nothing: into look around the camera stays where it is,
+looking the same way (a plan, looking straight down, is tipped back to 85°); back to orbit, the orbit point
+goes onto what is straight ahead, or a room's depth ahead. A `fit()`, `F` and `frameGuids()` are orbit views:
+they go back to orbit, and the `navigation` event says so.
 
 ## Drawing your own things in the view
 
