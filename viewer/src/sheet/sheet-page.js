@@ -75,6 +75,7 @@ import {
 import { ATTRIBUTES, columnKey, formatCell } from "./rows.js";
 import { areaOf, candidates, explain, faceAt, planeFaces, sameWays, trianglesOf, wayOf } from "./measure.js";
 import { createPropsPanel } from "./props-panel.js";
+import { createPopOut } from "./pop-out.js";
 import { createBrowserCache } from "./browser-cache.js";
 import { STANDARD_MALLS } from "./standard-malls.js";
 import { checkRules, failuresOf, filledRule, keptRules, newRuleId, withoutGlobal } from "./check.js";
@@ -126,7 +127,10 @@ app.innerHTML = `
   <section class="sp-pane sp-model" style="flex-grow:26">
     <div class="sp-fill" id="viewer"></div>
     <div class="sp-measure-box">
+      <div class="sp-model-actions">
       <button type="button" class="sp-measure-open" title="${t("Mät ytor på ett element: klicka en yta så tänds den och summeras. Jämför med elementets egen area (BIP.Area) för att se vad den betyder.", "Measure faces on an element: click a face and it is lit and summed. Compare with the element's own area (BIP.Area) to see what it means.")}">${t("Mät yta", "Measure faces")}</button>
+      ${webview ? "" : `<button type="button" class="sp-popout-toggle"></button>`}
+      </div>
       <div class="sp-measure" hidden></div>
     </div>
     <div class="sp-hint sp-model-hint">${webview || embedded
@@ -184,7 +188,12 @@ app.innerHTML = `
     </div>
     <div class="sp-fill" id="table"></div>
   </section>`;
-const $ = (selector) => app.querySelector(selector);
+const modelPane = app.querySelector(".sp-model");
+/** The panes that go out into a window of their own together (pop-out.js): the model and, beside it, the properties. */
+const popPanes = [modelPane, app.querySelector(".sp-props")].filter(Boolean);
+/** One of the page's elements; the popped-out panes' too while they are in a window of their own. */
+const $ = (selector) => app.querySelector(selector)
+  ?? popPanes.map((pane) => (pane.matches(selector) ? pane : pane.querySelector(selector))).find(Boolean) ?? null;
 
 // ------------------------------------------------------------------- state
 
@@ -324,6 +333,37 @@ const viewer = createViewer(document.getElementById("viewer"), {
   progress: !webview,
   // The Box and "Snittbox runt" turn to the element's own heading: a slanted wall gets a box along it.
   boxOrient: "auto",
+});
+
+// ------------------------------------------------------------ the model in its own window
+
+/** The model's pane out in a window of its own, for a second screen, and back (pop-out.js). Not in the app. */
+const popOut = webview ? null : createPopOut({
+  panes: popPanes,
+  theme: app.dataset.theme,
+  lang: lang === "en" ? "en" : "sv",
+  title: t("Modellvisaren - modell", "Modellvisaren - model"),
+  viewer,
+  onChange: (out) => {
+    app.classList.toggle("sp-popped", out);
+    showPopOut();
+  },
+});
+function showPopOut() {
+  const button = $(".sp-popout-toggle");
+  if (!button || !popOut) {
+    return;
+  }
+  button.textContent = popOut.out ? t("Tillbaka", "Dock") : t("Eget fönster", "Own window");
+  button.title = popOut.out
+    ? t("Lägg tillbaka modellen i sidan", "Put the model back in the page")
+    : t("Visa modellen och egenskaperna i ett eget fönster, t.ex. på en andra skärm. Tabellen och modellen hänger ihop som förut.", "Show the model and the properties in a window of their own, e.g. on a second screen. The table and the model stay linked as before.");
+}
+showPopOut();
+$(".sp-popout-toggle")?.addEventListener("click", () => {
+  if (popOut && !popOut.toggle()) {
+    window.alert(t("Webbläsaren stoppade fönstret. Tillåt popup-fönster för sidan och försök igen.", "The browser blocked the window. Allow pop-ups for the page and try again."));
+  }
 });
 
 const sheet = createSheetView(document.getElementById("sheet"), {

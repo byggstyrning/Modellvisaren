@@ -69,11 +69,23 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-qto .sp-split[data-split="1"]:hover::after { left: 0; top: 2px; width: auto; height: 3px; }
 .sp-qto .sp-table { grid-area: table; min-width: 0; border-top: 0; }
 .sp-root.sp-dragging-v { cursor: row-resize; }
+/*
+ * The model and its properties in a window of their own (pop-out.js): here the table fills the page, under the
+ * sheet when one is open; in the popup the model with the properties at its right, as they stood here.
+ */
+.sp-root.sp-qto.sp-popped { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "table"; }
+.sp-root.sp-qto.sp-popped.sp-with-sheet { grid-template-rows: minmax(120px, 1fr) 7px minmax(120px, var(--sp-table-h, 42%)); grid-template-areas: "sheet" "split1" "table"; }
+.sp-qto.sp-popped .sp-split[data-split="0"], .sp-qto.sp-popped:not(.sp-with-sheet) .sp-split[data-split="1"] { display: none; }
+.sp-root.sp-popout { display: flex; height: 100%; }
+.sp-root.sp-popout .sp-model { flex: 1 1 auto; min-width: 0; }
+.sp-root.sp-popout .sp-props { flex: 0 0 340px; }
 .sp-root.sp-dragging-v .sp-pane, .sp-root.sp-dragging .sp-props { pointer-events: none; }
 
 /* Mät yta (sheet-page.js renderMeasure): a button and its panel over the model's top left corner. */
 .sp-measure-box { position: absolute; top: 10px; left: 10px; z-index: 4; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(360px, calc(100% - 20px)); pointer-events: none; }
 .sp-measure-box > * { pointer-events: auto; }
+.sp-model-actions { display: flex; gap: 6px; }
+.sp-root .sp-popout-toggle { background: var(--sp-solid); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 .sp-root .sp-measure-open { background: var(--sp-solid); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
 .sp-root .sp-measure-open.tb-on { border-color: #06b6d4; color: #06b6d4; }
 .sp-measure { width: 340px; max-width: 100%; max-height: 60vh; overflow: auto; padding: 8px 10px; border: 1px solid var(--sp-border); border-radius: 6px; background: var(--sp-solid); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); user-select: text; }

@@ -401,6 +401,11 @@ export interface Viewer {
   readonly renderer: ThreeModule.WebGLRenderer;
   /** camera-controls. Advanced: the viewer changes its buttons and limits by navigation mode. */
   readonly controls: unknown;
+  /**
+   * Call after moving the container into another window of the same origin, or back (a pop-out): drags, keys and
+   * the context menu are heard on that window from then on. Models, camera and WebGL context stay.
+   */
+  moved(): void;
   /** Frees the WebGL context and the workers and removes the viewer from its container. */
   destroy(): Promise<void>;
   /** Unstable internals for tests. Not part of the API. */
