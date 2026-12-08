@@ -6,7 +6,7 @@
     pip install ifcopenshell ifccsv openpyxl
 
 A mall is a template: a workbook whose sheet says which elements a table is of and what its columns
-are, and holds no values. Modellvisaren's Ritning tab writes one with Exportera > Mall, of the table as
+are, and holds no values. Modellvisaren's QTO tab writes one with Exportera > Mall, of the table as
 it is set up there, and one can as well be written by hand. Its layout is the one the quantity
 pipeline's own templates have ("Template 4401 Gipsväggar.xlsx" and the script that reads it,
 docs/BESLUT.md 25), and this script reads the same cells that one does:

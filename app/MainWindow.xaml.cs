@@ -12,7 +12,7 @@ using Windows.Storage;
 namespace Modellvisaren;
 
 /// <summary>
-/// The window: title bar, navigation (Modell, Ritning, footer Om and Inställningar),
+/// The window: title bar, navigation (Modell, QTO, footer Om and Inställningar),
 /// the update toast and the frame. Ported from Taggverktyget's MainWindow,
 /// itself Koordinatverktyget's; the reasons behind each piece are written
 /// there and in the claude-kit library (patterns/winui-*.md).
@@ -133,10 +133,11 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(DwgItem, Lang.T(
             "Öppna en DWG eller DXF och se den platt, som i ett CAD-program: lager, och vad en linje är.",
             "Open a DWG or DXF and see it flat, as in a CAD program: layers, and what a line is."));
-        SheetItem.Content = Lang.T("Ritning", "Sheet");
+        // "QTO" in both languages (user, 2026-12-08): the tab is the quantity take-off.
+        SheetItem.Content = "QTO";
         ToolTipService.SetToolTip(SheetItem, Lang.T(
-            "Elementen av en IFC-klass i modellen och i en tabell, och på en ritning (PDF från Revit) om en öppnas.",
-            "The elements of an IFC class in the model and in a table, and on a sheet (PDF from Revit) when one is opened."));
+            "Mängdavtagning: elementen av en IFC-klass i modellen och i en tabell, och på en ritning (PDF från Revit) om en öppnas.",
+            "Quantity take-off: the elements of an IFC class in the model and in a table, and on a sheet (PDF from Revit) when one is opened."));
         AboutItem.Content = Lang.T("Om", "About");
 
         // The gear is NavigationView's own item with the framework's

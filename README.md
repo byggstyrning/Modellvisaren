@@ -5,7 +5,7 @@ properties appear in a native pane beside the model: the attributes, the propert
 the property sets of its type. Laser scans open beside the models: E57 point clouds of hundreds of millions of
 points, streamed so the view stays smooth ([below](#point-clouds)).
 
-A second tab, *Ritning*, puts a sheet PDF exported from Revit beside the model and a table of its elements,
+A second tab, *QTO* (quantity take-off; *Ritning* until 1.0.70), puts a sheet PDF exported from Revit beside the model and a table of its elements,
 joined by the Revit ElementId ([below](#the-ritning-tab)). The table is written out as Excel or CSV as it is set
 up there, in IfcCSV's terms, and so is its mall: a template that says the same set-up without the values, in the
 layout the quantity pipeline's own templates have, from which a pipeline makes the table again from an IFC file.
@@ -36,7 +36,7 @@ against GitHub (below).
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
 | Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
-| See a sheet beside the model | the *Ritning* tab (below) |
+| See a sheet beside the model | the *QTO* tab (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
 that is already open is not opened twice, and several files dropped at once open one after another. Fragments
@@ -194,7 +194,7 @@ and how many objects in each. A click on a line or a text shows its type, layer,
 pane. The moon button at the top left switches the background between dark and white (the file's black and white
 lines follow), and the choice is kept for next time. It is its own page (`drawing.html`, `src/drawing-page.js`): no IFC engine is loaded for it.
 
-## The Ritning tab
+## The QTO tab
 
 A table beside the model, and a sheet beside both. Open an IFC and choose an IFC class: its elements are shown
 alone in the model and listed in a table. Open a sheet PDF exported from the same Revit file as well, and the
@@ -569,7 +569,7 @@ without taking the mouse, the keyboard or the foreground from whoever is at the 
 `Set-MvPagePort` names a port a Debug build listens on (this machine only; a release has none), and
 `node viewer\tools\dev-page.mjs` chooses, clicks and reads in the page through it.
 
-`python tools\check_ifccsv.py` holds the Ritning tab's export and `tools\table_from_mall.py` to one another and
+`python tools\check_ifccsv.py` holds the QTO tab's export and `tools\table_from_mall.py` to one another and
 to the real IfcCSV: the spellings of awkward names, the class queries, and the app's own code against the script
 on a model it makes, every mall read the way the pipeline's own script reads a template; and with a model and an
 exported table it compares the export with what the script makes from the model. It needs `pip install ifcopenshell ifccsv openpyxl` and node, and is run when IfcCSV has a new
@@ -641,7 +641,7 @@ the cache is pluggable. [`viewer/lib/README.md`](viewer/lib/README.md) documents
 cache, the events, theming), and `viewer/lib/index.d.ts` holds its types.
 
 Modellvisaren's own pages are two hosts of the library: `viewer/src/page.js`, the model, and
-`viewer/src/sheet/sheet-page.js`, the Ritning tab (the sheet view and the table around it are that page's, not
+`viewer/src/sheet/sheet-page.js`, the QTO tab (the sheet view and the table around it are that page's, not
 the library's). The model page: it turns the app's WebView2 messages
 into library calls. Outside a WebView2 (the bench), the page talks through the page itself:
 `window.viewer.receive(message)` goes in and a window `viewer` CustomEvent comes out. The messages are in the table
