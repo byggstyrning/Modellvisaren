@@ -173,6 +173,33 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
+  /**
+   * THE WINDOW THE VIEWER IS IN. Drags, keys and the menu's outside presses are heard on the window, and a host may
+   * move the viewer's element into another window of its origin (the Ritning page's pop-out, sheet-page.js). So every
+   * window listener goes through onWindow, which keeps it, and moved() lays them all on the window the viewer is in now.
+   */
+  const windowListeners = [];
+  let heardOn = root.ownerDocument.defaultView ?? window;
+  let windowScope = new AbortController();
+  signal.addEventListener("abort", () => windowScope.abort());
+  function onWindow(type, listener, options = {}) {
+    const { signal: _, ...rest } = options;
+    windowListeners.push([type, listener, rest]);
+    heardOn.addEventListener(type, listener, { ...rest, signal: windowScope.signal });
+  }
+  function rehome() {
+    const now = root.ownerDocument.defaultView ?? window;
+    if (now === heardOn || signal.aborted) {
+      return;
+    }
+    windowScope.abort();
+    windowScope = new AbortController();
+    heardOn = now;
+    for (const [type, listener, options] of windowListeners) {
+      now.addEventListener(type, listener, { ...options, signal: windowScope.signal });
+    }
+  }
+
   // A fixed origin only as three finite numbers: anything else would place the models at NaN.
   const origin = Array.isArray(options.origin) && options.origin.length === 3 && options.origin.every((v) => Number.isFinite(Number(v)))
     ? options.origin.map(Number)
@@ -1809,7 +1836,7 @@ export function createViewer(container, options = {}) {
       return { kind: "cut", index: best.index, point };
     }
 
-    window.addEventListener("pointerdown", (event) => {
+    onWindow("pointerdown", (event) => {
       if (event.button === 0 && event.shiftKey && stage.contains(event.target)) {
         const ray = rayOf(event);
         const grab = shiftGrab(ray);
@@ -1868,7 +1895,7 @@ export function createViewer(container, options = {}) {
       stage.classList.add("dragging-cut");
     }, { capture: true, signal });
 
-    window.addEventListener("pointermove", (event) => {
+    onWindow("pointermove", (event) => {
       if (boxDrag) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
@@ -1935,8 +1962,8 @@ export function createViewer(container, options = {}) {
       hot(false);
       stage.classList.remove("dragging-cut");
     };
-    window.addEventListener("pointerup", endDrag, { capture: true, signal });
-    window.addEventListener("pointercancel", endDrag, { capture: true, signal });
+    onWindow("pointerup", endDrag, { capture: true, signal });
+    onWindow("pointercancel", endDrag, { capture: true, signal });
 
     debug.section = {
       choose,
@@ -2321,7 +2348,7 @@ export function createViewer(container, options = {}) {
   const onStage = (event) => stage.contains(event.target);
   // The canvas takes keyboard focus on a press, so Esc and F reach the viewer after a click.
   engine.canvas.tabIndex = -1;
-  window.addEventListener("pointerdown", (event) => {
+  onWindow("pointerdown", (event) => {
     if (onStage(event)) {
       engine.canvas.focus({ preventScroll: true });
     }
@@ -2346,7 +2373,7 @@ export function createViewer(container, options = {}) {
       engine.setOrbitPoint(centre);
     }
   }
-  window.addEventListener("pointerup", (event) => {
+  onWindow("pointerup", (event) => {
     if (pressed && event.button === 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
       // Measuring takes the click (a point of the length), not a pick.
       (measure.on ? measure.click(event) : pick(event)).catch(report);
@@ -2483,7 +2510,7 @@ export function createViewer(container, options = {}) {
       }
     })().catch((error) => console.warn("pan depth", error));
   }, { signal });
-  window.addEventListener("pointermove", (event) => {
+  onWindow("pointermove", (event) => {
     if (!panning) {
       return;
     }
@@ -2499,9 +2526,9 @@ export function createViewer(container, options = {}) {
   const endPan = () => {
     panning = null;
   };
-  window.addEventListener("pointerup", endPan, { signal });
-  window.addEventListener("pointercancel", endPan, { signal });
-  window.addEventListener("blur", endPan, { signal });
+  onWindow("pointerup", endPan, { signal });
+  onWindow("pointercancel", endPan, { signal });
+  onWindow("blur", endPan, { signal });
 
   engine.onNavigation((mode) => {
     const on = mode === "look";
@@ -2656,7 +2683,7 @@ export function createViewer(container, options = {}) {
       drag.ready = true;
     });
   }, { signal });
-  window.addEventListener("pointermove", (event) => {
+  onWindow("pointermove", (event) => {
     if (!orbiting) {
       return;
     }
@@ -2689,9 +2716,9 @@ export function createViewer(container, options = {}) {
       }
     });
   };
-  window.addEventListener("pointerup", endOrbit, { signal });
-  window.addEventListener("pointercancel", endOrbit, { signal });
-  window.addEventListener("blur", endOrbit, { signal });
+  onWindow("pointerup", endOrbit, { signal });
+  onWindow("pointercancel", endOrbit, { signal });
+  onWindow("blur", endOrbit, { signal });
   engine.onCameraMove(() => pivot.fitToView(engine.camera, engine.canvas.clientHeight));
   debug.pivot = pivot;
 
@@ -2707,10 +2734,10 @@ export function createViewer(container, options = {}) {
   const menu = createContextMenu(root, $("menu"));
   let rightPress = null;
   stage.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
-  window.addEventListener("pointerdown", (event) => {
+  onWindow("pointerdown", (event) => {
     rightPress = event.button === 2 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
   }, { capture: true, signal });
-  window.addEventListener("pointerup", (event) => {
+  onWindow("pointerup", (event) => {
     const press = rightPress;
     rightPress = null;
     if (options.contextMenu === false || event.button !== 2 || !press
@@ -2867,13 +2894,13 @@ export function createViewer(container, options = {}) {
       engine.translate(right * step, up * step, forward * step);
       frame = requestAnimationFrame(tick);
     }
-    window.addEventListener("keyup", (event) => {
+    onWindow("keyup", (event) => {
       if (event.key === "Shift") {
         state.fast = false;
       }
       held.delete(event.code);
     }, { signal });
-    window.addEventListener("blur", () => state.clear(), { signal });
+    onWindow("blur", () => state.clear(), { signal });
     root.addEventListener("focusout", (event) => {
       if (!root.contains(event.relatedTarget)) {
         state.clear();
@@ -3691,6 +3718,15 @@ export function createViewer(container, options = {}) {
     },
     get canvas() {
       return engine.canvas;
+    },
+
+    /**
+     * Call after moving the container into another window of the same origin, or back (a pop-out): the viewer's
+     * drags, keys and menu are heard on that window from then on. The models, the camera and the WebGL context stay.
+     */
+    moved() {
+      rehome();
+      engine.requestRender();
     },
 
     /** Stops everything, frees the WebGL context and the workers, and takes the viewer out of the container. */
