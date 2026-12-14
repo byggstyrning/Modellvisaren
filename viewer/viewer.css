@@ -465,11 +465,6 @@
   display: none;
 }
 
-.mv-filter-locked {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* A filter is on: a dot on the gear, so a half-empty model is not a mystery
    with the panel closed. */
 .mv-rail-button.mv-filtering::after {

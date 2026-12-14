@@ -36,11 +36,12 @@ const ALL = "*";
  * (src/markup.js, `data-mv="name"`). `models` is the viewer's Map of the models
  * on screen, each entry
  * `{ model, name, classes }` with `classes` from filter.drawnClasses.
- * `changed()` is called whenever what is hidden changes. `locked(classKey)`
- * says a class is hidden by the app's own settings (IfcSpace), whatever the
- * panel says: its row is shown off and cannot be ticked.
+ * `changed()` is called whenever what is hidden changes. `offByDefault(classKey)`
+ * says a class starts off by the app's own settings (IfcSpace while Visa rum is
+ * off): its row is shown unticked, and ticking it draws the class all the same
+ * (user, 2026-12-14: a locked row could not be ticked at all).
  */
-export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked = () => false }) {
+export function createFilterPanel({ $, models, t, changed: hiddenChanged, offByDefault = () => false }) {
   const toggle = $("filter-toggle");
   const panel = $("filter");
   const classList = $("filter-classes");
@@ -51,6 +52,10 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
 
   /** Class keys switched off. */
   const off = new Set();
+  /** Class keys ticked on that are off by default. */
+  const forced = new Set();
+  /** Whether a class is switched off: by the user, or by default and not ticked. */
+  const isOff = (k) => off.has(k) || (offByDefault(k) && !forced.has(k));
   /** The property filter: the class it applies to (or ALL), the key, the values kept. */
   let scope = "";
   let key = "";
@@ -105,18 +110,18 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
       row.className = "mv-filter-row";
       const box = document.createElement("input");
       box.type = "checkbox";
-      box.checked = !off.has(k) && !locked(k);
-      box.disabled = locked(k);
-      if (box.disabled) {
-        row.classList.add("mv-filter-locked");
-        row.title = t("Rum visas inte: slå på Visa rum (IfcSpace) under Inställningar",
-          "Spaces are not shown: turn on Show spaces (IfcSpace) in Settings");
+      box.checked = !isOff(k);
+      if (offByDefault(k)) {
+        row.title = t("Rum döljs som standard: bocka för för att visa dem, eller slå på Visa rum (IfcSpace) under Inställningar",
+          "Spaces are hidden by default: tick to show them, or turn on Show spaces (IfcSpace) in Settings");
       }
       box.addEventListener("change", () => {
         if (box.checked) {
           off.delete(k);
+          forced.add(k);
         } else {
           off.add(k);
+          forced.delete(k);
         }
         drawScopes();
         changed();
@@ -145,14 +150,14 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
   function drawScopes() {
     scopeSelect.replaceChildren();
     option("", t("Välj klass …", "Choose a class …"));
-    const on = [...classes()].filter(([k]) => !off.has(k) && !locked(k));
+    const on = [...classes()].filter(([k]) => !isOff(k));
     if (on.length > 1) {
       option(ALL, t("Alla synliga klasser", "Every visible class"));
     }
     for (const [k, { name, count }] of on) {
       option(k, `${name} (${number(count)})`);
     }
-    if (scope && scope !== ALL && off.has(scope)) {
+    if (scope && scope !== ALL && isOff(scope)) {
       // The class the filter was on has just been switched off: the filter goes.
       setScope("");
       return;
@@ -166,7 +171,7 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
     for (const entry of models.values()) {
       const ids = [];
       for (const [k, { ids: of }] of entry.classes ?? []) {
-        if (scope === ALL ? !off.has(k) && !locked(k) : k === scope) {
+        if (scope === ALL ? !isOff(k) : k === scope) {
           for (const id of of) {
             ids.push(id);
           }
@@ -321,6 +326,11 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
   });
   allOn.addEventListener("click", () => {
     off.clear();
+    for (const k of classes().keys()) {
+      if (offByDefault(k)) {
+        forced.add(k);
+      }
+    }
     drawClasses();
     drawScopes();
     changed();
@@ -329,12 +339,14 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
     for (const k of classes().keys()) {
       off.add(k);
     }
+    forced.clear();
     drawClasses();
     drawScopes();
     changed();
   });
   reset.addEventListener("click", () => {
     off.clear();
+    forced.clear();
     drawClasses();
     drawScopes();
     setScope("");
@@ -348,19 +360,19 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
   toggle.addEventListener("click", () => open(panel.hidden));
 
   return {
-    /**
-     * The ids to hide in one model entry, the spaces rule given as `hideClass`
-     * (a class key that is hidden whatever the panel says). A Set.
-     */
     /** Whether a class is switched on (not whether a property filter narrows it). */
     shows(k) {
-      return !off.has(k);
+      return !isOff(k);
     },
+    /**
+     * The ids to hide in one model entry, a host's rule given as `hideClass`
+     * (a class key that is hidden whatever the panel says). A Set.
+     */
     hiddenIn(entry, hideClass = () => false) {
       const hidden = new Set();
       const of = rows.get(entry.model.modelId);
       for (const [k, { ids }] of entry.classes ?? []) {
-        if (off.has(k) || hideClass(k)) {
+        if (isOff(k) || hideClass(k)) {
           for (const id of ids) {
             hidden.add(id);
           }
@@ -391,7 +403,7 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
         });
       }
     },
-    /** A setting changed what `locked` says: the class rows and the scopes are drawn again. */
+    /** A setting changed what `offByDefault` says: the class rows and the scopes are drawn again. */
     redraw() {
       drawClasses();
       drawScopes();
@@ -400,6 +412,7 @@ export function createFilterPanel({ $, models, t, changed: hiddenChanged, locked
     clear() {
       reading++;
       off.clear();
+      forced.clear();
       scope = "";
       key = "";
       chosen = new Set();

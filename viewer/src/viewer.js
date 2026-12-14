@@ -826,6 +826,7 @@ export function createViewer(container, options = {}) {
    * them all. False when a close came while it was being put up.
    */
   async function show(model, name, mine, annotations, id, source = {}) {
+    const wasSpacesOnly = spacesOnly();
     models.set(model.modelId, { model, name, id, noSpaces: source.showSpaces === false });
     debug.stage = "converted";
     const entry = models.get(model.modelId);
@@ -845,7 +846,8 @@ export function createViewer(container, options = {}) {
     filter.refresh();
     cloudPanel.refresh();
     await inTurn(async () => {
-      await applyVisibility(model);
+      // A model beside a rooms-only one: that one's spaces go back to the setting.
+      await applyVisibility(wasSpacesOnly !== spacesOnly() ? undefined : model);
       await applyColours(entry);
     });
     debug.stage = "updating";
@@ -896,12 +898,30 @@ export function createViewer(container, options = {}) {
     }
   }
 
+  /** Whether the models on screen draw IfcSpace and nothing else. */
+  function spacesOnly() {
+    let any = false;
+    for (const { classes } of models.values()) {
+      for (const [k, { ids, count }] of classes ?? []) {
+        if ((count ?? ids.length) === 0) {
+          continue;
+        }
+        if (k !== SPACES) {
+          return false;
+        }
+        any = true;
+      }
+    }
+    return any;
+  }
+
   const filter = createFilterPanel({
     $,
     models,
     t,
     changed: () => applyVisibility().catch(report),
-    locked: (k) => k === SPACES && !showSpaces,
+    // Off while Visa rum is off, unless spaces are all there is: a model of rooms only shows them.
+    offByDefault: (k) => k === SPACES && !showSpaces && !spacesOnly(),
   });
   debug.filter = filter;
 
@@ -1036,7 +1056,7 @@ export function createViewer(container, options = {}) {
           entry.annotations.group.visible = annotationsOn;
           engine.requestRender();
         }
-        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && (!showSpaces || entry.noSpaces));
+        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && entry.noSpaces);
         // Referens: what the host left out is drawn as it is, and what it named marked (applyColours).
         let marked = [];
         if (onlyGuids && (!onlyModels || onlyModels.includes(entry.id))) {

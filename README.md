@@ -48,7 +48,9 @@ no IfcMapConversion to bridge the two, and the viewer does not guess one. With s
 properties pane names the file the element is from; a click picks the nearest element in any model.
 
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
-hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either.
+hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either. Ticking
+IfcSpace in the filter shows them all the same, and a model of rooms only (nothing but IfcSpace on screen) shows
+them without either.
 **Zones (IfcSpatialZone)** - takt zones, fire compartments - are always drawn; untick the class in the
 filter to hide them.
 
@@ -77,8 +79,8 @@ The gear at the top of the rail (top right) opens the filter beside it. A dot on
 the panel is closed.
 
 - **IFC-klasser** lists every IFC class that has drawn elements, with how many, across all the models open.
-  Untick a class to hide it; *Alla* / *Inga* switch them all. IfcSpace follows *Inställningar → Visa rum*: while
-  that is off its row is greyed out.
+  Untick a class to hide it; *Alla* / *Inga* switch them all. IfcSpace starts as *Inställningar → Visa rum* says
+  (unticked while that is off, unless the models are rooms only); tick it to show the spaces anyway.
 - **Egenskap** narrows one class, or *Alla synliga klasser*, by a property. Choose the class, then the property:
   the element's attributes (Name, ObjectType, Tag …) and every property and quantity in its own sets and its
   type's, grouped by set; where an instance and its type both carry a set of the same name the instance's value
