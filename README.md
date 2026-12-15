@@ -34,7 +34,7 @@ against GitHub (below).
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
-| An element's properties inside the view | the *i* at the bottom of the rail: while it is lit, a click on an element shows its attributes and property sets in a panel top left, each set folded until clicked. A set left open stays open for the next element. The *i* again, or the panel's ×, closes it. |
+| An element's properties | the panel top left, open from the start: a click on an element shows its GlobalId and attributes, then its property sets, each folded until clicked. A set left open stays open for the next element. The *i* at the bottom of the rail, or the panel's ×, closes it, and the *i* opens it again. |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
 | Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
 | See a sheet beside the model | the *QTO* tab (below) |
@@ -46,7 +46,7 @@ places each model after the first in the first one's coordinates, so the discipl
 different coordinate systems land as far apart as those systems are: the R-510 model of the same project,
 from Civil 3D in SWEREF 99, opens 6 400 km from A-400, which is in a local project system. IFC2X3 carries
 no IfcMapConversion to bridge the two, and the viewer does not guess one. With several models open, the
-properties pane names the file the element is from; a click picks the nearest element in any model.
+properties panel names the file the element is from; a click picks the nearest element in any model.
 
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
 hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either. Ticking

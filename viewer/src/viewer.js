@@ -103,7 +103,7 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *               used for opens that carry a cacheKey; see README.
  *   slice       bytes per slice a model is read in (default 32 MiB).
  *   info        the rail's "i" (default true): while on, a click shows the element's
- *               properties in a panel top left. false leaves it out.
+ *               properties in a panel top left. "open" starts it on; false leaves it out.
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -241,6 +241,8 @@ export function createViewer(container, options = {}) {
   const info = createInfoPanel({ $, t });
   if (options.info === false) {
     info.disable();
+  } else if (options.info === "open") {
+    info.setOn(true);
   }
 
   // ------------------------------------------------------------ the home view
@@ -2090,11 +2092,13 @@ export function createViewer(container, options = {}) {
         refreshBox();
         tool.hidden = false;
         rail.hidden = false;
+        info.unpark();
       },
       /** A model is in: the tool and the rail show (nothing else changes). */
       reveal() {
         tool.hidden = false;
         rail.hidden = false;
+        info.unpark();
       },
       /** No model: no cut and no tool. */
       hide() {
@@ -2106,7 +2110,7 @@ export function createViewer(container, options = {}) {
         refreshBox();
         tool.hidden = true;
         rail.hidden = true;
-        info.reset();
+        info.park();
       },
     };
   })();

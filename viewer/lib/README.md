@@ -250,7 +250,7 @@ and no grid, so your page shows through: give the container the background you w
 - **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*, with **+** for one more face cut); the rail top right with the
   filter, fit (also `F`) and the *Lager* panel (each model and point cloud shown or hidden, the same as
   `setModelVisible`); the *i*, which while lit shows the clicked element's attributes and folded property
-  sets in a panel top left (the same item `select` carries; `info: false` leaves it out); and, while a model opens, its progress top centre (`progress: false` when you show
+  sets in a panel top left (the same item `select` carries; `info: "open"` starts it open, `info: false` leaves it out); and, while a model opens, its progress top centre (`progress: false` when you show
   it yourself).
 
 ## Point clouds

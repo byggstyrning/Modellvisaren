@@ -347,6 +347,23 @@ try {
     return [...sets.keys()].join(", ");
   });
 
+  await check("app-info-panel-open", "the app's page has the viewer's properties panel on from the start, GlobalId first", async () => {
+    const shown = await page.evaluate(() => {
+      const root = document.querySelector("[data-mv='info']");
+      return {
+        hidden: root.hidden,
+        lit: document.querySelector("[data-mv='info-toggle']").classList.contains("on"),
+        name: root.querySelector(".mv-info-name")?.textContent,
+        first: root.querySelector("details.mv-info-set dt")?.textContent,
+        guid: root.querySelector("details.mv-info-set dd")?.textContent,
+      };
+    });
+    expect(!shown.hidden && shown.lit, `panel hidden ${shown.hidden}, i lit ${shown.lit}`);
+    expect(shown.name === "Wall A", `the panel names ${shown.name}`);
+    expect(shown.first === "GlobalId" && shown.guid === "1Canary0000000000000WA", `first row ${shown.first} = ${shown.guid}`);
+    return `open, Wall A, ${shown.first} first`;
+  });
+
   await check("section-clips-picking", "getClippingPlanesEvent hands the cut to the fragments worker's raycast (BESLUT 9)", async () => {
     await page.evaluate(() => window.bench.section.choose("plan"));
     await settle(page);
@@ -1184,10 +1201,11 @@ try {
     const toggle = libPage.locator("#a [data-mv='info-toggle']");
     const panel = libPage.locator("#a [data-mv='info']");
     expect(await panel.isHidden(), "the info panel shows before the i is pressed");
+    // Picked first, then the i: it shows what is picked already. (Clicked before, as
+    // the open panel covers the middle of this 500 px wide viewer.)
+    await clickViewer("a", WALL_A_FRONT);
     await toggle.click();
     expect(await panel.isVisible(), "the i did not open the panel");
-    // Turned on after a pick, it shows what is picked already; a new click updates it.
-    await clickViewer("a", WALL_A_FRONT);
     const shown = await libPage.evaluate(() => {
       const root = document.querySelector("#a [data-mv='info']");
       const sets = [...root.querySelectorAll("details.mv-info-set")];

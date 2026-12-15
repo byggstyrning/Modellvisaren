@@ -35,12 +35,16 @@ apart as their systems are (seen with Friedländers gata 20, R-510 from Civil 3D
 6 400 km). The viewer does not try to bridge them: IFC2X3 has no IfcMapConversion, and a guessed shift
 would put the models wrong without saying so.
 
-## 4 · The properties pane is native WinUI; the page sends plain JSON
+## 4 · The properties are the viewer's own panel; the page still sends plain JSON
 
 The page renders the model and handles picking. When an element is clicked it reads the element's attributes,
-property sets, quantity sets and type property sets and posts them to the app as plain JSON. The pane that
-shows them is native WinUI, so it looks, scrolls, selects and copies like the rest of the app and follows its
-theme and language. The page knows nothing of the pane; the app knows nothing of IFC.
+property sets, quantity sets and type property sets and posts them to the app as plain JSON (`select`).
+
+**Changed 2026-12-15, the release after 1.0.72.** Until 1.0.72 a native WinUI pane on the right showed them. 1.0.72 gave the
+viewer its own panel (the rail's *i*, top left), so every host of `@byggstyrning/viewer` has one, and the app
+then showed the same properties twice. At the user's word the WinUI pane is gone: the app's page starts the
+viewer's panel open (`info: "open"`), and the app shows no properties of its own. The JSON still goes to the
+app; the app knows nothing of IFC.
 
 ## 5 · Offline: one origin, served by the app
 

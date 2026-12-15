@@ -167,20 +167,18 @@ public sealed partial class ModelPage : Page
                 $"reason  : {reason}",
             });
         };
-        Viewer.Selected += (_, item) => ShowItem(item);
-        ShowItem(null);
+        // The picked element's properties are the viewer's own panel, top left
+        // (the rail's "i", viewer/src/info-panel.js); the app shows none of its own.
 
         // Esc deselects wherever the focus is. Inside the model the page
-        // handles it itself; this covers the properties pane and the bar,
-        // where the key never reaches the WebView2. PreviewKeyDown, not a
-        // KeyboardAccelerator: with focus on an expander in the pane the
-        // accelerator never fired (seen in the app, 1.0.1 work).
+        // handles it itself; this covers the bar, where the key never reaches
+        // the WebView2. PreviewKeyDown, not a KeyboardAccelerator: with focus on
+        // a control outside the WebView2 the accelerator never fired (1.0.1 work).
         PreviewKeyDown += (_, args) =>
         {
             if (args.Key == Windows.System.VirtualKey.Escape)
             {
                 Viewer.ClearSelection();
-                ShowItem(null);
                 args.Handled = true;
             }
         };
@@ -264,7 +262,6 @@ public sealed partial class ModelPage : Page
         FileText.Text = string.Empty;
         ToolTipService.SetToolTip(FileText, null);
         ShowOpenLabel();
-        ShowItem(null);
     }
 
     private async void OnOpen(object sender, RoutedEventArgs args)
@@ -335,99 +332,4 @@ public sealed partial class ModelPage : Page
             DiagnosticLog.Write("drop", exception);
         }
     }
-
-    // ------------------------------------------------------------ properties
-
-    /// <summary>The pane for one item, or the hint when nothing is picked.</summary>
-    private void ShowItem(JsonElement? picked)
-    {
-        Groups.Children.Clear();
-        if (picked is not { } item)
-        {
-            ItemTitle.Visibility = Visibility.Collapsed;
-            ItemSubtitle.Text = Lang.T(
-                "Klicka på ett element i modellen. Esc avmarkerar.\nVänster: rotera · mitten eller höger: panorera · hjul: zooma · F: hela modellen.",
-                "Click an element in the model. Esc clears.\nLeft: orbit · middle or right: pan · wheel: zoom · F: whole model.");
-            return;
-        }
-
-        var category = Str(item, "category");
-        var name = Str(item, "name");
-        var type = Str(item, "type");
-        ItemTitle.Visibility = Visibility.Visible;
-        ItemTitle.Text = name.Length > 0 ? name : category;
-        // With several models open, which file the element is from.
-        var file = _paths.Count > 1 ? Str(item, "file") : string.Empty;
-        ItemSubtitle.Text = string.Join("  ·  ", new[] { category, type, file }.Where(s => s.Length > 0));
-
-        // The item's own attributes, with the GlobalId first: it is what is
-        // copied into a BCF or a search.
-        var attributes = new[] { ("GlobalId", Str(item, "guid")) }
-            .Concat(item.GetProperty("attributes").EnumerateArray()
-                .Select(a => (Str(a, "name"), Str(a, "value")))
-                .Where(a => a.Item1 != "GlobalId"))
-            .Where(a => a.Item2.Length > 0)
-            .ToList();
-        Groups.Children.Add(Group(Lang.T("Attribut", "Attributes"), null, attributes, expanded: true));
-
-        foreach (var group in item.GetProperty("groups").EnumerateArray())
-        {
-            var origin = Str(group, "origin") == "type" ? Lang.T("typ", "type") : null;
-            var rows = group.GetProperty("properties").EnumerateArray()
-                .Select(p => (Str(p, "name"), Str(p, "value")))
-                .ToList();
-            Groups.Children.Add(Group(Str(group, "name"), origin, rows, expanded: Groups.Children.Count < 3));
-        }
-    }
-
-    private static Expander Group(string title, string? badge, System.Collections.Generic.IList<(string Name, string Value)> rows, bool expanded)
-    {
-        var table = new Grid { ColumnSpacing = 12, RowSpacing = 6 };
-        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
-        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        for (var i = 0; i < rows.Count; i++)
-        {
-            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var key = new TextBlock
-            {
-                Text = rows[i].Name,
-                TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = true,
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            };
-            var value = new TextBlock
-            {
-                Text = rows[i].Value.Length > 0 ? rows[i].Value : "—",
-                TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = true,
-            };
-            Grid.SetRow(key, i);
-            Grid.SetRow(value, i);
-            Grid.SetColumn(value, 1);
-            table.Children.Add(key);
-            table.Children.Add(value);
-        }
-
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        header.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        header.Children.Add(new TextBlock
-        {
-            Text = badge is null ? $"{rows.Count}" : $"{badge} · {rows.Count}",
-            Foreground = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"],
-        });
-
-        return new Expander
-        {
-            Header = header,
-            Content = table,
-            IsExpanded = expanded,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        };
-    }
-
-    private static string Str(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString() ?? string.Empty
-            : string.Empty;
 }
