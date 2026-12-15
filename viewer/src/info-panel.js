@@ -4,8 +4,31 @@
  * folded, opened with a click. The same item the "select" event carries
  * (src/engine/props.js describe), so a host's own pane and this one agree.
  * Off by default; `info: "open"` starts it on (Modellvisaren's app, which has
- * no properties pane of its own), `info: false` leaves it out.
+ * no properties pane of its own), `info: false` leaves it out. A person's own
+ * on or off (the i, the panel's ×) is remembered on the page's origin and wins
+ * over the default at the next start.
  */
+
+/** Where a person's last on or off is kept (localStorage, per origin). */
+export const INFO_KEY = "mv-info";
+
+/** The remembered on (true) or off (false), or null when none was chosen or storage is refused. */
+export function rememberedInfo(storage = globalThis.localStorage) {
+  try {
+    const value = storage?.getItem(INFO_KEY);
+    return value === "on" ? true : value === "off" ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+function remember(on, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(INFO_KEY, on ? "on" : "off");
+  } catch {
+    // Storage refused (a sandboxed frame, private mode): the choice lasts this page only.
+  }
+}
 
 /**
  * The panel's sections for one item, in order: its attributes, its type's
@@ -119,8 +142,13 @@ export function createInfoPanel({ $, t }) {
       render();
     }
   }
-  toggle.addEventListener("click", () => setOn(!on));
-  $("info-close").addEventListener("click", () => setOn(false));
+  /** A person's own choice: kept for the next start. */
+  function choose(value) {
+    setOn(value);
+    remember(on);
+  }
+  toggle.addEventListener("click", () => choose(!on));
+  $("info-close").addEventListener("click", () => choose(false));
   $("info-close").title = t("Stäng", "Close");
 
   return {

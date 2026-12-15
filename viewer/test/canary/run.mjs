@@ -364,6 +364,27 @@ try {
     return `open, Wall A, ${shown.first} first`;
   });
 
+  await check("app-info-panel-remembered", "a person's off (the panel's x) is kept to the next start; the i on again is kept too", async () => {
+    const own = await newPage();
+    const shown = () => own.page.evaluate(() => !document.querySelector("[data-mv='info']").hidden);
+    const ready = () => own.page.waitForSelector("[data-mv='rail']:not([hidden])", { timeout: 60000 });
+    try {
+      await ready();
+      expect(await shown(), "the panel was not open at the first start");
+      await own.page.click("[data-mv='info-close']");
+      await own.page.reload();
+      await ready();
+      expect(!(await shown()), "the panel closed with x was open again after a restart");
+      await own.page.click("[data-mv='info-toggle']");
+      await own.page.reload();
+      await ready();
+      expect(await shown(), "the panel opened with the i was closed after a restart");
+      return "closed stays closed, opened stays open";
+    } finally {
+      await own.page.close();
+    }
+  });
+
   await check("section-clips-picking", "getClippingPlanesEvent hands the cut to the fragments worker's raycast (BESLUT 9)", async () => {
     await page.evaluate(() => window.bench.section.choose("plan"));
     await settle(page);

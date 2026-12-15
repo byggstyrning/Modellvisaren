@@ -109,6 +109,8 @@ export interface ViewerOptions {
   /**
    * The rail's "i" (default true): while it is on, a click shows the element's attributes and
    * property sets (folded) in a panel top left. "open" starts it on; false leaves the button out.
+   * A person's own on or off (the i, the panel's ×) is remembered per origin (localStorage "mv-info")
+   * and wins over this default at the next start.
    */
   info?: boolean | "open";
   /**
