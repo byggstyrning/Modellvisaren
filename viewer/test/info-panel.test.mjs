@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { infoSections } from "../src/info-panel.js";
+import { INFO_KEY, infoSections, rememberedInfo } from "../src/info-panel.js";
 
 const t = (sv) => sv;
 
@@ -29,4 +29,12 @@ test("the GlobalId comes first among the attributes, once", () => {
 test("nothing picked, nothing to show", () => {
   assert.deepEqual(infoSections(null, t), []);
   assert.deepEqual(infoSections({ attributes: [], groups: [] }, t), []);
+});
+
+test("the remembered on or off: on, off, nothing, and storage that throws", () => {
+  const store = (value) => ({ getItem: (key) => (key === INFO_KEY ? value : null) });
+  assert.equal(rememberedInfo(store("on")), true);
+  assert.equal(rememberedInfo(store("off")), false);
+  assert.equal(rememberedInfo(store(null)), null);
+  assert.equal(rememberedInfo({ getItem() { throw new Error("SecurityError"); } }), null);
 });

@@ -49,7 +49,7 @@ import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
 import { cssColour } from "./engine/colour.js";
 import { SCHEMA_NAMES, createFilterPanel } from "./filter-panel.js";
-import { createInfoPanel } from "./info-panel.js";
+import { createInfoPanel, rememberedInfo } from "./info-panel.js";
 import { packCache, unpackCache } from "./annotations.js";
 import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
@@ -104,6 +104,7 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   slice       bytes per slice a model is read in (default 32 MiB).
  *   info        the rail's "i" (default true): while on, a click shows the element's
  *               properties in a panel top left. "open" starts it on; false leaves it out.
+ *               A person's own on or off is remembered (localStorage "mv-info") and wins.
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -241,8 +242,9 @@ export function createViewer(container, options = {}) {
   const info = createInfoPanel({ $, t });
   if (options.info === false) {
     info.disable();
-  } else if (options.info === "open") {
-    info.setOn(true);
+  } else {
+    // What the person chose last time wins over the host's default.
+    info.setOn(rememberedInfo() ?? options.info === "open");
   }
 
   // ------------------------------------------------------------ the home view

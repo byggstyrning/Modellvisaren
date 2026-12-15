@@ -28,13 +28,13 @@ against GitHub (below).
 | Add another model | *Lägg till* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | Look around a room (*Titta runt*) | `G`, or the globe button on the rail, top right. The globe is lit in orbit (the default) and goes dark in *Titta runt*; `G` again or the button goes back to orbit. A drag turns the camera where it stands, the wheel moves it toward the cursor and back, right or middle drag pans. Switching moves nothing: back in orbit the camera turns about what is straight ahead. `F` fits and goes back to orbit. |
-| See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
+| See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the panel top left (below) |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F`, or the frame button on the rail, top right |
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
-| An element's properties | the panel top left, open from the start: a click on an element shows its GlobalId and attributes, then its property sets, each folded until clicked. A set left open stays open for the next element. The *i* at the bottom of the rail, or the panel's ×, closes it, and the *i* opens it again. |
+| An element's properties | the panel top left, open from the start: a click on an element shows its GlobalId and attributes, then its property sets, each folded until clicked. A set left open stays open for the next element. The *i* at the bottom of the rail, or the panel's ×, closes it, and the *i* opens it again. A panel closed that way stays closed at the next start, until the *i* opens it. |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
 | Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
 | See a sheet beside the model | the *QTO* tab (below) |
