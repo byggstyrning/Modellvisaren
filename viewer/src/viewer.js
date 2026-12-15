@@ -49,6 +49,7 @@ import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
 import { cssColour } from "./engine/colour.js";
 import { SCHEMA_NAMES, createFilterPanel } from "./filter-panel.js";
+import { createInfoPanel } from "./info-panel.js";
 import { packCache, unpackCache } from "./annotations.js";
 import { drawAnnotations } from "./annotation-view.js";
 import { MARKUP } from "./markup.js";
@@ -101,6 +102,8 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
  *               used for opens that carry a cacheKey; see README.
  *   slice       bytes per slice a model is read in (default 32 MiB).
+ *   info        the rail's "i" (default true): while on, a click shows the element's
+ *               properties in a panel top left. false leaves it out.
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -124,6 +127,9 @@ export function createViewer(container, options = {}) {
     return () => listeners.get(type)?.delete(listener);
   }
   function emit(type, detail) {
+    if (type === "select") {
+      info.show(detail.item);
+    }
     for (const listener of listeners.get(type) ?? []) {
       try {
         listener(detail);
@@ -230,6 +236,12 @@ export function createViewer(container, options = {}) {
   const fitButton = $("fit");
   fitButton.title = t("Visa hela modellen (F)", "Fit the model (F)");
   fitButton.addEventListener("click", () => fit());
+
+  /** The "i": the picked element's properties in a panel top left (src/info-panel.js). */
+  const info = createInfoPanel({ $, t });
+  if (options.info === false) {
+    info.disable();
+  }
 
   // ------------------------------------------------------------ the home view
 
@@ -2094,6 +2106,7 @@ export function createViewer(container, options = {}) {
         refreshBox();
         tool.hidden = true;
         rail.hidden = true;
+        info.reset();
       },
     };
   })();

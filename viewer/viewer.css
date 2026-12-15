@@ -307,7 +307,8 @@
 
 /* The filter panel open. */
 .mv-rail-button[data-mv="filter-toggle"].on,
-.mv-rail-button[data-mv="look"].on {
+.mv-rail-button[data-mv="look"].on,
+.mv-rail-button[data-mv="info-toggle"].on {
   background: var(--_mv-accent);
   color: var(--_mv-on-accent);
 }
@@ -598,4 +599,124 @@
 
 .mv-stage.measuring canvas {
   cursor: crosshair;
+}
+
+/* The "i" panel, top left: the picked element's attributes and property sets
+   (src/info-panel.js). It stops above the section tool bottom left. */
+.mv-info {
+  right: auto;
+  left: 12px;
+  width: 340px;
+  max-height: calc(100% - 84px);
+  gap: 8px;
+  user-select: text;
+}
+
+.mv-panel .mv-info-close {
+  height: 24px;
+  width: 24px;
+  padding: 0;
+  border: none;
+  color: var(--_mv-muted);
+}
+
+.mv-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mv-info-item:empty {
+  display: none;
+}
+
+.mv-info-name {
+  font-weight: 600;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mv-info-sub,
+.mv-info-empty {
+  color: var(--_mv-muted);
+  overflow-wrap: anywhere;
+}
+
+.mv-info-body {
+  overflow-y: auto;
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.mv-info-set {
+  border-top: 1px solid var(--_mv-border);
+}
+
+.mv-info-set > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 2px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+  user-select: none;
+}
+
+.mv-info-set > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mv-info-set > summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+  flex: none;
+}
+
+.mv-info-set[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.mv-info-set > summary:hover {
+  background: var(--_mv-hover);
+  border-radius: 4px;
+}
+
+.mv-info-set > summary > span:first-of-type {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.mv-info-tag,
+.mv-info-count {
+  font-weight: 400;
+  color: var(--_mv-muted);
+  font-size: 12px;
+}
+
+.mv-info-set dl {
+  display: grid;
+  grid-template-columns: minmax(0, 45%) minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0 0 8px 13px;
+}
+
+.mv-info-set dt {
+  color: var(--_mv-muted);
+  overflow-wrap: anywhere;
+}
+
+.mv-info-set dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mv-info-number {
+  font-variant-numeric: tabular-nums;
 }
