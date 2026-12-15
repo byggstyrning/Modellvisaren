@@ -322,8 +322,8 @@ from .frag files the portal bakes on its server (fragments 3.4.3), with the IFC 
 so they are the library's, each with a canary check:
 
 - `open({ fragments, ...ifc })`: the .frag is loaded as it is (the cache's own format already took a plain .frag),
-  the IFC read only when it fails; what was downloaded goes to the cache. A 3.4.3 .frag loads in our 3.4.8
-  (`test/fixtures/canary-fragments-3.4.3.frag`, baked from the canary IFC with the portal's installed fragments and
+  the IFC read only when it fails; what was downloaded goes to the cache. A 3.4.3 .frag loads in our 3.4.8, and in
+  3.6.1 since 2026-12-07 (`test/fixtures/canary-fragments-3.4.3.frag`, baked from the canary IFC with the portal's installed fragments and
   its settings, `distanceThreshold` 100000).
 - `setModelVisible(id, on)`: the model's object hidden, and skipped when picking - the fragments worker's
   raycast does not know about three's `visible`.
