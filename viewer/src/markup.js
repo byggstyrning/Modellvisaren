@@ -26,6 +26,9 @@ const HOME = icon(`<path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/><pat
 /** Orbit, lit by default; off is Titta runt (look around): a globe. */
 const LOOK = icon(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M4.5 7.5h15M4.5 16.5h15"/>`);
 
+/** Information: an i in a circle. */
+const INFO = icon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01" stroke-width="2.2"/>`);
+
 /** The models and point clouds shown or hidden: sheets stacked. */
 const LAYERS = icon(`<path d="M12 4 3 8.5 12 13l9-4.5z"/><path d="M3 12.5 12 17l9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>`);
 
@@ -60,6 +63,15 @@ export const MARKUP = `
   <button type="button" class="mv-rail-button" data-mv="home" hidden>${HOME}</button>
   <button type="button" class="mv-rail-button on" data-mv="look" aria-pressed="true">${LOOK}</button>
   <button type="button" class="mv-rail-button" data-mv="cloud-toggle" hidden>${LAYERS}</button>
+  <button type="button" class="mv-rail-button" data-mv="info-toggle" aria-pressed="false">${INFO}</button>
+</div>
+<div class="mv-panel mv-info" data-mv="info" hidden>
+  <div class="mv-panel-head">
+    <span class="mv-panel-title" data-mv="info-title"></span>
+    <button type="button" class="mv-info-close" data-mv="info-close" aria-label="Close">&#x2715;</button>
+  </div>
+  <div class="mv-info-item" data-mv="info-item"></div>
+  <div class="mv-info-body" data-mv="info-body"></div>
 </div>
 <div class="mv-panel mv-cloud-panel" data-mv="cloud" hidden>
   <div class="mv-panel-head"><span class="mv-panel-title" data-mv="cloud-title"></span></div>

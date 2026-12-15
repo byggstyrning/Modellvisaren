@@ -1180,6 +1180,43 @@ try {
     return "Wall A, in viewer a only";
   });
 
+  await check("lib-info-panel", "the rail's i: a click shows the element's attributes and folded property sets top left", async () => {
+    const toggle = libPage.locator("#a [data-mv='info-toggle']");
+    const panel = libPage.locator("#a [data-mv='info']");
+    expect(await panel.isHidden(), "the info panel shows before the i is pressed");
+    await toggle.click();
+    expect(await panel.isVisible(), "the i did not open the panel");
+    // Turned on after a pick, it shows what is picked already; a new click updates it.
+    await clickViewer("a", WALL_A_FRONT);
+    const shown = await libPage.evaluate(() => {
+      const root = document.querySelector("#a [data-mv='info']");
+      const sets = [...root.querySelectorAll("details.mv-info-set")];
+      const box = root.getBoundingClientRect();
+      const host = document.querySelector("#a").getBoundingClientRect();
+      return {
+        name: root.querySelector(".mv-info-name")?.textContent,
+        sets: sets.map((d) => ({ title: d.querySelector("summary span").textContent, open: d.open, rows: d.querySelectorAll("dt").length })),
+        left: box.left - host.left,
+      };
+    });
+    expect(shown.name === "Wall A", `the panel names ${shown.name}`);
+    expect(shown.sets[0]?.open && shown.sets[0].rows > 0, `the attributes: ${JSON.stringify(shown.sets[0])}`);
+    const psets = shown.sets.slice(1);
+    expect(psets.length > 0 && psets.every((s) => !s.open && s.rows > 0), `the property sets: ${JSON.stringify(psets)}`);
+    expect(shown.left < 40, `the panel is ${shown.left}px from the left`);
+    // A set folds out with a click.
+    const set = libPage.locator("#a details.mv-info-set", { hasText: psets[0].title }).first();
+    await set.locator("summary").click();
+    expect(await set.evaluate((d) => d.open), "the set did not fold out");
+    if (process.env.CANARY_SHOTS) {
+      await settle(libPage, 300);
+      await libPage.locator("#a").screenshot({ path: join(process.env.CANARY_SHOTS, "lib-info-panel.png") });
+    }
+    await toggle.click();
+    expect(await panel.isHidden(), "the i did not close the panel");
+    return `Wall A: ${psets.length} sets, ${psets.map((s) => s.title).join(", ")}`;
+  });
+
   await check("lib-styles-scoped-and-themable", "host styles do not leak in; --mv-* tokens re-theme one viewer", async () => {
     const styles = await libPage.evaluate(() => {
       const bg = (id) => getComputedStyle(document.querySelector(`#${id} .mv-tool`)).backgroundColor;

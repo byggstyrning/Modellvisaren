@@ -1,0 +1,141 @@
+/**
+ * The "i" on the rail and its panel, top left: while it is on, the picked
+ * element's properties - what it is, its attributes, then each property set
+ * folded, opened with a click. The same item the "select" event carries
+ * (src/engine/props.js describe), so a host's own pane and this one agree.
+ * Off by default; a host that never wants it passes `info: false`.
+ */
+
+/**
+ * The panel's sections for one item, in order: its attributes, its type's
+ * attributes, then its property sets (instance before type, as describe sorts
+ * them). Empty sections are left out. `key` stays the same across items, so a
+ * set opened on one element is open on the next.
+ */
+export function infoSections(item, t) {
+  if (!item) {
+    return [];
+  }
+  const sections = [];
+  if (item.attributes?.length) {
+    sections.push({ key: "attributes", title: t("Attribut", "Attributes"), rows: item.attributes, open: true });
+  }
+  if (item.typeAttributes?.length) {
+    sections.push({ key: "type-attributes", title: t("Typens attribut", "Type attributes"), rows: item.typeAttributes, origin: "type" });
+  }
+  for (const group of item.groups ?? []) {
+    if (!group.properties?.length) {
+      continue;
+    }
+    sections.push({ key: `${group.origin}:${group.name}`, title: group.name, rows: group.properties, origin: group.origin });
+  }
+  return sections;
+}
+
+export function createInfoPanel({ $, t }) {
+  const toggle = $("info-toggle");
+  const panel = $("info");
+  const title = $("info-title");
+  const head = $("info-item");
+  const body = $("info-body");
+  toggle.title = t("Information: klicka på ett objekt för dess egenskaper", "Information: click an element for its properties");
+  title.textContent = t("Egenskaper", "Properties");
+
+  let on = false;
+  let item = null;
+  /** Which sections are open, by key, carried from one item to the next. */
+  const opened = new Map();
+
+  function render() {
+    head.replaceChildren();
+    body.replaceChildren();
+    if (!item) {
+      const hint = document.createElement("div");
+      hint.className = "mv-info-empty";
+      hint.textContent = t("Klicka på ett objekt i modellen.", "Click an element in the model.");
+      body.append(hint);
+      return;
+    }
+    const name = document.createElement("div");
+    name.className = "mv-info-name";
+    name.textContent = item.name || item.category || t("(namnlöst)", "(unnamed)");
+    head.append(name);
+    const facts = [item.category, item.type, item.file].filter(Boolean);
+    if (facts.length) {
+      const sub = document.createElement("div");
+      sub.className = "mv-info-sub";
+      sub.textContent = facts.join(" · ");
+      head.append(sub);
+    }
+    for (const section of infoSections(item, t)) {
+      const details = document.createElement("details");
+      details.className = "mv-info-set";
+      details.open = opened.has(section.key) ? opened.get(section.key) : Boolean(section.open);
+      details.addEventListener("toggle", () => opened.set(section.key, details.open));
+      const summary = document.createElement("summary");
+      const label = document.createElement("span");
+      label.textContent = section.title;
+      summary.append(label);
+      if (section.origin === "type") {
+        const tag = document.createElement("span");
+        tag.className = "mv-info-tag";
+        tag.textContent = t("typ", "type");
+        summary.append(tag);
+      }
+      const count = document.createElement("span");
+      count.className = "mv-info-count";
+      count.textContent = String(section.rows.length);
+      summary.append(count);
+      const table = document.createElement("dl");
+      for (const row of section.rows) {
+        const dt = document.createElement("dt");
+        dt.textContent = row.name;
+        const dd = document.createElement("dd");
+        dd.textContent = row.value === "" || row.value === null || row.value === undefined ? "-" : String(row.value);
+        if (row.number) {
+          dd.classList.add("mv-info-number");
+        }
+        table.append(dt, dd);
+      }
+      details.append(summary, table);
+      body.append(details);
+    }
+  }
+
+  function setOn(value) {
+    on = Boolean(value);
+    toggle.classList.toggle("on", on);
+    toggle.setAttribute("aria-pressed", String(on));
+    panel.hidden = !on;
+    if (on) {
+      render();
+    }
+  }
+  toggle.addEventListener("click", () => setOn(!on));
+  $("info-close").addEventListener("click", () => setOn(false));
+  $("info-close").title = t("Stäng", "Close");
+
+  return {
+    /** The "select" event's item (or null): shown at once while on, kept for when it is turned on. */
+    show(next) {
+      item = next ?? null;
+      if (on) {
+        render();
+      }
+    },
+    setOn,
+    get on() {
+      return on;
+    },
+    /** No model any more: off, and nothing kept. */
+    reset() {
+      item = null;
+      setOn(false);
+    },
+    /** A host that does not want it at all. */
+    disable() {
+      setOn(false);
+      toggle.hidden = true;
+    },
+  };
+}

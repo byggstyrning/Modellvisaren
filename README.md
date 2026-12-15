@@ -34,6 +34,7 @@ against GitHub (below).
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
+| An element's properties inside the view | the *i* at the bottom of the rail: while it is lit, a click on an element shows its attributes and property sets in a panel top left, each set folded until clicked. A set left open stays open for the next element. The *i* again, or the panel's ×, closes it. |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
 | Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
 | See a sheet beside the model | the *QTO* tab (below) |

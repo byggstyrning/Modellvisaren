@@ -107,6 +107,11 @@ export interface ViewerOptions {
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
   progress?: boolean;
   /**
+   * The rail's "i" (default true): while it is on, a click shows the element's attributes and
+   * property sets (folded) in a panel top left. false leaves the button out.
+   */
+  info?: boolean;
+  /**
    * The home view: a fresh open goes there instead of staying fitted, and the house on the rail
    * (shown only with a home) and H go back to it. See {@link CameraView}.
    */
