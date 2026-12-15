@@ -237,7 +237,7 @@ Everything the viewer draws is under `.mv-root`, and its colours are CSS custom 
 }
 ```
 
-Any CSS colour works in them, also for `setGuidColours` and `setModelTint`. The tokens are `--mv-surface`, `--mv-border`, `--mv-text`, `--mv-muted`, `--mv-hover`, `--mv-accent` (also the
+Any CSS colour works in them, also for `setGuidColours` and `setModelTint`. The tokens are `--mv-surface`, `--mv-border`, `--mv-text`, `--mv-muted`, `--mv-hover`, `--mv-scroll` (the panels' scrollbar thumb), `--mv-accent` (also the
 section cut's colour), `--mv-on-accent`, `--mv-selection` (the picked element), `--mv-shadow`, `--mv-radius` and
 `--mv-font`. `theme: "light" | "dark"` (or `setTheme`) picks their defaults. The view itself has no background
 and no grid, so your page shows through: give the container the background you want behind the model.

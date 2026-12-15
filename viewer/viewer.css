@@ -23,6 +23,7 @@
   --_mv-text: var(--mv-text, #ffffff);
   --_mv-muted: var(--mv-muted, rgba(255, 255, 255, 0.62));
   --_mv-hover: var(--mv-hover, rgba(255, 255, 255, 0.08));
+  --_mv-scroll: var(--mv-scroll, rgba(255, 255, 255, 0.4));
   --_mv-accent: var(--mv-accent, #e8735a);
   --_mv-on-accent: var(--mv-on-accent, #000000);
   --_mv-selection: var(--mv-selection, #2f80ff);
@@ -44,6 +45,7 @@
   --_mv-text: var(--mv-text, #1a1a1a);
   --_mv-muted: var(--mv-muted, rgba(0, 0, 0, 0.6));
   --_mv-hover: var(--mv-hover, rgba(0, 0, 0, 0.05));
+  --_mv-scroll: var(--mv-scroll, rgba(0, 0, 0, 0.36));
   --_mv-accent: var(--mv-accent, #c24e35);
   --_mv-on-accent: var(--mv-on-accent, #ffffff);
 }
@@ -719,4 +721,56 @@
 
 .mv-info-number {
   font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbars in the viewer's own panels (the info panel, the filter's lists, the layers),
+   as WinUI draws them: no arrows and no track, a thin rounded thumb that thickens under the
+   pointer. Not hidden until the list is hovered: Chromium does not reliably repaint a
+   scrollbar when its parent's :hover changes (seen in Edge 2026-12-15), so it stays shown.
+   Chromium (WebView2, Chrome, Edge) takes the ::-webkit-scrollbar rules; Firefox the
+   standard thin ones below. */
+/* A host's own scrollbar-width or scrollbar-color (Tailwind sets neither, but a global
+   "* { scrollbar-width: thin }" is common) would make Chromium ignore the rules below. */
+@supports selector(::-webkit-scrollbar) {
+  .mv-root * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+
+.mv-root ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.mv-root ::-webkit-scrollbar-track,
+.mv-root ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.mv-root ::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mv-root ::-webkit-scrollbar-thumb {
+  border: 3.5px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: var(--_mv-scroll);
+  min-height: 24px;
+}
+
+.mv-root ::-webkit-scrollbar-thumb:hover,
+.mv-root ::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: var(--_mv-muted);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .mv-root * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--_mv-scroll) transparent;
+  }
 }
