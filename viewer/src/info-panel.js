@@ -3,7 +3,8 @@
  * element's properties - what it is, its attributes, then each property set
  * folded, opened with a click. The same item the "select" event carries
  * (src/engine/props.js describe), so a host's own pane and this one agree.
- * Off by default; a host that never wants it passes `info: false`.
+ * Off by default; `info: "open"` starts it on (Modellvisaren's app, which has
+ * no properties pane of its own), `info: false` leaves it out.
  */
 
 /**
@@ -17,8 +18,13 @@ export function infoSections(item, t) {
     return [];
   }
   const sections = [];
-  if (item.attributes?.length) {
-    sections.push({ key: "attributes", title: t("Attribut", "Attributes"), rows: item.attributes, open: true });
+  // The GlobalId first: it is what is copied into a BCF or a search.
+  const attributes = [
+    ...(item.guid ? [{ name: "GlobalId", value: item.guid }] : []),
+    ...(item.attributes ?? []).filter((a) => a.name !== "GlobalId"),
+  ];
+  if (attributes.length) {
+    sections.push({ key: "attributes", title: t("Attribut", "Attributes"), rows: attributes, open: true });
   }
   if (item.typeAttributes?.length) {
     sections.push({ key: "type-attributes", title: t("Typens attribut", "Type attributes"), rows: item.typeAttributes, origin: "type" });
@@ -42,6 +48,8 @@ export function createInfoPanel({ $, t }) {
   title.textContent = t("Egenskaper", "Properties");
 
   let on = false;
+  /** No model in: the panel waits hidden, whether on or not (the rail is hidden too). */
+  let parked = true;
   let item = null;
   /** Which sections are open, by key, carried from one item to the next. */
   const opened = new Map();
@@ -52,7 +60,7 @@ export function createInfoPanel({ $, t }) {
     if (!item) {
       const hint = document.createElement("div");
       hint.className = "mv-info-empty";
-      hint.textContent = t("Klicka på ett objekt i modellen.", "Click an element in the model.");
+      hint.textContent = t("Klicka på ett objekt i modellen. Esc avmarkerar.", "Click an element in the model. Esc clears.");
       body.append(hint);
       return;
     }
@@ -106,7 +114,7 @@ export function createInfoPanel({ $, t }) {
     on = Boolean(value);
     toggle.classList.toggle("on", on);
     toggle.setAttribute("aria-pressed", String(on));
-    panel.hidden = !on;
+    panel.hidden = !on || parked;
     if (on) {
       render();
     }
@@ -127,10 +135,16 @@ export function createInfoPanel({ $, t }) {
     get on() {
       return on;
     },
-    /** No model any more: off, and nothing kept. */
-    reset() {
+    /** No model any more: nothing kept, the panel hidden until one is in (on or off stays as it was). */
+    park() {
       item = null;
-      setOn(false);
+      parked = true;
+      setOn(on);
+    },
+    /** A model is in: the panel shows again if the i is on. */
+    unpark() {
+      parked = false;
+      setOn(on);
     },
     /** A host that does not want it at all. */
     disable() {

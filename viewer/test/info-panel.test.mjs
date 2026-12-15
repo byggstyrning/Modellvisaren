@@ -21,6 +21,11 @@ test("an item's sections: attributes, type attributes, then its sets in order", 
   assert.equal(sections[3].origin, "type");
 });
 
+test("the GlobalId comes first among the attributes, once", () => {
+  const [attributes] = infoSections({ guid: "1abc", attributes: [{ name: "Name", value: "D01" }, { name: "GlobalId", value: "1abc" }], groups: [] }, t);
+  assert.deepEqual(attributes.rows.map((r) => r.name), ["GlobalId", "Name"]);
+});
+
 test("nothing picked, nothing to show", () => {
   assert.deepEqual(infoSections(null, t), []);
   assert.deepEqual(infoSections({ attributes: [], groups: [] }, t), []);

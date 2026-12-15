@@ -14,13 +14,9 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
 
         <!-- The bar: open, fit, close, and what is open. -->
-        <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
+        <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -78,28 +74,5 @@
             </Grid>
         </Border>
 
-        <!-- The properties of the picked element. Built in code (ShowItem):
-             one expander per set, so a long MagiCAD set folds away. -->
-        <Border Grid.Row="1" Grid.Column="1" Width="380" Margin="8,0,0,0"
-                Style="{StaticResource CardBorderStyle}" Padding="0">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <StackPanel Padding="16,14,16,10" Spacing="2">
-                    <TextBlock Text="{loc:T Sv='Egenskaper', En='Properties'}"
-                               Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    <TextBlock x:Name="ItemTitle" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                               Style="{StaticResource SubtitleTextBlockStyle}" Visibility="Collapsed"
-                               AutomationProperties.AutomationId="ItemTitle" />
-                    <TextBlock x:Name="ItemSubtitle" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <ScrollViewer Grid.Row="1" Padding="8,0,8,12">
-                    <StackPanel x:Name="Groups" Spacing="4" AutomationProperties.AutomationId="PropertyGroups" />
-                </ScrollViewer>
-            </Grid>
-        </Border>
     </Grid>
 </Page>
