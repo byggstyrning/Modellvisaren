@@ -262,7 +262,7 @@ and no grid, so your page shows through: give the container the background you w
   never picked, measured or snapped to; they go with their model (hidden, closed) and are cut by the section like the
   model. Copies of one grid (Revit writes one per storey) are drawn once: the lowest, or under a level cut the
   storey's in view. Read from the IFC while it converts. A cache entry made before that is converted again only when
-  its `.frag` holds a grid; a bare `.frag` (no IFC) draws the straight axes fragments stored in it, and says in the
+  its `.frag` holds a grid, and only once grids are on: with grids off (the default) no model is converted for them (a fresh conversion reads them anyway, at no extra cost); a bare `.frag` (no IFC) draws the straight axes fragments stored in it, and says in the
   console what it left out. `gridReport()` and the `grids` event list the axes not drawn and why. What is read and
   what is refused: docs/BESLUT.md 32.
 

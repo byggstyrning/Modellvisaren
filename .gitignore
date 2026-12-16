@@ -26,6 +26,8 @@ __pycache__/
 # ...except the viewer's test fixtures (a hand-written IFC and what it bakes to), which hold no project data
 !viewer/test/fixtures/*.ifc
 !viewer/test/fixtures/*.frag
+# ...and the grid review's hand-made IFCs (made-up grids and columns, no project data)
+!viewer/test/fixtures/grids-review/*.ifc
 # ...and the canary's cloud, written by viewer/test/fixtures/make-cloud.mjs (made-up points, no scan)
 !viewer/test/fixtures/*.mvpc
 # ...and the reader's checks, written by libE57 from made-up points (tools/PointCloudCheck/make_e57_fixtures.py)

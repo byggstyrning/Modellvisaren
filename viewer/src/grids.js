@@ -60,8 +60,12 @@
 
 import { apply, dashPattern, dashed, multiply, units, viewerFrame } from "./annotations.js";
 
-/** Segments of a full circle. */
+/** Segments of a full circle, at the least. */
 const CIRCLE_SEGMENTS = 64;
+/** At most this far, in metres, between an arc and its chords (review N1: 64 a circle sagged 1.8 cm at r 15 m). */
+export const ARC_SAG_M = 0.002;
+/** The most segments one arc is cut into. */
+const MAX_ARC_SEGMENTS = 4096;
 /** How far an unbounded IfcLine runs past the span of the grid's other axes, as a share of it. */
 export const LINE_OVERHANG = 0.1;
 
@@ -216,6 +220,11 @@ export function readGrids(api, modelID, W) {
         const pts = [];
         for (const s of list(c.Segments)) {
           const seg = get(s);
+          // IFC4X3's IfcCurveSegment places a stretch of its parent (Placement, SegmentStart, SegmentLength):
+          // its ParentCurve alone is not the segment, so it is refused rather than drawn wrong (review N5).
+          if (seg && seg.type !== W.IFCCOMPOSITECURVESEGMENT && seg.type !== W.IFCREPARAMETRISEDCOMPOSITECURVESEGMENT) {
+            return { refuse: `IfcCompositeCurve whose segment is an ${typeName(seg.type)} is not read` };
+          }
           const part = curve(seg?.ParentCurve, depth + 1);
           if (!part.points) {
             return { refuse: `IfcCompositeCurve segment: ${part.refuse ?? "unbounded IfcLine"}` };
@@ -300,7 +309,7 @@ export function readGrids(api, modelID, W) {
     const tb = norm(Math.atan2(by - uy, bx - ux));
     const tc = norm(Math.atan2(cy - uy, cx - ux));
     const sweep = tb < tc ? tc : tc - 2 * Math.PI;
-    const n = Math.max(2, Math.ceil((CIRCLE_SEGMENTS * Math.abs(sweep)) / (2 * Math.PI)));
+    const n = segmentsFor(r, sweep);
     const pts = [];
     for (let i = 0; i <= n; i++) {
       const t = ta + (sweep * i) / n;
@@ -309,6 +318,14 @@ export function readGrids(api, modelID, W) {
     pts[0] = a;
     pts[n] = c;
     return pts;
+  }
+
+  /** How many chords an arc of radius `r` (file units) over `sweep` radians needs: ARC_SAG_M at most, 64 a circle at least. */
+  function segmentsFor(r, sweep) {
+    const tol = ARC_SAG_M / scale;
+    const step = r > tol ? 2 * Math.acos(1 - tol / r) : Math.PI / 2;
+    const n = Math.max(Math.ceil((CIRCLE_SEGMENTS * Math.abs(sweep)) / (2 * Math.PI)), Math.ceil(Math.abs(sweep) / step));
+    return Math.min(MAX_ARC_SEGMENTS, Math.max(2, n));
   }
 
   /** Points on a circle from angle `from` to `to` (radians), counter-clockwise when `ccw`. */
@@ -320,7 +337,7 @@ export function readGrids(api, modelID, W) {
     if (sweep < 1e-12) {
       sweep = 2 * Math.PI;
     }
-    const n = Math.max(2, Math.ceil((CIRCLE_SEGMENTS * sweep) / (2 * Math.PI)));
+    const n = segmentsFor(r, sweep);
     const pts = [];
     for (let i = 0; i <= n; i++) {
       const a = from + ((ccw ? 1 : -1) * sweep * i) / n;
@@ -521,8 +538,10 @@ export const GRID_DASH = [1.6, 0.3, 0.3, 0.3];
 /**
  * The grids in the viewer's frame, as drawAnnotations draws them: one entry per
  * grid with its axes as chain lines and each tag at both ends of its axis, in a
- * circle, flat in the grid's plane (`styles[0]` the axes, `styles[1]` the circles).
- * `size` is the tag's text height in metres.
+ * circle, lying level (world XY) and reading along world X (`styles[0]` the axes,
+ * `styles[1]` the circles). An end that another tagged axis of the grid shares (a
+ * radial grid's centre) gets no tag, so they do not pile up there, as long as the
+ * axis keeps one at its other end (review N2). `size` is the tag's text height in metres.
  */
 export function gridsToViewer(data, { size = 0.6, colour = GRID_COLOUR } = {}) {
   const frame = viewerFrame(1, data?.coordination ?? IDENTITY);
@@ -533,6 +552,16 @@ export function gridsToViewer(data, { size = 0.6, colour = GRID_COLOUR } = {}) {
     const entry = { id: grid.id, host: grid.id, grid: true, name: grid.name, texts: [], lines: [], strokes: [], fills: [] };
     const axisLines = [];
     const circles = [];
+    // How many tagged axes end at each point (1 mm): a shared end is left untagged.
+    const endKey = (p) => `${Math.round(p[0] * 1000)},${Math.round(p[1] * 1000)},${Math.round(p[2] * 1000)}`;
+    const endCount = new Map();
+    for (const axis of grid.axes) {
+      if (axis.tag) {
+        for (const key of new Set([endKey(axis.points[0]), endKey(axis.points[axis.points.length - 1])])) {
+          endCount.set(key, (endCount.get(key) ?? 0) + 1);
+        }
+      }
+    }
     for (const axis of grid.axes) {
       // Dashed in the grid's own metres (a rigid move keeps lengths), then into the viewer's frame.
       const segments = dashed(axis.points, pattern);
@@ -544,7 +573,11 @@ export function gridsToViewer(data, { size = 0.6, colour = GRID_COLOUR } = {}) {
       }
       const ends = [[axis.points[0], axis.points[1]], [axis.points[axis.points.length - 1], axis.points[axis.points.length - 2]]];
       const closed = Math.hypot(...ends[0][0].map((v, i) => v - ends[1][0][i])) < 1e-6;
-      for (const [end, next] of closed ? ends.slice(0, 1) : ends) {
+      let tagged = closed ? ends.slice(0, 1) : ends.filter(([end]) => endCount.get(endKey(end)) < 2);
+      if (tagged.length === 0) {
+        tagged = ends.slice(0, 1);
+      }
+      for (const [end, next] of tagged) {
         // The bubble sits just past the end, on the axis's line.
         const out2 = normalise([end[0] - next[0], end[1] - next[1], 0]);
         const centre = [end[0] + out2[0] * radius, end[1] + out2[1] * radius, end[2]];
@@ -556,7 +589,8 @@ export function gridsToViewer(data, { size = 0.6, colour = GRID_COLOUR } = {}) {
             ...apply(frame, [centre[0] + radius * Math.cos(a1), centre[1] + radius * Math.sin(a1), centre[2]]),
           );
         }
-        // Flat in the grid's plane, reading along world X; matrix: text frame -> viewer frame.
+        // Level (world XY), reading along world X: right for a level grid, the only kind the schema's 2D axes make
+        // once placed without a tilt. Matrix: text frame -> viewer frame.
         const at = apply(frame, centre);
         const xAxis = apply(frame, [1, 0, 0]).map((v, i) => v - apply(frame, [0, 0, 0])[i]);
         const yAxis = apply(frame, [0, 1, 0]).map((v, i) => v - apply(frame, [0, 0, 0])[i]);
@@ -650,16 +684,19 @@ export function gridCopies(data, tol = 0.001) {
 
 /**
  * Of each set of copies, the one to draw: with no cut (`cut` null), the lowest; under a
- * level cut at `cut` (the same frame as `elevations`), the highest at or below it
- * (`slack` above counts as at), else the lowest. Returns the ids NOT to draw.
+ * level cut at `cut` (the same frame as `elevations`), the highest the cut leaves on
+ * screen: at least `clear` (1 mm) below it, as the cut clips what lies above. A copy
+ * just above the cut must not be chosen: it would be clipped away and no grid shown
+ * (review S1). With every copy above the cut, the lowest (clipped too: none is in
+ * view). Returns the ids NOT to draw.
  */
-export function hiddenCopies(sets, cut = null, slack = 0.05) {
+export function hiddenCopies(sets, cut = null, clear = 0.001) {
   const hidden = new Set();
   for (const { ids, elevations } of sets) {
     let keep = 0;
     if (cut !== null) {
       for (let i = 0; i < ids.length; i++) {
-        if (elevations[i] <= cut + slack) {
+        if (elevations[i] <= cut - clear) {
           keep = i;
         }
       }

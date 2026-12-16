@@ -118,8 +118,10 @@ export interface ViewerOptions {
    * rail's # that turns them on and off. false (default): neither, nothing new is drawn. true: the # with the
    * lines off; "on": the # with them on. The # shows only while an open model has a grid. A person's own on or off
    * (the #) is remembered per origin (localStorage "mv-grids") and wins over this default at the next start.
-   * `setShowGrids` draws them or not whatever this says. Read from the IFC while it converts: a model opened from
-   * a bare .frag has none.
+   * `setShowGrids` draws them or not whatever this says. Read from the IFC while it converts. A model opened from
+   * a bare .frag (no IFC, no cache entry of the viewer's) draws the straight axes fragments stored in it, and says
+   * in the console and in `gridReport()` which axes fragments left out. A cache entry made before grids were read
+   * is converted again for them only once grids are on, and only if its .frag holds a grid.
    */
   grids?: boolean | "on";
   /**

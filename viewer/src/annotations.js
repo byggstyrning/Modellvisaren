@@ -826,7 +826,13 @@ export function units(api, modelID, W, get, list, num) {
     if (unit.type === W.IFCSIUNIT) {
       factor = PREFIX[unit.Prefix?.value] ?? 1;
     } else if (unit.type === W.IFCCONVERSIONBASEDUNIT) {
-      factor = num(get(unit.ConversionFactor)?.ValueComponent) || 1;
+      // The factor is in its UnitComponent: an inch written as 25.4 MILLI METRE is 0.0254 m, as web-ifc places it.
+      const measure = get(unit.ConversionFactor);
+      factor = num(measure?.ValueComponent) || 1;
+      const base = get(measure?.UnitComponent);
+      if (base?.type === W.IFCSIUNIT) {
+        factor *= PREFIX[base.Prefix?.value] ?? 1;
+      }
     }
     found[kind === "LENGTHUNIT" ? "length" : "angle"] = factor;
   }

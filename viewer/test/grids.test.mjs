@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { apply, viewerFrame } from "../src/annotations.js";
-import { bool, gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, readGrids } from "../src/grids.js";
+import { ARC_SAG_M, bool, gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, readGrids } from "../src/grids.js";
 
 const W = createRequire(import.meta.url)("web-ifc");
 const fixture = (name) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -124,6 +124,14 @@ test("IFC4, metres and degrees: a radial grid turned 30°, arcs by point, by par
     assert.ok(local[0] > -1e-6 && local[1] > -1e-6, "every arc stays in the first quarter");
   }
   close(t.R15.points[0], w(15, 0));
+  // Chords no further than ARC_SAG_M from the true arc (review N1: 64 a circle sagged 1.8 cm at r 15 m).
+  for (const axis of [t.R5, t.R10, t.R12, t.R15, t.R8]) {
+    const r = Math.hypot(axis.points[0][0] - 102, axis.points[0][1] - 53);
+    for (let k = 1; k < axis.points.length; k++) {
+      const mid = axis.points[k - 1].map((v, i) => (v + axis.points[k][i]) / 2);
+      assert.ok(r - Math.hypot(mid[0] - 102, mid[1] - 53) <= ARC_SAG_M + 1e-9, `${axis.tag}: sag over ${ARC_SAG_M}`);
+    }
+  }
   close(t.R15.points.at(-1), w(0, 15));
   // The whole ring: closed, one label (gridsToViewer).
   close(t.R8.points[0], t.R8.points.at(-1));
@@ -139,7 +147,10 @@ test("IFC4, metres and degrees: a radial grid turned 30°, arcs by point, by par
   const labels = drawn.annotations[0].texts.map((x) => x.text);
   assert.equal(labels.filter((x) => x === "R8").length, 1);
   assert.equal(labels.filter((x) => x === "R10").length, 2);
-  assert.equal(labels.length, 2 * 7 + 1, "two per tagged open axis, one for the ring, none for the untagged one");
+  // Two per tagged open axis, one for the ring, none for the untagged one, and none at the centre the three rays
+  // share (review N2): each ray keeps its outer one.
+  assert.equal(labels.length, 2 * 7 + 1 - 3, "tags at the shared centre are left out");
+  assert.equal(labels.filter((x) => x === "0").length, 1);
 });
 
 test("IFC4X3_ADD2, feet: placed relative to the building, contained in the storey, a 45° unbounded IfcLine, an IfcEllipse refused, an IfcLinearPlacement refused", async () => {
@@ -207,6 +218,10 @@ test("copies of one grid (one per storey) are one set; the lowest is drawn, unde
   assert.deepEqual([...hiddenCopies(sets)].sort(), [2, 3, 4]);
   assert.deepEqual([...hiddenCopies(sets, 4.7)].sort(), [1, 3, 4]);
   assert.deepEqual([...hiddenCopies(sets, -2)].sort(), [2, 3, 4]);
+  // A cut 3 cm under the copy at 3.5 keeps the one below on screen, never the one it clips (review S1).
+  assert.deepEqual([...hiddenCopies(sets, 3.47)].sort(), [1, 2, 3]);
+  assert.deepEqual([...hiddenCopies(sets, 3.5)].sort(), [1, 2, 3]);
+  assert.deepEqual([...hiddenCopies(sets, 3.502)].sort(), [1, 3, 4]);
 });
 
 test("fragments' stored grid data, read as the fallback, lands where our reader puts the same axes", async () => {
@@ -302,7 +317,8 @@ for (const name of REVIEW) {
           assert.ok(near(got.points[0], axis.start, 1e-5), `${grid.name} ${axis.tag} start ${got.points[0]} != ${axis.start}`);
           assert.ok(near(got.points.at(-1), axis.end, 1e-5), `${grid.name} ${axis.tag} end ${got.points.at(-1)} != ${axis.end}`);
           for (const p of axis.points ?? []) {
-            assert.ok(toPolyline(p, got.points) < 1e-4, `${axis.tag}: ${p} is off the drawn curve`);
+            // A point on the true curve lies at most the chords' sag from the drawn one.
+            assert.ok(toPolyline(p, got.points) < ARC_SAG_M + 1e-6, `${axis.tag}: ${p} is off the drawn curve`);
           }
         }
         axes++;
@@ -317,3 +333,38 @@ for (const name of REVIEW) {
   });
 }
 
+
+test("an IfcCompositeCurve axis: its segments in order, one reversed by its SameSense, its arc; inches written in millimetres", async () => {
+  const { api, id } = await open("grids-composite-ifc4.ifc");
+  const placed = centres(api, id);
+  const out = readGrids(api, id, W);
+  api.CloseModel(id);
+  assert.deepEqual(out.refused, []);
+  const k = byTag(out.grids[0]).K;
+  const inch = 0.0254;
+  // (0,0) -> (100,0) -> the quarter about (100,50) -> (150,50) -> (150,150), in inches, as metres (review N4: the
+  // unit's 25.4 MILLI METRE is 0.0254 m, not 25.4).
+  assert.ok(near(k.points[0], [0, 0, 0]));
+  assert.ok(near(k.points.at(-1), [150 * inch, 150 * inch, 0]));
+  assert.ok(k.points.some((p) => near(p, [100 * inch, 0, 0])), "the line's end");
+  assert.ok(k.points.some((p) => near(p, [150 * inch, 50 * inch, 0])), "the arc's end, where the reversed line starts");
+  const mid = [100 + 50 * Math.SQRT1_2, 50 - 50 * Math.SQRT1_2, 0].map((v) => v * inch);
+  assert.ok(toPolyline(mid, k.points) < ARC_SAG_M + 1e-6, "the arc's middle");
+  // In order: x never goes back along the way.
+  for (let i = 1; i < k.points.length; i++) {
+    assert.ok(k.points[i][0] >= k.points[i - 1][0] - 1e-9, "segments in order");
+  }
+  // web-ifc's own column stands where K meets V "1", in metres, so geometry and grid share the unit.
+  const column = placed.get("Pelare K/1");
+  assert.ok(near([column.centre[0], -column.centre[2]], [150 * inch, 50 * inch], 1e-4), `column at ${column.centre}`);
+});
+
+test("an IfcCompositeCurve of IFC4X3 IfcCurveSegments is refused and said, not drawn from its ParentCurve", async () => {
+  const { api, id } = await open("grids-curvesegment-ifc4x3.ifc");
+  const out = readGrids(api, id, W);
+  api.CloseModel(id);
+  assert.deepEqual(out.grids[0].axes.map((a) => a.tag), ["A", "1"]);
+  assert.equal(out.refused.length, 1);
+  assert.equal(out.refused[0].tag, "S");
+  assert.match(out.refused[0].reason, /IfcCurveSegment/);
+});

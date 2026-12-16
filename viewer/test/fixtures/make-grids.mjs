@@ -260,7 +260,61 @@ function ifc4x3() {
   return w.text();
 }
 
+// ------------------------------------------------- composite curves (review N4, N5)
+
+/**
+ * grids-composite-ifc4.ifc: IFC4 in INCHES written as 25.4 MILLI METRE (a conversion-based unit whose factor
+ * has a prefix: 0.0254 m, as web-ifc places it). U "K" is an IfcCompositeCurve of three segments: a line
+ * (0,0)->(100,0), a quarter arc about (100,50) from -90° to 0° to (150,50), and a line written (150,150)->(150,50)
+ * with the segment's SameSense .F., so it runs (150,50)->(150,150). V "1" a line at y = 50. A column at (150, 50).
+ */
+function composite4() {
+  const schema = "IFC4";
+  const w = writer(schema, "grids-composite-ifc4.ifc");
+  const { e, P, D, A3, A2, LP } = w;
+  const mm = e("IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)");
+  const dims = e("IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0)");
+  const inchFactor = e(`IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(25.4),${mm})`);
+  const inch = e(`IFCCONVERSIONBASEDUNIT(${dims},.LENGTHUNIT.,'INCH',${inchFactor})`);
+  const rad = e("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)");
+  const h = head(w, { schema, units: [inch, rad], building: [0, 0, 0], storey: { name: "Plan 1", z: 0 } });
+  const P2 = (x, y) => P(x, y);
+  const poly = (a, b) => e(`IFCPOLYLINE((${P2(...a)},${P2(...b)}))`);
+  const seg = (curve, same = true) => e(`IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,${same ? ".T." : ".F."},${curve})`);
+  const circle = e(`IFCCIRCLE(${A2(P2(100, 50))},50.)`);
+  const quarter = e(`IFCTRIMMEDCURVE(${circle},(IFCPARAMETERVALUE(${f(-Math.PI / 2)})),(IFCPARAMETERVALUE(0.)),.T.,.PARAMETER.)`);
+  const k = e(`IFCCOMPOSITECURVE((${seg(poly([0, 0], [100, 0]))},${seg(quarter)},${seg(poly([150, 150], [150, 50]), false)}),.F.)`);
+  const g1 = grid(w, h, schema, { name: "Sammansatt", placement: LP(h.storeyPl, A3(P(0, 0, 0))), u: [axis(w, "K", k)], v: [axis(w, "1", poly([-10, 50], [160, 50]))] });
+  const column = box(w, h, schema, "IFCCOLUMN", "Pelare K/1", LP(h.storeyPl, A3(P(150, 50, 0))), { x: 10, y: 10, z: 100 });
+  contain(w, h, [g1, column]);
+  return w.text();
+}
+
+/**
+ * grids-curvesegment-ifc4x3.ifc: IFC4X3_ADD2 in metres. U "S" is an IfcCompositeCurve of an IfcCurveSegment (a
+ * placed stretch of a parent curve: Placement, SegmentStart, SegmentLength), which is not read and must be said,
+ * not drawn from its ParentCurve alone. U "A" and V "1" are plain polylines.
+ */
+function curveSegment4x3() {
+  const schema = "IFC4X3_ADD2";
+  const w = writer(schema, "grids-curvesegment-ifc4x3.ifc");
+  const { e, P, A3, A2, LP } = w;
+  const m = e("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)");
+  const rad = e("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)");
+  const h = head(w, { schema, units: [m, rad], building: [0, 0, 0], storey: { name: "Level 1", z: 0 } });
+  const P2 = (x, y) => P(x, y);
+  const poly = (a, b) => e(`IFCPOLYLINE((${P2(...a)},${P2(...b)}))`);
+  const parent = poly([0, 0], [20, 0]);
+  const piece = e(`IFCCURVESEGMENT(.CONTINUOUS.,${A2(P2(5, 0))},IFCLENGTHMEASURE(0.),IFCLENGTHMEASURE(10.),${parent})`);
+  const s = e(`IFCCOMPOSITECURVE((${piece}),.F.)`);
+  const g1 = grid(w, h, schema, { name: "Segment", placement: LP(h.storeyPl, A3(P(0, 0, 0))), u: [axis(w, "S", s), axis(w, "A", poly([0, -2], [0, 12]))], v: [axis(w, "1", poly([-2, 0], [12, 0]))] });
+  contain(w, h, [g1]);
+  return w.text();
+}
+
 writeFileSync(join(here, "grids-ifc2x3.ifc"), ifc2x3());
 writeFileSync(join(here, "grids-ifc4.ifc"), ifc4());
 writeFileSync(join(here, "grids-ifc4x3.ifc"), ifc4x3());
-console.log("wrote grids-ifc2x3.ifc, grids-ifc4.ifc, grids-ifc4x3.ifc");
+writeFileSync(join(here, "grids-composite-ifc4.ifc"), composite4());
+writeFileSync(join(here, "grids-curvesegment-ifc4x3.ifc"), curveSegment4x3());
+console.log("wrote grids-ifc2x3.ifc, grids-ifc4.ifc, grids-ifc4x3.ifc, grids-composite-ifc4.ifc, grids-curvesegment-ifc4x3.ifc");

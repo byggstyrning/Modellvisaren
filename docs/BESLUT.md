@@ -1111,12 +1111,18 @@ is from the same fragments version, `FORMAT` carries it): no grid items, no grid
 IFC at hand (the app, a host with a url or a reader), that one model is converted again; grid items and no IFC (a
 .frag handed over as it is, BESLUT 20), the straight axes fragments stored are drawn (`gridsFromStored`) and the
 console says so and names what fragments left out, and how many grids it stored of how many there are. No grid of a
-model without one costs a conversion. Canary `lib-grids-cache-cases`.
+model without one costs a conversion. **Grids off costs nothing** (review S2): while they are off (the library's
+default) such an entry is put up as it is, with no grid work at all; turning them on (`setShowGrids`, the #) finds
+out then, and converts the IFC again in the background, in the opens' queue, for the grids alone - the model on
+screen stays - and re-caches it. With the # on the rail, its .frag's grid items are counted at once (no conversion),
+so the # shows for a model that has a grid to turn on. Canary `lib-grids-cache-cases`, all four cases, the fallback's
+axis against ours in the scene (2e-8 m), and grids off: no conversion until turned on.
 
 **Copies of one grid count once.** Revit writes one grid per storey, every axis repeated (UK0040208: 11 x 23).
 Grids with the same tags on the same lists and the same axes in plan within 1 mm (`gridCopies`) are one set: with no
 level cut the lowest is drawn, at its own elevation; under a level cut (the Plan cut, a box's top: a clipping plane
-facing down) the copy of the storey in view, the highest at or below the cut (`hiddenCopies`). Grids that are not
+facing down) the copy of the storey in view: the highest at least 1 mm BELOW the cut (`hiddenCopies`), never one the
+cut clips away (review S1: a cut 3 cm under Level 1 had chosen Level 1 and showed no grid). Grids that are not
 copies are all drawn. Decided by the orchestrator for the user (2026-12-16: "decide, do not ask").
 
 **What the schema says and what is done** (IFC2X3, IFC4, IFC4X3_ADD2, checked against IfcOpenShell 0.8.5's
@@ -1154,8 +1160,18 @@ grid with no placement, a 2D absolute placement, a full ring); fragments' stored
 them; `node viewer/tools/grids.mjs <ifc>` matched IfcOpenShell's placement on all 506 axis end points of a real Revit
 model to 0.4 µm.
 
+**Arcs** are cut into chords no further than 2 mm from the true curve (`ARC_SAG_M`), and never fewer than 64 a full
+circle (review N1: 64 alone sagged 1.8 cm at r = 15 m). **Units**: a conversion-based unit's factor is taken in
+its UnitComponent, prefix included (review N4, shared with the annotations: an inch written as 25.4 MILLI METRE is
+0.0254 m), which is how web-ifc places the geometry (checked: such a column at 100 in stood at 2.54 m).
+**Composite axes**: IfcCompositeCurve segments in order, each by its SameSense; an IFC4X3 IfcCurveSegment (a placed
+stretch of its parent) is refused with that reason, not drawn from its ParentCurve (review N5). **Console**:
+fragments' own grid reader warns about every axis it cannot draw on each conversion; those lines are held back in
+the conversion and summed up in one of ours (review N3).
+
 **Shown**: every axis as a teal chain line (readable on both backgrounds; black would follow the theme's inversion
-and blue is the selection's), its tag bold in a circle just past each end, flat in the grid's plane, drawn by the
+and blue is the selection's), its tag bold in a circle just past each end, lying level and reading along world X (an end that another tagged
+axis shares, a radial grid's centre, is left untagged: review N2), drawn by the
 annotations' own drawing (`gridsToViewer` -> `drawAnnotations`) and never asked by a click (no hit), so picking,
 measuring and snapping are untouched. A grid follows its model (hidden, closed) and the section cut (global clipping
 planes).

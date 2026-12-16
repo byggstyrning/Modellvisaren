@@ -271,6 +271,13 @@ export function createViewer(container, options = {}) {
   let showGrids = gridsButton ? (rememberedGrids() ?? options.grids === "on") : false;
   function setGrids(on) {
     showGrids = Boolean(on);
+    if (showGrids) {
+      for (const entry of models.values()) {
+        if (entry.gridsDeferred) {
+          resolveDeferredGrids(entry);
+        }
+      }
+    }
     gridToggle.classList.toggle("on", showGrids);
     gridToggle.setAttribute("aria-pressed", String(showGrids));
     for (const entry of models.values()) {
@@ -310,9 +317,9 @@ export function createViewer(container, options = {}) {
     }
     engine.requestRender();
   }
-  /** The # shows while an open model has a grid (and the host asked for it). */
+  /** The # shows while an open model has a grid, or a cached one whose .frag holds one (and the host asked for it). */
   function refreshGridToggle() {
-    gridToggle.hidden = !gridsButton || ![...models.values()].some((entry) => entry.grids);
+    gridToggle.hidden = !gridsButton || ![...models.values()].some((entry) => entry.grids || entry.gridsDeferred?.items > 0);
   }
   gridToggle.classList.toggle("on", showGrids);
   gridToggle.setAttribute("aria-pressed", String(showGrids));
@@ -756,6 +763,8 @@ export function createViewer(container, options = {}) {
     let loaded = null;
     let annotations = null;
     let from = "ifc";
+    /** Grids off and an entry made before they were read: what it holds is found out when they are turned on. */
+    let deferGrids = false;
     const cached = key && cache ? await cache.get(key).catch((error) => {
       console.warn("cache", error);
       return null;
@@ -764,8 +773,10 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations } = await loadCached(cached, slice, modelId, progress));
         from = "cache";
-        const grids = await gridsOfCached(loaded, annotations, source);
-        if (grids === null) {
+        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source) : DEFER);
+        if (grids === DEFER) {
+          deferGrids = true;
+        } else if (grids === null) {
           // Cached before the grids were read, and it has some: this one model is converted again.
           await engine.dispose(loaded);
           loaded = null;
@@ -788,8 +799,10 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations, bytes: downloaded } = await loadCached(source.fragments, slice, modelId, progress));
         from = "fragments";
-        const grids = await gridsOfCached(loaded, annotations, source);
-        if (grids === null) {
+        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source) : DEFER);
+        if (grids === DEFER) {
+          deferGrids = true;
+        } else if (grids === null) {
           await engine.dispose(loaded);
           loaded = null;
           downloaded = null;
@@ -821,6 +834,17 @@ export function createViewer(container, options = {}) {
     }
     if (!(await show(loaded, name, mine, annotations, id, source))) {
       return null;
+    }
+    if (deferGrids && loaded) {
+      const entry = models.get(loaded.modelId);
+      if (entry) {
+        entry.gridsDeferred = { source, key, slice };
+        // With the # on the rail, whether this model has a grid to turn on (its items: no conversion).
+        if (gridsButton) {
+          entry.gridsDeferred.items = await loaded.storedGrids().then((f) => f.items + f.stored.length, () => 0);
+          refreshGridToggle();
+        }
+      }
     }
     debug.from = from;
     hideProgress();
@@ -973,6 +997,81 @@ export function createViewer(container, options = {}) {
   }
 
   /**
+   * A model's grids on screen: drawn by the annotations' drawing (lines and flat labels),
+   * never picked (no hit), copies of one grid drawn once (chooseGridCopies), what was not
+   * drawn said in the console and by the "grids" event.
+   */
+  function attachGrids(entry, gridData, name, id) {
+    if (gridData?.grids?.length > 0) {
+      entry.grids = drawAnnotations(gridsToViewer(gridData), entry.model, { theme: root.dataset.theme, linesFrom: 0 });
+      entry.grids.group.name = "IfcGrid";
+      entry.grids.group.visible = showGrids && entry.model.shown !== false;
+      engine.scene.add(entry.grids.group);
+      // Copies of one grid (Revit: one per storey) are drawn once (chooseGridCopies).
+      const frame = viewerFrame(1, gridData.coordination ?? undefined);
+      const lift = entry.grids.group.matrixWorld.elements[13];
+      entry.gridSets = gridCopies(gridData).map(({ ids, elevations }) => ({
+        ids, elevations: elevations.map((z) => apply(frame, [0, 0, z])[1] + lift),
+      }));
+      gridCut = undefined;
+      const left = gridData.refused ?? [];
+      if (left.length > 0) {
+        console.warn(`Modellvisaren: ${name}: ${left.length} grid axis/axes not drawn: `
+          + left.map((r) => `${r.tag ? `"${r.tag}"` : r.name ? `grid "${r.name}"` : `#${r.id}`}: ${r.reason}`).join("; "));
+      }
+      emit("grids", { id, grids: gridData.grids.length, refused: left, fallback: gridData.fallback ?? null });
+    }
+    debug.grids = gridData ?? null;
+    entry.gridData = gridData?.grids?.length > 0 ? gridData : null;
+    refreshGridToggle();
+  }
+
+  /** Marks an entry whose grids are found out once they are turned on (openNow, setGrids). */
+  const DEFER = Symbol("defer grids");
+
+  /**
+   * Grids turned on for a model that came from a cache entry made before they were read
+   * (it was put up with grids off, so it cost nothing then): its .frag's grid items say
+   * whether it has any (gridsOfCached); if it has and the IFC is at hand, the IFC is
+   * converted again in the background, in the opens' queue, for the grids alone (the model
+   * on screen stays) and the cache gets the new entry; with no IFC, fragments' stored axes.
+   */
+  async function resolveDeferredGrids(entry) {
+    const deferred = entry.gridsDeferred;
+    entry.gridsDeferred = null;
+    const mine = generation;
+    try {
+      let grids = await gridsOfCached(entry.model, null, deferred.source);
+      if (grids === null) {
+        const task = queue.then(async () => {
+          if (mine !== generation || !models.has(entry.model.modelId)) {
+            return null;
+          }
+          const name = entry.name;
+          const reader = await toReader(deferred.source);
+          const slices = await readSlices(reader, deferred.slice, { onProgress: (share) => showProgress(name, share / 3) });
+          const { bytes, annotations } = await convertInWorker(slices, deferred.slice, (share) => showProgress(name, 1 / 3 + (share * 2) / 3));
+          hideProgress();
+          if (deferred.key && cache && mine === generation) {
+            await Promise.resolve(cache.put(deferred.key, packCache(bytes, annotations))).catch((error) => console.warn("could not cache the model", error));
+          }
+          return annotations?.grids ?? null;
+        });
+        queue = task.catch(() => {});
+        grids = await task;
+      }
+      if (grids && mine === generation && models.has(entry.model.modelId) && !entry.grids) {
+        attachGrids(entry, grids, entry.name, entry.id);
+        gridCut = undefined;
+        engine.requestRender();
+      }
+    } catch (error) {
+      hideProgress();
+      console.warn("Modellvisaren: the grids could not be read", error);
+    }
+  }
+
+  /**
    * Puts a loaded model on screen beside the ones already there, and frames
    * them all. False when a close came while it was being put up.
    */
@@ -994,29 +1093,7 @@ export function createViewer(container, options = {}) {
       });
     }
     debug.annotations = annotations ?? null;
-    // Its grids: drawn by the annotations' drawing (lines and flat labels), never picked (no hit).
-    const gridData = annotations?.grids;
-    if (gridData?.grids?.length > 0) {
-      entry.grids = drawAnnotations(gridsToViewer(gridData), model, { theme: root.dataset.theme, linesFrom: 0 });
-      entry.grids.group.name = "IfcGrid";
-      entry.grids.group.visible = showGrids && model.shown !== false;
-      engine.scene.add(entry.grids.group);
-      // Copies of one grid (Revit: one per storey) are drawn once (chooseGridCopies).
-      const frame = viewerFrame(1, gridData.coordination ?? undefined);
-      const lift = entry.grids.group.matrixWorld.elements[13];
-      entry.gridSets = gridCopies(gridData).map(({ ids, elevations }) => ({
-        ids, elevations: elevations.map((z) => apply(frame, [0, 0, z])[1] + lift),
-      }));
-      gridCut = undefined;
-      const left = gridData.refused ?? [];
-      if (left.length > 0) {
-        console.warn(`Modellvisaren: ${name}: ${left.length} grid axis/axes not drawn: `
-          + left.map((r) => `${r.tag ? `"${r.tag}"` : r.name ? `grid "${r.name}"` : `#${r.id}`}: ${r.reason}`).join("; "));
-      }
-      emit("grids", { id, grids: gridData.grids.length, refused: left, fallback: gridData.fallback ?? null });
-    }
-    debug.grids = gridData ?? null;
-    entry.gridData = gridData?.grids?.length > 0 ? gridData : null;
+    attachGrids(entry, annotations?.grids, name, id);
     refreshGridToggle();
     filter.refresh();
     cloudPanel.refresh();
