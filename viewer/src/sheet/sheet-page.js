@@ -72,7 +72,7 @@ import {
   OPERATORS, classesOf as classFacetsOf, columnOfFacet, fieldLabel, fieldOf, groupsOf, joinUp, lookupCondition, queryOf, splitAt, valueInput, valueOfInput,
   withClass, withCondition,
 } from "./query-edit.js";
-import { ATTRIBUTES, columnKey, formatCell } from "./rows.js";
+import { ATTRIBUTES, FILE_COLUMN, columnKey, formatCell } from "./rows.js";
 import { areaOf, candidates, explain, faceAt, planeFaces, sameWays, trianglesOf, wayOf } from "./measure.js";
 import { createPropsPanel } from "./props-panel.js";
 import { createPopOut } from "./pop-out.js";
@@ -105,7 +105,7 @@ const STATE_KEY = "modellvisaren.sheet.state";
 
 const app = document.getElementById("app");
 app.dataset.theme = query.get("theme") === "light" ? "light" : "dark";
-// In a plain browser the page is a take-off as Solibri lays one out: the model with the picked element's
+// In a plain browser the page is a take-off: the model with the picked element's
 // properties beside it, the table under both (sheet.css .sp-qto). In the app the views stand side by side,
 // as the app's own pane buttons expect; `?layout=app` gives a browser that layout too (the canary checks it there).
 const takeOff = !webview && query.get("layout") !== "app";
@@ -115,6 +115,7 @@ const takeOff = !webview && query.get("layout") !== "app";
 // of IFC files here, and no models of the person's own opened again; malls, filters and layouts are kept as before.
 const embedded = !webview && query.has("embed");
 app.classList.toggle("sp-qto", takeOff);
+app.classList.toggle("sp-embed", embedded);
 app.innerHTML = `
   <section class="sp-pane sp-sheet" style="flex-grow:34">
     <div class="sp-bar">
@@ -133,18 +134,23 @@ app.innerHTML = `
       </div>
       <div class="sp-measure" hidden></div>
     </div>
+    ${takeOff ? `<section class="sp-props" hidden></section>` : ""}
     <div class="sp-hint sp-model-hint">${webview || embedded
       ? (embedded ? t("Välj modeller att öppna.", "Choose models to open.") : t("Öppna en IFC-modell.", "Open an IFC model."))
       : t("Öppna en eller flera IFC-modeller med Öppna IFC…, eller dra hit filerna.", "Open one or more IFC models with Open IFC…, or drag the files here.")}</div>
   </section>
-  ${takeOff ? `<section class="sp-props"></section>` : ""}
   <div class="sp-split" data-split="1"></div>
   <section class="sp-pane sp-table" style="flex-grow:40">
+    <div class="sp-modes" role="tablist">
+      <button type="button" class="sp-mode" data-mode="qto" role="tab" title="${t("Mängdavtagning: tabeller, mallar och export", "Quantity take-off: tables, templates and export")}">QTO</button>
+      <button type="button" class="sp-mode" data-mode="check" role="tab" title="${t("Modellkontroll: en regel i taget, bristerna isolerade i 3D", "Model check: one rule at a time, the failures isolated in 3D")}">Model check</button>
+    </div>
     <div class="sp-tabs" role="tablist" hidden></div>
     <div class="sp-bar">
       ${webview || embedded ? "" : `<button type="button" class="sp-ifc-open" title="${t("Öppna en eller flera IFC-filer. De läggs till de som redan är öppna; filerna kan också dras hit.", "Open one or more IFC files. They are added to those already open; the files can be dragged here too.")}">${t("Öppna IFC…", "Open IFC…")}</button>
       <input type="file" class="sp-ifc-file" accept=".ifc" multiple hidden />
       <button type="button" class="sp-ifc-close" title="${t("Stäng alla modeller", "Close every model")}" disabled>${t("Stäng", "Close")}</button>`}
+      <button type="button" class="sp-models-open" hidden title="${t("Modellerna som är öppna: slå på och av var och en i 3D", "The models open: turn each on and off in 3D")}"></button>
       <select class="sp-class" title="${t("IFC-klass", "IFC class")}"></select>
       <button type="button" class="sp-filter-open" hidden title="${t("Filter: vilka element som är tabellens rader. Bygg det med knappar eller dra hit egenskaper; det sparas för klassen, eller mallen", "Filter: which elements are the table's rows. Build it with buttons or drag properties here; it is kept for the class, or the template")}">${t("Filter", "Filter")}</button>
       <button type="button" class="sp-global-open" title="${t("Globalt filter: det som det väljer döljs överallt - i varje tabell, mall och kontroll, och i 3D (t.ex. BIP · OP_Skuggobjekt = Yes)", "Global filter: what it selects is hidden everywhere - in every table, template and check, and in 3D (e.g. BIP · OP_Skuggobjekt = Yes)")}">${t("Globalt filter", "Global filter")}</button>
@@ -158,7 +164,7 @@ app.innerHTML = `
       <button type="button" class="sp-mall-remove" hidden title="${t("Ta bort mallen ur listan", "Remove the template from the list")}">${t("Ta bort mall", "Remove template")}</button>
       <button type="button" class="sp-lookup-open" title="${t("Uppslagstabeller: slå upp ett värde i modellen (t.ex. BIP · BSABe) i bipkoder.se eller en egen tabell (BSAB …) och få kolumner med vad det betyder, först i tabellen", "Lookup tables: look a value of the model (e.g. BIP · BSABe) up in bipkoder.se or a table of your own (BSAB …) and get columns with what it means, first in the table")}">${t("Uppslag", "Lookups")}</button>
       <input type="file" class="sp-lookup-file" accept=".xlsx" hidden />
-      <button type="button" class="sp-mall-open" title="${t("Öppna en eller flera mallar (Template *.xlsx, en tabell som exporterats härifrån, eller Solibris ITO-mallar *.ito): tabellen ställs upp som den säger - frågan, kolumnerna, grupperingen och formaten - och följer med när den exporteras. Varje mall blir en flik och finns kvar för nästa modell.", "Open one or more templates (Template *.xlsx, a table exported from here, or Solibri's ITO templates *.ito): the table is set up as it says - the query, the columns, the grouping and the formats - and they go with it when it is exported. Every template becomes a tab and stays for the next model.")}">${t("Mall…", "Template…")}</button>
+      <button type="button" class="sp-mall-open" title="${t("Öppna en eller flera mallar (Template *.xlsx, eller en tabell som exporterats härifrån): tabellen ställs upp som den säger - frågan, kolumnerna, grupperingen och formaten - och följer med när den exporteras. Varje mall blir en flik och finns kvar för nästa modell.", "Open one or more templates (Template *.xlsx, or a table exported from here): the table is set up as it says - the query, the columns, the grouping and the formats - and they go with it when it is exported. Every template becomes a tab and stays for the next model.")}">${t("Mall…", "Template…")}</button>
       <input type="file" class="sp-mall-file" accept=".xlsx,.ito" multiple hidden />
       <select class="sp-export" title="${t("Skriv ut tabellen som den är uppställd (kolumner och gruppering), eller dess mall: frågan och kolumnernas typ och IfcCSV-attribut, utan värden, som tabellen byggs ur en IFC-fil med", "Write the table out as it is set up (columns and grouping), or its template: the query and the columns' types and IfcCSV attributes, without values, which the table is made from an IFC file with")}">
         <option value="">${t("Exportera…", "Export…")}</option>
@@ -176,10 +182,18 @@ app.innerHTML = `
       <div class="sp-filter-head"><span class="sp-filter-title"></span><span class="sp-grow"></span><button type="button" class="sp-filter-shut" title="${t("Stäng", "Close")}">×</button></div>
       <div class="sp-fb-wrap"><div class="sp-fb"></div><button type="button" class="sp-filter-apply" title="${t("Använd filtret på tabellen", "Apply the filter to the table")}">${t("Använd", "Apply")}</button></div>
       <div class="sp-filter-ways" hidden></div>
-      <div class="sp-filter-notes" hidden></div>
       <label class="sp-filter-label">${t("Frågan (IfcOpenShells selector, som mallens B1)", "The query (IfcOpenShell's selector, as the template's B1)")}</label>
       <textarea class="sp-filter-text" rows="2" spellcheck="false"></textarea>
-      <div class="sp-filter-actions"><span class="sp-filter-error"></span><span class="sp-grow"></span><button type="button" class="sp-filter-clear" hidden title="${t("Ta bort klassens filter: alla dess element igen", "Take the class's filter away: all its elements again")}">${t("Rensa filter", "Clear filter")}</button></div>
+      <div class="sp-filter-actions"><span class="sp-filter-error"></span><span class="sp-grow"></span><button type="button" class="sp-filter-save" hidden title="${t("Spara det globala filtret: för alla i projektet, eller bara för dig", "Save the global filter: for everyone in the project, or just for you")}">${t("Spara…", "Save…")}</button><button type="button" class="sp-filter-clear" hidden title="${t("Ta bort klassens filter: alla dess element igen", "Take the class's filter away: all its elements again")}">${t("Rensa filter", "Clear filter")}</button></div>
+    </div>
+    <div class="sp-save-ask" hidden>
+      <strong>${t("Spara det globala filtret", "Save the global filter")}</strong>
+      <span class="sp-save-who"></span>
+      <div class="sp-save-buttons">
+        <button type="button" class="sp-save-all">${t("Ja, för alla i projektet", "Yes, for everyone in the project")}</button>
+        <button type="button" class="sp-save-me">${t("Bara för mig", "Just for me")}</button>
+        <button type="button" class="sp-save-cancel">${t("Avbryt", "Cancel")}</button>
+      </div>
     </div>
     <div class="sp-bar sp-pickbar" hidden>
       <span class="sp-pick"></span>
@@ -205,7 +219,7 @@ const $ = (selector) => app.querySelector(selector)
  */
 /**
  * What every installation starts with (user, 2026-12-02): the standard malls
- * (standard-malls.js, the Solibri templates) as tabs, and the shadow objects
+ * (standard-malls.js) as tabs, and the shadow objects
  * hidden by the global filter. Each can be changed or taken away; a standard
  * mall taken away is there to add again under + Mall.
  */
@@ -213,8 +227,18 @@ const DEFAULT_GLOBAL_FILTER = 'BIP.OP_Skuggobjekt = "Yes"';
 const standardMalls = () => Object.fromEntries(STANDARD_MALLS.map((mall) => [`${MALL}${mall.name}`, structuredClone(mall)]));
 let kept = {
   class: null, onlySheet: true, checked: [], layouts: {}, split: null, malls: standardMalls(), standardMalls: true,
-  lookups: defaultLookups(), rules: keptRules(undefined), globalFilter: DEFAULT_GLOBAL_FILTER,
+  lookups: defaultLookups(), rules: keptRules(undefined), globalFilter: DEFAULT_GLOBAL_FILTER, places: keptPlaces(undefined),
 };
+
+/**
+ * Plats (table.js): the columns, by name, that say where an element is, and
+ * whether the table groups on them - at first Husdel, Våning and
+ * OP_Ombyggnadsdel, on (user, 2026-12-03).
+ */
+function keptPlaces(value) {
+  const names = Array.isArray(value?.names) ? value.names.filter((name) => typeof name === "string") : ["Husdel", "Våning", "OP_Ombyggnadsdel"];
+  return { names, on: value?.on !== false };
+}
 
 /**
  * The lookups kept (lookup.js) as they can be used: those whole, and
@@ -224,6 +248,13 @@ function keptLookups(value) {
   const list = Array.isArray(value) ? value.filter(isLookup) : [];
   return list.some((one) => one.builtin === "bip") ? list : [...defaultLookups(), ...list];
 }
+/**
+ * The project's own global filter, as the app gives it in a `project` message:
+ * `{ globalFilter, mayShare, by }` (null till then, and out of a project).
+ */
+let projectFilter = null;
+/** The query being saved for everyone in the project, till the app says it is: null when none is. */
+let sharing = null;
 let checked = new Set();
 /** Hidden with the eye: for this session only, like a filter. */
 let hidden = new Set();
@@ -268,7 +299,14 @@ function restore(value) {
   if (!value || typeof value !== "object") {
     return;
   }
-  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls: { ...(value.malls ?? {}) }, lookups: keptLookups(value.lookups), rules: keptRules(value.rules), globalFilter: typeof value.globalFilter === "string" ? value.globalFilter : DEFAULT_GLOBAL_FILTER };
+  // A mall is kept without what was said of a Solibri template it came from (user, 2026-12-03: "strunta i solibrireservationer").
+  const malls = Object.fromEntries(Object.entries(value.malls ?? {}).map(([key, { notes, ...mall }]) => [key, mall]));
+  kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls, lookups: keptLookups(value.lookups), rules: keptRules(value.rules), globalFilter: typeof value.globalFilter === "string" ? value.globalFilter : DEFAULT_GLOBAL_FILTER, places: keptPlaces(value.places) };
+  // globalFilterOwn: the global filter is the person's own, not the project's. Kept before there was a project
+  // filter: own when it is not the default.
+  if (typeof value.globalFilterOwn !== "boolean") {
+    kept.globalFilterOwn = typeof value.globalFilter === "string" && value.globalFilter !== DEFAULT_GLOBAL_FILTER;
+  }
   if (value.standardMalls !== true) {
     // Kept before there were standard malls: they are added, beside the person's own (which win on a name).
     kept.malls = { ...standardMalls(), ...kept.malls };
@@ -281,6 +319,7 @@ function restore(value) {
   applyQtoSplit();
   renderTabs();
   table.setClassifications(kept.classify ?? {});
+  table.setPlaces(kept.places);
   if (Array.isArray(kept.split) && kept.split.length === 3) {
     panes.forEach((pane, i) => {
       pane.style.flexGrow = String(kept.split[i]);
@@ -315,6 +354,8 @@ function localModels() {
     return [];
   }
 }
+/** The cache key of each IFC opened from the disk, by its model id, so that the one removed is forgotten too. */
+const localKeys = new Map();
 function keepLocalModels(list) {
   try {
     localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
@@ -393,6 +434,11 @@ const table = createTable(document.getElementById("table"), {
     hideRows(guids, off);
   },
   // Klassificera (table.js classifyRows): kept for every table, as a column is the same in each.
+  onPlaces(places) {
+    kept.places = keptPlaces(places);
+    save();
+    describe();
+  },
   onClassify(classify) {
     kept.classify = classify;
     save();
@@ -416,6 +462,7 @@ const table = createTable(document.getElementById("table"), {
       `The table has no column ${nameOfKey(key)}: choose a class that has it, or the whole building.`));
   },
 });
+table.setPlaces(kept.places);
 /** The picked element's properties, to drag onto the table (props-panel.js); in a plain browser only. */
 const props = !takeOff ? null : createPropsPanel($(".sp-props"), {
   t,
@@ -457,6 +504,12 @@ function showProps(guid) {
   if (!row) {
     props.clear();
     return;
+  }
+  // With several models open the element says which it is in, to be dragged to a filter as the table's Modell column is.
+  const fileKey = columnKey(ATTRIBUTES, FILE_COLUMN);
+  if (viewer.getModels().length > 1 && row.file && !columns.some((c) => c.key === fileKey)) {
+    columns = [...columns, { key: fileKey, group: ATTRIBUTES, name: FILE_COLUMN }];
+    row = { ...row, values: { ...row.values, [fileKey]: [...new Set(row.files ?? [row.file])].join(", ") } };
   }
   propsColumns = columns;
   const value = (name) => row.values[columns.find((c) => c.group === "Attribut" && c.name === name)?.key];
@@ -726,6 +779,7 @@ function refreshClasses() {
   if ($(".sp-ifc-close")) {
     $(".sp-ifc-close").disabled = viewer.getModels().length === 0 && opening === 0;
   }
+  refreshModelsButton();
   const found = classes.find((c) => c.key === wanted) ?? classes[0];
   select.value = found ? found.key : "";
   if (found && (found.key !== current.key || found.count !== current.count)) {
@@ -795,6 +849,10 @@ async function readClass(found) {
     mall,
   };
   kept.class = found.key;
+  if (!checking) {
+    // The QTO mode goes back to this tab, a mall's or a class's.
+    kept.lastQto = found.key;
+  }
   if (!mall && !checking) {
     // The tab of the classes goes back to this one.
     kept.lastClass = found.key;
@@ -845,7 +903,7 @@ async function readClass(found) {
   current.globalError = global.error;
   let layout = kept.layouts[found.key] ?? (whole ? wholeLayout(built.columns, built.rows) : undefined);
   if (checking) {
-    current.check = { all: built.rows, drawn: [], columns: built.columns, ctx: globalCtx, results: [], rule: null, onlyFails: false };
+    current.check = { all: built.rows, drawn: [], columns: built.columns, ctx: globalCtx, results: [], rule: kept.checkRule ?? null, onlyFails: kept.checkOnlyFails !== false };
     await showCheck();
     return;
   }
@@ -947,7 +1005,8 @@ function roomsOfBox() {
  */
 async function showModel() {
   // The model check draws every element it checked, those that fail in red (applyStates); or only those, as chosen.
-  const drawn = current.check && !current.check.onlyFails ? current.check.drawn : listed();
+  // A rule with no failures draws everything it checked, isolated or not: nothing would be left to see.
+  const drawn = current.check && (!current.check.onlyFails || current.rows.length === 0) ? current.check.drawn : listed();
   const guids = current.key ? drawn.filter((row) => !hidden.has(row.guid)).map((row) => row.guid) : null;
   const rooms = roomsOfBox();
   const around = rooms.length > 0;
@@ -1054,9 +1113,8 @@ function say(text, title = "") {
 async function openMall(file, select = true) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    // Solibri's take-off templates (ito.js): what of them cannot be followed here is said, and kept with the mall.
+    // An .ito (ito.js) is read for its query and columns; what it had beyond them is let go.
     const mall = /\.ito$/i.test(file.name) ? await readIto(bytes, file.name, t) : await readMall(bytes, file.name, t);
-    const notes = mall.notes ?? [];
     const parsed = readQuery(mall.query);
     const unread = unreadOf(parsed);
     if (unread.length > 0) {
@@ -1066,10 +1124,10 @@ async function openMall(file, select = true) {
       ));
     }
     const key = `${MALL}${mall.name}`;
-    kept.malls = { ...kept.malls, [key]: { name: mall.name, query: mall.query, columns: mall.columns, ...(notes.length > 0 ? { notes } : {}) } };
+    kept.malls = { ...kept.malls, [key]: { name: mall.name, query: mall.query, columns: mall.columns } };
     delete kept.layouts[key];
-    const detail = [mall.query, ...notes].join("\n");
-    const left = notes.length > 0 ? t(` (${notes.length} saker i Solibri-mallen kan inte följas här, se fliken)`, ` (${notes.length} things in the Solibri template cannot be followed here, see the tab)`) : "";
+    const detail = mall.query;
+    const left = "";
     if (!select) {
       save();
       renderTabs();
@@ -1131,35 +1189,31 @@ function removeMall(key = current.mall ? current.key : null) {
 }
 
 /**
- * The malls as tabs over the table, as Solibri's take-off has its
- * definitions: the classes first (the table as chosen in the list), then
- * each mall by name. A tab says the mall's query, and what of a Solibri
- * template could not be followed here, in its hover; its cross takes the
- * mall out. Always there, with a + at the end that opens malls, so that
+ * The malls as tabs over the table: the classes first (the table as chosen
+ * in the list), then each mall by name. A tab says the mall's query in its
+ * hover; its cross takes the mall out. Always there, with a + at the end that opens malls, so that
  * the way to them is seen before there are any (user, 2026-11-16).
  */
 function renderTabs() {
   const bar = $(".sp-tabs");
   const malls = Object.entries(kept.malls ?? {}).sort(([, a], [, b]) => a.name.localeCompare(b.name, "sv"));
-  bar.hidden = false;
-  const onMall = Boolean(kept.malls[current.key ?? kept.class]) || (current.key ?? kept.class) === CHECK;
+  const checking = (current.key ?? kept.class) === CHECK;
+  // The mode switch over the tabs: QTO (the classes and the malls) or the model check, which has no tabs of its own.
+  app.classList.toggle("sp-mode-check", checking);
+  for (const button of app.querySelectorAll(".sp-mode")) {
+    const on = (button.dataset.mode === "check") === checking;
+    button.classList.toggle("sp-mode-on", on);
+    button.setAttribute("aria-selected", String(on));
+  }
+  bar.hidden = checking;
+  const onMall = Boolean(kept.malls[current.key ?? kept.class]) || checking;
   const tab = (key, label, title, on, removable) => `<span class="sp-tab${on ? " sp-tab-on" : ""}" role="tab" aria-selected="${on}" data-tab="${escapeHtml(key)}" title="${escapeHtml(title)}">`
     + `<span class="sp-tab-name">${escapeHtml(label)}</span>`
     + (removable ? `<button type="button" class="sp-tab-close" data-tab-close="${escapeHtml(key)}" title="${t("Ta bort mallen", "Remove the template")}">×</button>` : "")
     + "</span>";
   bar.innerHTML = tab("", t("Klasser", "Classes"), t("Tabellen som den väljs i listan: en klass, eller hela byggnaden", "The table as chosen in the list: a class, or the whole building"), !onMall, false)
-    + (() => {
-      const fails = current.check ? new Set(current.check.results.flatMap((r) => r.failing.map((row) => row.guid))).size : null;
-      const label = t("Modellkontroll", "Model check") + (fails === null ? "" : ` (${fails})`);
-      return tab(CHECK, label, t("Regler för vad modellen ska ha: det som saknas listas och färgas rött i 3D", "Rules for what the model must have: what is missing is listed and coloured red in 3D"), (current.key ?? kept.class) === CHECK, false)
-        .replace('<span class="sp-tab-name">', '<span class="sp-tab-check" aria-hidden="true">✓</span><span class="sp-tab-name">');
-    })()
-    + malls.map(([key, mall]) => {
-      const warn = mall.notes?.length > 0 ? `<span class="sp-tab-warn" aria-hidden="true">!</span>` : "";
-      const title = [mall.name, mall.query, ...(mall.notes ?? []).map((note) => `• ${note}`)].join("\n");
-      return tab(key, mall.name, title, (current.key ?? kept.class) === key, true).replace('<span class="sp-tab-name">', `${warn}<span class="sp-tab-name">`);
-    }).join("")
-    + `<button type="button" class="sp-tab-add" title="${t("Mallar: standardmallarna, en mallfil (Template *.xlsx eller Solibris ITO *.ito), eller spara tabellen som den är uppställd som en mall", "Templates: the standard ones, a template file (Template *.xlsx or Solibri's ITO *.ito), or save the table as it is set up as a template")}">+${malls.length === 0 ? ` ${t("Mall", "Template")}` : ""}</button>`;
+    + malls.map(([key, mall]) => tab(key, mall.name, `${mall.name}\n${mall.query}`, (current.key ?? kept.class) === key, true)).join("")
+    + `<button type="button" class="sp-tab-add" title="${t("Mallar: standardmallarna, en mallfil (.xlsx), eller spara tabellen som den är uppställd som en mall", "Templates: the standard ones, a template file (.xlsx), or save the table as it is set up as a template")}">+${malls.length === 0 ? ` ${t("Mall", "Template")}` : ""}</button>`;
 }
 
 /** What a comparison of the query says, in words. */
@@ -1202,8 +1256,8 @@ function facetWords(facet) {
 
 /**
  * The filter of the mall on screen, read out: each way into the table (the
- * query's parts between "+") as its class and conditions, what of a Solibri
- * template was left out, and the query itself to be changed. Changed, the
+ * query's parts between "+") as its class and conditions, and the query
+ * itself to be changed. Changed, the
  * mall is kept with its new query and the table read again.
  */
 /**
@@ -1212,26 +1266,26 @@ function facetWords(facet) {
  * "skapa ett filter snabbt ... även om jag inte jobbar i en mall"), kept in
  * `kept.filters` by the class's key. Without one it is the class itself
  * (`base`: IfcWall), or nothing for the whole building, and filters nothing.
- * `{ kind, name, query, base, notes }`, or null where there is no table.
+ * `{ kind, name, query, base }`, or null where there is no table.
  */
 function filterOf(key) {
   if (!key) {
     return null;
   }
   if (key === GLOBAL) {
-    return { kind: "global", name: t("Globalt filter (döljs överallt)", "Global filter (hidden everywhere)"), query: kept.globalFilter ?? "", base: "", notes: [] };
+    return { kind: "global", name: t("Globalt filter (döljs överallt)", "Global filter (hidden everywhere)"), query: kept.globalFilter ?? "", base: "" };
   }
   if (key.startsWith(RULE)) {
     const rule = kept.rules.find((one) => one.id === key.slice(RULE.length));
-    return rule ? { kind: "rule", name: t(`Regel · ${rule.name}`, `Rule · ${rule.name}`), query: rule.query, base: "", notes: [], rule } : null;
+    return rule ? { kind: "rule", name: t(`Regel · ${rule.name}`, `Rule · ${rule.name}`), query: rule.query, base: "", rule } : null;
   }
   const mall = kept.malls[key];
   if (mall) {
-    return { kind: "mall", name: mall.name, query: mall.query, base: "", notes: mall.notes };
+    return { kind: "mall", name: mall.name, query: mall.query, base: "" };
   }
   const found = choices().find((c) => c.key === key);
   const base = key === WHOLE || !found ? "" : found.name;
-  return { kind: "class", name: found?.name ?? current.name, query: kept.filters?.[key] ?? base, base, notes: [] };
+  return { kind: "class", name: found?.name ?? current.name, query: kept.filters?.[key] ?? base, base };
 }
 
 function renderFilter(key = current.key) {
@@ -1244,6 +1298,11 @@ function renderFilter(key = current.key) {
   panel.dataset.key = key;
   $(".sp-filter-title").textContent = mall.kind === "global" || mall.kind === "rule" ? mall.name : t(`Filter · ${mall.name}`, `Filter · ${mall.name}`);
   $(".sp-filter-clear").hidden = mall.kind === "global" ? !kept.globalFilter : mall.kind !== "class" || !kept.filters?.[key];
+  // Spara… only on the global filter, and only in a project (the app gave its filter).
+  $(".sp-filter-save").hidden = mall.kind !== "global" || !projectFilter;
+  if (mall.kind !== "global") {
+    $(".sp-save-ask").hidden = true;
+  }
   let ways = "";
   try {
     const parsed = readQuery(mall.query);
@@ -1258,14 +1317,10 @@ function renderFilter(key = current.key) {
     ways = `<div class="sp-filter-row">${escapeHtml(String(error?.message ?? error))}</div>`;
   }
   $(".sp-filter-ways").innerHTML = ways;
-  const notes = $(".sp-filter-notes");
-  notes.hidden = !(mall.notes?.length > 0);
-  notes.innerHTML = mall.notes?.length > 0
-    ? `<div class="sp-filter-kind">${t("Utelämnat ur Solibri-mallen", "Left out of the Solibri template")}</div><ul>${mall.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join("")}</ul>`
-    : "";
   $(".sp-filter-text").value = mall.query;
   $(".sp-filter-error").textContent = "";
   $(".sp-filter-apply").classList.remove("tb-primary");
+  fbOpen = null;
   renderBuilder();
 }
 
@@ -1281,6 +1336,38 @@ function renderFilter(key = current.key) {
  * can be changed: the builder writes the text, and the text read again draws
  * the builder. Använd applies it, as before.
  */
+/**
+ * The groups open to be changed, by index; the rest are a line each - their
+ * classes and conditions said in one row - that a click opens (user,
+ * 2026-12-03: "varje regel visas på en rad ... klicka ut en meny om man vill
+ * ändra något"). null: not decided yet for the filter shown, and the empty
+ * groups are opened when it is drawn.
+ */
+let fbOpen = null;
+
+/** The open groups from `from` on moved `by` places: a group came in or went before them. */
+function shiftOpen(from, by) {
+  fbOpen = new Set([...(fbOpen ?? [])].flatMap((g) => (g < from ? [g] : g + by >= from ? [g + by] : [])));
+}
+
+/** A group in one line: its classes, then its conditions, "och" between them. */
+function groupLine(group) {
+  const classes = group.facets.filter((facet) => facet.kind === "entity")
+    .map((facet) => `<span class="sp-fb-sum-class${facet.not ? " sp-fb-not" : ""}">${facet.not ? t("inte ", "not ") : ""}${escapeHtml(facet.cls)}</span>`);
+  const conditions = group.facets.filter((facet) => facet.kind !== "entity").map((facet) => {
+    if (!("cmp" in facet)) {
+      return `<span class="sp-fb-sum-cond">${escapeHtml(fieldLabel(facet))} <span class="tb-muted">${escapeHtml(facet.guid ?? "")}</span></span>`;
+    }
+    const op = OPERATORS.find((o) => o.cmp === facet.cmp);
+    const value = valueInput(facet.value);
+    return `<span class="sp-fb-sum-cond">${escapeHtml(fieldLabel(facet))} <span class="sp-fb-sum-op">${escapeHtml(op ? t(op.sv, op.en) : facet.cmp)}</span> <b>${escapeHtml(value === "" ? "…" : value)}</b></span>`;
+  });
+  if (classes.length === 0 && conditions.length === 0) {
+    return `<span class="tb-muted">${t("Tom grupp: klicka för att välja", "Empty group: click to choose")}</span>`;
+  }
+  return [classes.join(` <span class="sp-fb-sum-op">/</span> `), ...conditions].filter(Boolean).join(` <span class="sp-fb-sum-and">${t("och", "and")}</span> `);
+}
+
 function renderBuilder() {
   const box = $(".sp-fb");
   const ways = $(".sp-filter-ways");
@@ -1307,7 +1394,18 @@ function renderBuilder() {
   ];
   const ops = (cmp) => OPERATORS.map((o) => `<option value="${escapeHtml(o.cmp)}"${o.cmp === cmp ? " selected" : ""}>${escapeHtml(t(o.sv, o.en))}</option>`).join("");
   let lists = "";
+  if (fbOpen === null) {
+    fbOpen = new Set(groups.flatMap((group, g) => (group.facets.length === 0 ? [g] : [])));
+  }
   box.innerHTML = groups.map((group, g) => {
+    const or = g > 0 ? `<button type="button" class="sp-fb-or" data-join="${g}" title="${t("Det ena eller det andra. Klicka för OCH: villkoren läggs ihop med gruppen ovan och måste båda gälla", "One or the other. Click for AND: the conditions join the group above and must both hold")}">${t("eller", "or")}</button>` : "";
+    if (!fbOpen.has(g)) {
+      return `${or}<div class="sp-fb-group sp-fb-line" data-g="${g}" data-open-group title="${t("Klicka för att ändra", "Click to change")}">
+        <span class="sp-fb-sum">${groupLine(group)}</span>
+        <span class="sp-fb-edit" aria-hidden="true">✎</span>
+        ${groups.length > 1 ? `<button type="button" data-remove-group title="${t("Ta bort gruppen", "Remove the group")}">×</button>` : ""}
+      </div>`;
+    }
     const chips = group.facets.map((facet, f) => (facet.kind === "entity"
       ? `<span class="sp-fb-chip${facet.not ? " sp-fb-not" : ""}" data-f="${f}">${facet.not ? t("inte ", "not ") : ""}${escapeHtml(facet.cls)}<button type="button" data-remove-facet title="${t("Ta bort", "Remove")}">×</button></span>` : "")).join("");
     const rows = group.facets.map((facet, f) => {
@@ -1343,10 +1441,12 @@ function renderBuilder() {
         <button type="button" data-remove-facet title="${t("Ta bort villkoret", "Remove the condition")}">×</button>
       </div>`;
     }).join("");
-    return `${g > 0 ? `<button type="button" class="sp-fb-or" data-join="${g}" title="${t("Det ena eller det andra. Klicka för OCH: villkoren läggs ihop med gruppen ovan och måste båda gälla", "One or the other. Click for AND: the conditions join the group above and must both hold")}">${t("eller", "or")}</button>` : ""}<div class="sp-fb-group" data-g="${g}">
+    return `${or}<div class="sp-fb-group sp-fb-opened" data-g="${g}">
       <div class="sp-fb-classes"><span class="sp-fb-label">${t("Klass", "Class")}</span>${chips}
         <select data-add-class><option value="">${t("+ klass…", "+ class…")}</option>${classes.map((c) => `<option>${escapeHtml(c)}</option>`).join("")}<option value="IfcElement">IfcElement (${t("alla", "all")})</option></select>
-        ${groups.length > 1 ? `<span class="tb-grow"></span><button type="button" class="sp-fb-drop-group" data-remove-group title="${t("Ta bort gruppen", "Remove the group")}">${t("Ta bort gruppen", "Remove the group")}</button>` : ""}
+        <span class="tb-grow"></span>
+        ${groups.length > 1 ? `<button type="button" class="sp-fb-drop-group" data-remove-group title="${t("Ta bort gruppen", "Remove the group")}">${t("Ta bort gruppen", "Remove the group")}</button>` : ""}
+        <button type="button" class="sp-fb-drop-group" data-close-group title="${t("Fäll ihop till en rad", "Fold to one line")}">${t("Klar", "Done")}</button>
       </div>
       ${rows}
       <div class="sp-fb-add"><select data-add-field><option value="">${t("+ villkor…", "+ condition…")}</option>${fields.map((c) => `<option value="${escapeHtml(c.key)}">${escapeHtml(`${c.group} · ${c.name}`)}</option>`).join("")}</select>
@@ -1413,7 +1513,14 @@ function addCondition(g, key, given) {
     $(".sp-filter-error").textContent = made.error;
     return;
   }
+  const before = builderGroups().length;
   const { groups, at } = withCondition(builderGroups(), g, made.facet);
+  // The group the condition went into is opened, its value to be written.
+  if (groups.length > before) {
+    shiftOpen(at, groups.length - before);
+  }
+  fbOpen = fbOpen ?? new Set();
+  fbOpen.add(at);
   builderChanged(groups);
   if (made.said) {
     $(".sp-filter-error").textContent = made.said;
@@ -1516,20 +1623,40 @@ $(".sp-fb").addEventListener("click", (event) => {
   const groups = builderGroups();
   const g = Number(target?.closest("[data-g]")?.dataset.g ?? -1);
   if (target?.closest("[data-split]")) {
-    // OCH -> ELLER: the group parted at this condition.
+    // OCH -> ELLER: the group parted at this condition; both halves open.
+    shiftOpen(g + 1, 1);
+    fbOpen.add(g + 1);
     builderChanged(splitAt(groups, g, Number(target.closest("[data-f]").dataset.f)));
   } else if (target?.closest("[data-join]")) {
-    // ELLER -> OCH: the group's conditions joined to the one above.
-    builderChanged(joinUp(groups, Number(target.closest("[data-join]").dataset.join)));
+    // ELLER -> OCH: the group's conditions joined to the one above, which is open to show it.
+    const at = Number(target.closest("[data-join]").dataset.join);
+    const was = fbOpen?.has(at);
+    shiftOpen(at + 1, -1);
+    fbOpen.delete(at);
+    if (was) {
+      fbOpen.add(at - 1);
+    }
+    builderChanged(joinUp(groups, at));
   } else if (target?.closest("[data-remove-facet]")) {
     groups[g].facets.splice(Number(target.closest("[data-f]").dataset.f), 1);
     builderChanged(groups);
   } else if (target?.closest("[data-remove-group]")) {
     groups.splice(g, 1);
+    fbOpen?.delete(g);
+    shiftOpen(g + 1, -1);
     builderChanged(groups);
+  } else if (target?.closest("[data-close-group]")) {
+    fbOpen?.delete(g);
+    renderBuilder();
+  } else if (target?.closest("[data-open-group]")) {
+    fbOpen = fbOpen ?? new Set();
+    fbOpen.add(g);
+    renderBuilder();
   } else if (target?.closest("[data-add-group]")) {
     // A new group starts with the first group's classes: "or" is most often another condition on the same things.
     groups.push({ facets: classFacetsOf(groups[0] ?? { facets: [] }).map((facet) => ({ ...facet })) });
+    fbOpen = fbOpen ?? new Set();
+    fbOpen.add(groups.length - 1);
     builderChanged(groups);
   }
 });
@@ -1597,6 +1724,8 @@ async function applyFilter() {
   if (mall.kind === "global" || mall.kind === "rule") {
     if (mall.kind === "global") {
       kept.globalFilter = text;
+      // Edited here, it is the person's own: the project's no longer replaces it.
+      kept.globalFilterOwn = true;
     } else {
       kept.rules = kept.rules.map((rule) => (rule.id === mall.rule.id ? { ...rule, query: text } : rule));
     }
@@ -1657,20 +1786,26 @@ async function applyFilter() {
 const CHECK_COLUMN = columnKey("Kontroll", "Brister");
 
 /**
- * The model check's tab (check.js), its rows read (readClass): the rules that
- * are on run over every element, and the table made of those that fail - one
- * rule's, where one is chosen in the panel, else any rule's - with a column
- * saying which rules each fails, grouped on it. The model draws every element
- * checked, the failing ones red (applyStates), or only those.
+ * The model check (the Model check mode, check.js), its rows read (readClass):
+ * every rule run over every element, and the table made of the elements that
+ * fail the one rule chosen in the panel (the first, where none is), with a
+ * column saying which rules each fails, grouped on it. The model draws every
+ * element the rule checked, the failing ones red (applyStates), or isolates
+ * the failures.
  */
 async function showCheck() {
   const check = current.check;
   if (!check) {
     return;
   }
-  check.results = checkRules(kept.rules, check.all, check.ctx);
-  if (check.rule && !check.results.some((r) => r.rule.id === check.rule)) {
-    check.rule = null;
+  // Every rule is run, one at a time is shown: the one chosen, else the first. It is kept for the next time.
+  check.results = checkRules(kept.rules.map((rule) => ({ ...rule, on: true })), check.all, check.ctx);
+  if (!check.results.some((r) => r.rule.id === check.rule)) {
+    check.rule = check.results[0]?.rule.id ?? null;
+  }
+  if (kept.checkRule !== check.rule) {
+    kept.checkRule = check.rule;
+    save();
   }
   const failures = failuresOf(check.results, check.rule);
   const checkedRows = new Set(check.results.filter((r) => !check.rule || r.rule.id === check.rule).flatMap((r) => r.checked));
@@ -1695,7 +1830,10 @@ async function showCheck() {
 /** The columns a rule can be made on: what the query can ask for (query-edit.js fieldOf), but the class. */
 const ruleFields = () => table.allColumns.filter((c) => fieldOf(c) && fieldOf(c).kind !== "entity");
 
-/** The check's panel: its rules, each with what it found; one clicked is the table's. */
+/**
+ * The check's panel: a button for each rule, with what it found, and under them the rule chosen - its name and
+ * query to change, what it found in words, and whether only its failures are drawn in 3D.
+ */
 function renderCheck() {
   const box = $(".sp-check");
   const check = current.check;
@@ -1704,40 +1842,51 @@ function renderCheck() {
     return;
   }
   box.hidden = false;
-  const failingAll = new Set(check.results.flatMap((r) => r.failing.map((row) => row.guid))).size;
   const resultOf = new Map(check.results.map((r) => [r.rule.id, r]));
   const number = (n) => n.toLocaleString("sv-SE");
-  const rules = kept.rules.map((rule) => {
-    const result = resultOf.get(rule.id);
-    let verdict;
-    if (!rule.on) {
-      verdict = `<span class="sp-rule-result sp-rule-idle">${t("av", "off")}</span>`;
-    } else if (result?.error) {
-      verdict = `<span class="sp-rule-result sp-rule-error" title="${escapeHtml(result.error)}">! ${t("kan inte följas", "cannot be followed")}</span>`;
-    } else if (result && result.failing.length > 0) {
-      verdict = `<span class="sp-rule-result sp-rule-fail">✗ ${number(result.failing.length)} ${t("av", "of")} ${number(result.checked.length)}</span>`;
-    } else {
-      verdict = `<span class="sp-rule-result sp-rule-ok">✓ ${t("alla", "all")} ${number(result?.checked.length ?? 0)}</span>`;
+  // What a rule's button says of it: ! where it cannot be followed, how many fail, or ✓.
+  const verdict = (result) => {
+    if (!result) {
+      return "";
     }
-    return `<div class="sp-rule${check.rule === rule.id ? " sp-rule-chosen" : ""}${rule.on ? "" : " sp-rule-off"}" data-rule="${escapeHtml(rule.id)}" title="${t("Klicka för att bara visa regelns brister", "Click to show only this rule's failures")}">
-      <input type="checkbox" data-rule-on${rule.on ? " checked" : ""} title="${t("Regeln på eller av", "The rule on or off")}" />
-      <input type="text" class="sp-rule-name" value="${escapeHtml(rule.name)}" spellcheck="false" title="${t("Regelns namn", "The rule's name")}" />
-      <code class="sp-rule-query" title="${escapeHtml(rule.query)}">${escapeHtml(rule.query)}</code>
-      ${verdict}
+    if (result.error) {
+      return `<span class="sp-rule-result sp-rule-error" title="${escapeHtml(result.error)}">!</span>`;
+    }
+    return result.failing.length > 0
+      ? `<span class="sp-rule-result sp-rule-fail">${number(result.failing.length)}</span>`
+      : `<span class="sp-rule-result sp-rule-ok">✓</span>`;
+  };
+  const rules = kept.rules.map((rule) => `<button type="button" class="sp-rule-btn${check.rule === rule.id ? " sp-rule-chosen" : ""}" data-rule="${escapeHtml(rule.id)}" title="${escapeHtml(rule.query)}"><span class="sp-rule-btn-name">${escapeHtml(rule.name)}</span>${verdict(resultOf.get(rule.id))}</button>`).join("");
+  const chosen = kept.rules.find((rule) => rule.id === check.rule);
+  const result = chosen ? resultOf.get(chosen.id) : null;
+  let summary = "";
+  if (result?.error) {
+    summary = `<span class="sp-rule-error">${t("Regeln kan inte följas", "The rule cannot be followed")}: ${escapeHtml(result.error)}</span>`;
+  } else if (result) {
+    summary = result.failing.length > 0
+      ? `<span class="sp-rule-fail">✗ ${t(`${number(result.failing.length)} av ${number(result.checked.length)} element klarar inte regeln`, `${number(result.failing.length)} of ${number(result.checked.length)} elements fail the rule`)}</span>
+        <span class="sp-check-tip">${t("Klicka på ett objekt i 3D för att se vad det är.", "Click an object in 3D to see what it is.")}</span>`
+      : `<span class="sp-rule-ok">✓ ${t(`Alla ${number(result.checked.length)} element klarar regeln`, `All ${number(result.checked.length)} elements pass the rule`)}</span>`;
+  }
+  const detail = chosen ? `<div class="sp-rule-detail" data-rule="${escapeHtml(chosen.id)}">
+      <input type="text" class="sp-rule-name" value="${escapeHtml(chosen.name)}" spellcheck="false" title="${t("Regelns namn", "The rule's name")}" />
+      <code class="sp-rule-query" title="${escapeHtml(chosen.query)}">${escapeHtml(chosen.query)}</code>
       <button type="button" data-rule-edit title="${t("Ändra regeln i filterbyggaren: klasserna är vad som kontrolleras, villkoren vad de ska uppfylla", "Change the rule in the filter builder: the classes are what is checked, the conditions what they must meet")}">${t("Redigera", "Edit")}</button>
       <button type="button" data-rule-remove title="${t("Ta bort regeln", "Remove the rule")}">×</button>
-    </div>`;
-  }).join("");
-  box.innerHTML = `<div class="sp-check-head">
-      <strong>${t("Modellkontroll", "Model check")}</strong>
-      <span class="sp-check-sum${check.rule === null ? " sp-rule-chosen" : ""}" data-rule-all title="${t("Visa brister mot alla regler", "Show failures against every rule")}">${t(`${number(check.all.length)} element · ${number(failingAll)} med brister`, `${number(check.all.length)} elements · ${number(failingAll)} with failures`)}</span>
+    </div>
+    <div class="sp-check-summary">${summary}
       <span class="sp-grow"></span>
-      <label class="sp-check-only" title="${t("Annars visas allt som kontrolleras, bristerna röda", "Else everything checked is shown, the failures red")}"><input type="checkbox"${check.onlyFails ? " checked" : ""} /> ${t("Bara brister i 3D", "Only failures in 3D")}</label>
+      <label class="sp-check-only" title="${t("Av: allt regeln kontrollerar visas, bristerna röda", "Off: everything the rule checks is shown, the failures red")}"><input type="checkbox"${check.onlyFails ? " checked" : ""} /> ${t("Isolera brister", "Isolate failures")}</label>
+    </div>` : "";
+  box.innerHTML = `<div class="sp-check-head">
+      <strong>${t("Regler", "Rules")}</strong>
+      <span class="sp-grow"></span>
       <select class="sp-check-add" title="${t("En regel att egenskapen ska vara ifylld på alla element", "A rule that the property is filled in on every element")}"><option value="">${t("+ Regel: ifylld…", "+ Rule: filled in…")}</option>${ruleFields().map((c) => `<option value="${escapeHtml(c.key)}">${escapeHtml(`${c.group} · ${c.name}`)}</option>`).join("")}</select>
       <button type="button" class="sp-check-new" title="${t("En egen regel, byggd som ett filter", "A rule of your own, built as a filter")}">${t("+ Egen regel", "+ Own rule")}</button>
     </div>
     <div class="sp-check-rules">${rules || `<div class="sp-fb-note">${t("Inga regler. Lägg till en ovan, eller dra hit en egenskap.", "No rules. Add one above, or drag a property here.")}</div>`}</div>
-    <div class="sp-fb-hint">${t("Dra hit en egenskap från panelen eller en kolumnrubrik: en regel att den ska vara ifylld.", "Drag a property here from the panel or a column's header: a rule that it is filled in.")}</div>`;
+    ${detail}
+    <div class="sp-fb-hint">${t("Dra hit en egenskap från egenskapspanelen: en regel att den ska vara ifylld.", "Drag a property here from the properties panel: a rule that it is filled in.")}</div>`;
 }
 
 /** The rules changed: kept, and run again. */
@@ -1802,9 +1951,10 @@ checkBox.addEventListener("click", (event) => {
     void showCheck();
     return;
   }
-  if (row && !target.closest("input, button")) {
-    // A rule clicked: only its failures; clicked again, every rule's.
-    current.check.rule = current.check.rule === id ? null : id;
+  if (target.closest(".sp-rule-btn") && current.check.rule !== id) {
+    // Another rule's button: its failures, and the camera goes to them.
+    current.check.rule = id;
+    framed = "";
     void showCheck();
   }
 });
@@ -1823,6 +1973,8 @@ checkBox.addEventListener("change", (event) => {
     }
   } else if (target.matches(".sp-check-only input")) {
     current.check.onlyFails = target.checked;
+    kept.checkOnlyFails = target.checked;
+    save();
     showModel().catch(report);
   } else if (target.matches(".sp-check-add") && target.value) {
     addFilledRule(target.value);
@@ -2551,6 +2703,7 @@ async function hideGlobally(key, given) {
   }
   // The new condition a group of its own: every element, whatever class.
   kept.globalFilter = queryOf([...groups, { facets: [made.facet] }]);
+  kept.globalFilterOwn = true;
   save();
   hidden = new Set();
   const found = choices().find((c) => c.key === current.key);
@@ -2564,6 +2717,85 @@ async function hideGlobally(key, given) {
   const { text } = facetWords(made.facet);
   say(t(`Dolt globalt: ${text} (${Math.max(0, (current.globalLeft ?? 0) - before)} element till)`, `Hidden globally: ${text} (${Math.max(0, (current.globalLeft ?? 0) - before)} more elements)`), kept.globalFilter);
 }
+
+/**
+ * The project's global filter (a `project` message from the app): `{ globalFilter, mayShare, by }`, or `{ error }`
+ * where saving it for everyone failed. The project's filter is the one used unless the person has one of their own
+ * (globalFilterOwn); one saved for everyone becomes the project's, and no longer the person's own.
+ */
+async function receiveProject(message) {
+  if (message.error) {
+    sharing = null;
+    $(".sp-filter-error").textContent = t(`Kunde inte spara för alla: ${message.error}`, `Could not save for everyone: ${message.error}`);
+    renderSaveAsk();
+    return;
+  }
+  projectFilter = {
+    globalFilter: typeof message.globalFilter === "string" ? message.globalFilter : null,
+    mayShare: Boolean(message.mayShare),
+    by: typeof message.by === "string" ? message.by : null,
+  };
+  if (sharing !== null && projectFilter.globalFilter === sharing) {
+    // What was saved for everyone came back: it is the project's now.
+    sharing = null;
+    kept.globalFilterOwn = false;
+    $(".sp-save-ask").hidden = true;
+    say(t("Det globala filtret är sparat för alla i projektet", "The global filter is saved for everyone in the project"), projectFilter.globalFilter);
+  }
+  if (projectFilter.globalFilter !== null && !kept.globalFilterOwn && kept.globalFilter !== projectFilter.globalFilter) {
+    kept.globalFilter = projectFilter.globalFilter;
+    save();
+    hidden = new Set();
+    const found = choices().find((c) => c.key === current.key);
+    if (found) {
+      await readClass(found);
+    }
+  }
+  save();
+  if (!$(".sp-filter").hidden && $(".sp-filter").dataset.key === GLOBAL) {
+    renderFilter(GLOBAL);
+  }
+  describe();
+}
+
+/** The save question's buttons and what it says of the project's filter now. */
+function renderSaveAsk() {
+  const all = $(".sp-save-all");
+  // Only the project's admins save for everyone (mayShare), and one save at a time.
+  all.disabled = !projectFilter?.mayShare || sharing !== null;
+  all.textContent = sharing !== null ? t("Sparar…", "Saving…") : t("Ja, för alla i projektet", "Yes, for everyone in the project");
+  all.title = projectFilter?.mayShare ? "" : t("Bara projektets administratörer kan spara för alla", "Only the project's admins can save for everyone");
+  $(".sp-save-who").textContent = projectFilter?.globalFilter !== null && projectFilter?.globalFilter !== undefined
+    ? t(`Projektets filter nu${projectFilter.by ? ` (${projectFilter.by})` : ""}: ${projectFilter.globalFilter || "inget"}`, `The project's filter now${projectFilter.by ? ` (${projectFilter.by})` : ""}: ${projectFilter.globalFilter || "none"}`)
+    : t("Projektet har inget eget filter än.", "The project has no filter of its own yet.");
+}
+$(".sp-filter-save").addEventListener("click", async () => {
+  // What is typed and not yet applied is applied first: that is what is saved.
+  if ($(".sp-filter-text").value.trim() !== (kept.globalFilter ?? "")) {
+    await applyFilter();
+  }
+  $(".sp-save-ask").hidden = false;
+  renderSaveAsk();
+});
+$(".sp-save-cancel").addEventListener("click", () => {
+  $(".sp-save-ask").hidden = true;
+});
+$(".sp-save-me").addEventListener("click", () => {
+  kept.globalFilterOwn = true;
+  save();
+  $(".sp-save-ask").hidden = true;
+  say(t("Det globala filtret är sparat för dig", "The global filter is saved for you"), kept.globalFilter);
+});
+$(".sp-save-all").addEventListener("click", () => {
+  if (!projectFilter?.mayShare || sharing !== null) {
+    return;
+  }
+  // The app saves it for the project and answers with a `project` message (receiveProject).
+  sharing = kept.globalFilter ?? "";
+  $(".sp-filter-error").textContent = "";
+  renderSaveAsk();
+  post({ type: "global-filter-save", query: sharing });
+});
 const globalButton = $(".sp-global-open");
 globalButton.addEventListener("dragover", (event) => {
   if ([...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE)) {
@@ -2585,6 +2817,66 @@ globalButton.addEventListener("drop", (event) => {
     event.preventDefault();
     event.stopPropagation();
     void hideGlobally(data.key, data.value);
+  }
+});
+/**
+ * A property dropped on Filter: the table on screen narrowed to it - the
+ * condition added to every group of its filter, so each must also hold it -
+ * and applied at once, as Använd does: a mall's query is the mall's from then
+ * on (user, 2026-12-03: "dra och släppa Modell på filterknappen", "när jag
+ * uppdaterar filtret så ska mallen uppdateras"). Its value is the one dragged
+ * (or the picked element's); with none the panel opens on it to be written.
+ */
+async function narrowFilter(key, given) {
+  if (!current.key || current.check) {
+    return;
+  }
+  const made = conditionFor(key, given);
+  if (made.error) {
+    note(made.error);
+    return;
+  }
+  const filter = filterOf(current.key);
+  let groups;
+  try {
+    groups = groupsOf(filter.query).groups;
+  } catch {
+    note(t("Filtret kan inte läsas och ändras bara som text: öppna Filter", "The filter does not read and is changed as text only: open Filter"));
+    return;
+  }
+  groups = groups.length === 0 ? [{ facets: [made.facet] }] : groups.map((group) => ({ facets: [...group.facets, { ...made.facet }] }));
+  renderFilter(current.key);
+  if (made.facet.value?.str === "") {
+    $(".sp-filter").hidden = false;
+    fbOpen = new Set(groups.map((_, g) => g));
+    builderChanged(groups);
+    [...$(".sp-fb").querySelectorAll("input[data-value]")].find((input) => !input.value)?.focus();
+    return;
+  }
+  $(".sp-filter-text").value = queryOf(groups);
+  await applyFilter();
+}
+const filterButton = $(".sp-filter-open");
+filterButton.addEventListener("dragover", (event) => {
+  if ([...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE)) {
+    event.preventDefault();
+    event.stopPropagation();
+    filterButton.classList.add("sp-drop-target");
+  }
+});
+filterButton.addEventListener("dragleave", () => filterButton.classList.remove("sp-drop-target"));
+filterButton.addEventListener("drop", (event) => {
+  filterButton.classList.remove("sp-drop-target");
+  let data = null;
+  try {
+    data = JSON.parse(event.dataTransfer.getData(DRAG_TYPE) || "null");
+  } catch {
+    // Not a property.
+  }
+  if (data?.key) {
+    event.preventDefault();
+    event.stopPropagation();
+    void narrowFilter(data.key, data.value);
   }
 });
 $(".sp-filter-shut").addEventListener("click", () => {
@@ -2616,7 +2908,13 @@ function toggleMallMenu(anchor) {
   const menu = document.createElement("div");
   menu.className = "sp-mall-menu";
   const canSave = Boolean(current.key) && !current.check;
-  menu.innerHTML = `<div class="sp-mall-menu-head">${t("Standardmallar", "Standard templates")}</div>`
+  const base = kept.baseMall;
+  menu.innerHTML = `<button type="button" class="sp-mall-new" data-mall-new${base ? "" : " disabled"} title="${base
+    ? escapeHtml(t(`En ny mall som börjar som grundmallen (från ${base.from}):\n${base.query}`, `A new template that starts as the base template (from ${base.from}):\n${base.query}`))
+    : t("Spara en grundmall först: ställ upp en tabell och välj Spara tabellen som grundmall", "Save a base template first: set a table up and choose Save the table as the base template")}"><span class="sp-mall-tick">+</span>${t("Ny mall", "New template")}</button>
+    <button type="button" data-mall-base${canSave ? "" : " disabled"} title="${t("Tabellen som den är uppställd - filtret, kolumnerna, grupperingen och formaten - blir det som Ny mall börjar från", "The table as it is set up - its filter, columns, grouping and formats - becomes what New template starts from")}"><span class="sp-mall-tick"></span>${base ? t(`Spara tabellen som grundmall (nu: ${escapeHtml(base.from)})`, `Save the table as the base template (now: ${escapeHtml(base.from)})`) : t("Spara tabellen som grundmall", "Save the table as the base template")}</button>
+    <div class="sp-mall-menu-line"></div>`
+    + `<div class="sp-mall-menu-head">${t("Standardmallar", "Standard templates")}</div>`
     + STANDARD_MALLS.map((mall) => {
       const there = Boolean(kept.malls[`${MALL}${mall.name}`]);
       return `<button type="button" data-standard="${escapeHtml(mall.name)}" title="${escapeHtml(mall.query)}"><span class="sp-mall-tick">${there ? "✓" : ""}</span>${escapeHtml(mall.name)}</button>`;
@@ -2648,9 +2946,119 @@ function toggleMallMenu(anchor) {
       $(".sp-mall-file").click();
     } else if (button.hasAttribute("data-mall-save")) {
       void saveAsMall();
+    } else if (button.hasAttribute("data-mall-new")) {
+      newFromBase();
+    } else if (button.hasAttribute("data-mall-base")) {
+      void saveAsBase();
     }
   });
 }
+
+/** Modeller: shown with more than one model open, and how many of them are on. */
+function refreshModelsButton() {
+  const button = $(".sp-models-open");
+  const models = viewer.getModels();
+  const on = models.filter((m) => m.shown).length;
+  button.hidden = models.length < 2;
+  button.textContent = on === models.length ? t(`Modeller (${models.length})`, `Models (${models.length})`) : t(`Modeller (${on}/${models.length})`, `Models (${on}/${models.length})`);
+  button.classList.toggle("sp-models-some", on < models.length);
+  if (models.length < 2) {
+    $(".sp-models-menu")?.remove();
+  } else if ($(".sp-models-menu")) {
+    drawModelsMenu($(".sp-models-menu"));
+  }
+}
+
+/** A model can be removed from the menu where the page opens the models itself: not in the app, nor embedded. */
+const removable = !webview && !embedded;
+const TRASH_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/></svg>`;
+
+/**
+ * Takes the model `id` out of the page (viewer.closeModel), and out of what is opened again next time; the last
+ * IFC removed closes everything, as Stäng does.
+ */
+async function removeModel(id) {
+  const key = localKeys.get(id);
+  localKeys.delete(id);
+  // Its conversion is let go of, unless the same file is open once more.
+  if (key && ![...localKeys.values()].includes(key)) {
+    keepLocalModels(localModels().filter((one) => one.key !== key));
+    browserCache?.drop(key);
+  }
+  if (viewer.getModels().filter((m) => m.kind === "ifc").length <= 1) {
+    receive({ type: "close" });
+    return;
+  }
+  pick = null;
+  await viewer.closeModel(id);
+  refreshClasses();
+  refreshModelsButton();
+  describe();
+}
+
+/** The models menu's lines: one per model, ticked when it is on, and all of them on or off at once. */
+function drawModelsMenu(menu) {
+  const models = viewer.getModels();
+  menu.innerHTML = `<div class="sp-mall-menu-head">${t("Modeller i 3D", "Models in 3D")}</div>`
+    + models.map((m, i) => `<div class="sp-models-row"><label class="sp-models-line" title="${escapeHtml(m.name)}"><input type="checkbox" data-model="${i}"${m.shown ? " checked" : ""} /><span>${escapeHtml(m.name)}</span></label>`
+      + (removable && m.kind === "ifc" ? `<button type="button" class="sp-models-remove" data-model-remove="${i}" title="${t("Ta bort modellen", "Remove the model")}" aria-label="${t("Ta bort modellen", "Remove the model")}">${TRASH_ICON}</button>` : "")
+      + "</div>").join("")
+    + `<div class="sp-mall-menu-line"></div>
+      <div class="sp-models-all"><button type="button" data-models-all="1">${t("Alla på", "All on")}</button><button type="button" data-models-all="0">${t("Alla av", "All off")}</button></div>`;
+}
+
+/**
+ * Modeller: a menu of the models open, each turned on and off in 3D with a
+ * click, the menu left open to turn several (user, 2026-12-03).
+ */
+function toggleModelsMenu(anchor) {
+  const open = $(".sp-models-menu");
+  if (open) {
+    open.remove();
+    return;
+  }
+  const menu = document.createElement("div");
+  menu.className = "sp-mall-menu sp-models-menu";
+  drawModelsMenu(menu);
+  app.append(menu);
+  const box = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  const below = box.bottom + 4;
+  menu.style.top = `${below + menu.offsetHeight < window.innerHeight - 8 ? below : Math.max(8, box.top - menu.offsetHeight - 4)}px`;
+  const shut = (event) => {
+    if (!menu.isConnected || (!menu.contains(event.target) && !anchor.contains(event.target))) {
+      menu.remove();
+      document.removeEventListener("pointerdown", shut, true);
+    }
+  };
+  document.addEventListener("pointerdown", shut, true);
+  menu.addEventListener("change", (event) => {
+    const box = event.target instanceof HTMLInputElement ? event.target : null;
+    const model = box?.dataset.model !== undefined ? viewer.getModels()[Number(box.dataset.model)] : null;
+    if (model) {
+      viewer.setModelVisible(model.id, box.checked);
+      refreshModelsButton();
+    }
+  });
+  menu.addEventListener("click", (event) => {
+    const remove = event.target instanceof Element ? event.target.closest("[data-model-remove]") : null;
+    if (remove) {
+      const model = viewer.getModels()[Number(remove.dataset.modelRemove)];
+      if (model) {
+        busy(removeModel(model.id)).catch(report);
+      }
+      return;
+    }
+    const button = event.target instanceof Element ? event.target.closest("[data-models-all]") : null;
+    if (button) {
+      for (const m of viewer.getModels()) {
+        viewer.setModelVisible(m.id, button.dataset.modelsAll === "1");
+      }
+      refreshModelsButton();
+    }
+  });
+}
+$(".sp-models-open").addEventListener("click", (event) => toggleModelsMenu(event.currentTarget));
 
 /** A standard mall as a tab (again), and shown. */
 async function addStandardMall(name) {
@@ -2664,6 +3072,63 @@ async function addStandardMall(name) {
     save();
   }
   chooseTab(key);
+}
+
+/** The table as it is set up, as a mall (`{ query, columns }`): written as the export's mall is, and read back. */
+async function mallOfTable(name) {
+  const input = exportInput();
+  const query = current.mall?.query ?? kept.filters?.[current.key] ?? null;
+  const file = await buildExport("mall", { ...input, mall: query ? { query } : null });
+  return readMall(file.bytes, `${name}.xlsx`, t);
+}
+
+/**
+ * Grundmall (user, 2026-12-03): the table as it is set up kept as what every
+ * new mall starts from - its query, the columns shown, the grouping and the
+ * formats. One, replaced when saved again; kept with the rest.
+ */
+async function saveAsBase() {
+  if (!current.key || current.check) {
+    return;
+  }
+  if (kept.baseMall && !confirm(t(`Ersätt grundmallen (från ${kept.baseMall.from}) med tabellen som den är nu?`, `Replace the base template (from ${kept.baseMall.from}) with the table as it is now?`))) {
+    return;
+  }
+  try {
+    const mall = await mallOfTable(t("Grundmall", "Base template"));
+    kept.baseMall = { query: mall.query, columns: mall.columns, from: current.name };
+    save();
+    say(t(`Grundmallen är sparad från ${current.name}: Ny mall börjar från den`, `The base template is saved from ${current.name}: New template starts from it`), mall.query);
+  } catch (error) {
+    say(t("Kunde inte spara grundmallen", "Could not save the base template"), String(error?.message ?? error));
+    report(error);
+  }
+}
+
+/** Ny mall: a mall of its own, named, that starts as the grundmall is - a tab, shown, to be changed from there. */
+function newFromBase() {
+  const base = kept.baseMall;
+  if (!base) {
+    return;
+  }
+  let n = 1;
+  while (kept.malls[`${MALL}${t(`Ny mall ${n}`, `New template ${n}`)}`]) {
+    n += 1;
+  }
+  const name = prompt(t("Den nya mallens namn:", "The new template's name:"), t(`Ny mall ${n}`, `New template ${n}`))?.trim();
+  if (!name) {
+    return;
+  }
+  const key = `${MALL}${name}`;
+  if (kept.malls[key] && !confirm(t(`Det finns redan en mall ${name}. Ersätt den?`, `There is a template ${name} already. Replace it?`))) {
+    return;
+  }
+  kept.malls = { ...kept.malls, [key]: { name, query: base.query, columns: structuredClone(base.columns) } };
+  delete kept.layouts[key];
+  save();
+  renderTabs();
+  chooseTab(key);
+  say(t(`Mallen ${name} är ny, från grundmallen: ändra filtret och kolumnerna`, `The template ${name} is new, from the base template: change its filter and columns`), base.query);
 }
 
 /**
@@ -2686,10 +3151,7 @@ async function saveAsMall() {
     return;
   }
   try {
-    const input = exportInput();
-    const query = current.mall?.query ?? kept.filters?.[current.key] ?? null;
-    const file = await buildExport("mall", { ...input, mall: query ? { query } : null });
-    const mall = await readMall(file.bytes, `${name}.xlsx`, t);
+    const mall = await mallOfTable(name);
     kept.malls = { ...kept.malls, [key]: { name, query: mall.query, columns: mall.columns } };
     delete kept.layouts[key];
     save();
@@ -2717,6 +3179,19 @@ $(".sp-tabs").addEventListener("click", (event) => {
   if (tab && !tab.classList.contains("sp-tab-on")) {
     chooseTab(tab.dataset.tab);
   }
+});
+// The mode switch: the model check, or back to the QTO tab last used (a class's, or a mall's still there).
+$(".sp-modes").addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest(".sp-mode") : null;
+  if (!button || button.classList.contains("sp-mode-on")) {
+    return;
+  }
+  if (button.dataset.mode === "check") {
+    chooseTab(CHECK);
+    return;
+  }
+  const back = choices().some((c) => !c.check && c.key === kept.lastQto) ? kept.lastQto : "";
+  chooseTab(back);
 });
 // A workbook dropped on the table is a mall opened.
 const tablePane = $(".sp-table");
@@ -2754,7 +3229,9 @@ function openIfcs(files) {
     if (!kept.some((one) => one.key === key)) {
       kept.push({ key, name: file.name });
     }
-    viewer.open({ id: `local-${++localOpened}`, name: file.name, file, cacheKey: key }).catch(() => {
+    const id = `local-${++localOpened}`;
+    localKeys.set(id, key);
+    viewer.open({ id, name: file.name, file, cacheKey: key }).catch(() => {
       // Already told: the viewer's "failed" event is posted above.
     });
   }
@@ -2953,6 +3430,10 @@ function receive(message) {
       tagsFor = null;
       busy(viewer.close().then(refreshClasses).then(describeSheet)).catch(report);
       break;
+    // The project's global filter, and the answer to one saved for everyone (receiveProject).
+    case "project":
+      receiveProject(message);
+      break;
     case "sheets":
       sheets = Array.isArray(message.sheets) ? message.sheets : [];
       // `current` null is a choice too: no sheet, the whole model.
@@ -3045,7 +3526,9 @@ if (!webview) {
       for (const { key, name } of kept) {
         opening++;
         $(".sp-model-hint").hidden = true;
-        viewer.open({ id: `local-${++localOpened}`, name, cacheKey: key }).catch(() => {
+        const id = `local-${++localOpened}`;
+        localKeys.set(id, key);
+        viewer.open({ id, name, cacheKey: key }).catch(() => {
           // The kept conversion would not load (the viewer dropped it): not opened again.
           keepLocalModels(localModels().filter((one) => one.key !== key));
         });

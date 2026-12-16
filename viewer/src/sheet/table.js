@@ -200,7 +200,7 @@ const GEAR ='<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
  */
 export function createTable(container, {
   t, onPick = () => {}, onCheck = () => {}, onHide = () => {}, onLayout = () => {}, onColours = () => {}, onMissing = () => {},
-  onClassify = () => {}, toolbar = null,
+  onClassify = () => {}, onPlaces = () => {}, toolbar = null,
 }) {
   const root = document.createElement("div");
   root.className = "tb-root";
@@ -208,6 +208,7 @@ export function createTable(container, {
     <div class="tb-bar">
       <span class="tb-tools">
         <button type="button" class="tb-ungroup" hidden title="${t("Sluta gruppera på alla kolumner: en rad per element igen (Ctrl+Z ångrar)", "Stop grouping by every column: a row per element again (Ctrl+Z undoes)")}">${t("Rensa gruppering", "Clear grouping")}</button>
+        <button type="button" class="tb-places" hidden></button>
         <button type="button" class="tb-colour" title="${t("Färga varje ihopslagen rad i modellen", "Colour every merged row in the model")}">${t("Färga", "Colour")}</button>
         <input type="search" class="tb-search" placeholder="${t("Sök…", "Search…")}" />
         <button type="button" class="tb-gear" title="${t("Kolumner", "Columns")}">${GEAR}</button>
@@ -282,6 +283,20 @@ export function createTable(container, {
    */
   let order = [];
   let groupBy = [];
+  /**
+   * Plats (user, 2026-12-03): the columns that say where an element is
+   * (Husdel, Våning, OP_Ombyggnadsdel), by name, so a tag holds in every
+   * table and mall. With Plats on they are shown, tinted, and grouped on -
+   * those the layout does not group on, outermost; off they are out of the
+   * table and out of its grouping, and a merged row is a part of the whole
+   * building (IVB36 in all). The host keeps both (`onPlaces`).
+   */
+  let places = new Set();
+  let placesOn = true;
+  /** The grouping as it is drawn: `groupBy` with Plats on or off. */
+  let grouping = [];
+  const isPlace = (c) => Boolean(c) && places.has(c.name);
+  const placeKeys = () => new Set(allColumns.filter(isPlace).map((c) => c.key));
   /** *Färga*: every innermost group in a colour of its own, in the model and beside its label. */
   let colouring = false;
   /** The groups' colours by group key, while colouring; and what the host was last told, so it is told only of a change. */
@@ -360,16 +375,21 @@ export function createTable(container, {
   }
 
   function derive() {
-    columns = inOrder(allColumns.filter((c) => !hiddenColumns.has(c.key)), order);
+    const placed = placeKeys();
+    columns = inOrder(allColumns.filter((c) => !hiddenColumns.has(c.key) && (placesOn || !placed.has(c.key))), order);
     groupBy = groupBy.filter((key) => allColumns.some((c) => c.key === key));
+    // A table not grouped at all stays so: Plats breaks a take-off down, it does not make one.
+    grouping = placesOn
+      ? (groupBy.length === 0 ? [] : [...columns.filter((c) => placed.has(c.key) && !groupBy.includes(c.key)).map((c) => c.key), ...groupBy])
+      : groupBy.filter((key) => !placed.has(key));
     if (sort && !allColumns.some((c) => c.key === sort.column)) {
       sort = null;
     }
     summed = summedColumns(columns, rows);
     numeric = numericColumns(columns, rows);
     shown = sortRows(filterRows(rows, columns, query), sort);
-    groups = groupRows(shown, groupBy, summed, sort);
-    list = groupBy.length > 0 ? mergedList(groups, expanded, sort, summed) : shown.map((row) => ({ kind: "row", row, depth: 0 }));
+    groups = groupRows(shown, grouping, summed, sort);
+    list = grouping.length > 0 ? mergedList(groups, expanded, sort, summed) : shown.map((row) => ({ kind: "row", row, depth: 0 }));
     mergedCells = new Map();
     totals = sumsOf(shown, summed);
     laidFor = scroll.clientWidth;
@@ -383,7 +403,7 @@ export function createTable(container, {
    * table is not grouped.
    */
   function tellColours() {
-    const coloured = colouring && groupBy.length > 0 ? groupColours(groups) : [];
+    const coloured = colouring && grouping.length > 0 ? groupColours(groups) : [];
     colourOf = new Map(coloured.map((g) => [g.key, g.colour]));
     const said = coloured.map((g) => `${g.key}\u0001${g.guids.length}\u0001${g.guids[0] ?? ""}`).join("\u0002") + query;
     if (said !== toldColours) {
@@ -436,7 +456,7 @@ export function createTable(container, {
     head.innerHTML = columns.map((c, i) => {
       const arrow = sort?.column === c.key ? (sort.desc ? " ▼" : " ▲") : "";
       const format = formats[c.key] ? `<span class="tb-format-mark" aria-hidden="true">ƒ</span>` : "";
-      const at = groupBy.indexOf(c.key);
+      const at = grouping.indexOf(c.key);
       // A summed column's Σ is drawn by the style (.tb-summed-head), so the header's name stays its name.
       const sumTitle = summed.has(c.key) ? `\n${SUM_MARK} ${t("Mängd: summeras i ihopslagna rader och i totalen", "Quantity: summed in merged rows and in the total")}` : "";
       // In the header's top right corner, small: the grouping, always seen and always in the corner, and - on
@@ -446,7 +466,7 @@ export function createTable(container, {
         + (columns.length > 1 ? `<button type="button" class="tb-hide-column" data-hide-key="${escape(c.key)}" draggable="false" title="${t("Dölj kolumnen (Ctrl+Z ångrar)", "Hide the column (Ctrl+Z undoes)")}">${CROSS}</button>` : "")
         + `<button type="button" class="tb-group-toggle${at >= 0 ? " tb-on" : ""}" data-group-key="${escape(c.key)}" draggable="false" title="${at >= 0
           ? t("Grupperad: klicka för att sluta gruppera på kolumnen", "Grouped: click to stop grouping by the column")
-          : t("Gruppera: slå ihop raderna som har samma värde i kolumnen", "Group: merge the rows with the same value in the column")}">${GROUP_ICON}${at >= 0 && groupBy.length > 1 ? `<span class="tb-group-at">${at + 1}</span>` : ""}</button>`
+          : t("Gruppera: slå ihop raderna som har samma värde i kolumnen", "Group: merge the rows with the same value in the column")}">${GROUP_ICON}${at >= 0 && grouping.length > 1 ? `<span class="tb-group-at">${at + 1}</span>` : ""}</button>`
         + `</span>`;
       const ownValues = Object.keys(classify[c.key] ?? {}).length;
       const classMark = ownValues > 0
@@ -455,8 +475,9 @@ export function createTable(container, {
       const grip = `<span class="tb-resize${colWidths[c.key] ? " tb-resized" : ""}" data-resize-key="${escape(c.key)}" draggable="false" title="${t("Dra för att ändra bredden. Dubbelklicka: så bred som innehållet", "Drag to change the width. Double-click: as wide as what it shows")}"></span>`;
       return cell(
         `${tools}${grip}<span class="tb-group-name">${classMark}${escape(c.group)}</span><span class="tb-column-name">${format}${escape(c.name)}${arrow}</span>`,
-        widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}${at >= 0 ? " tb-grouped" : ""}${summed.has(c.key) ? " tb-summed-head" : ""}`,
-        (formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c)) + sumTitle,
+        widths[i], `tb-th${numeric.has(c.key) ? " tb-number" : ""}${at >= 0 ? " tb-grouped" : ""}${summed.has(c.key) ? " tb-summed-head" : ""}${isPlace(c) ? " tb-place" : ""}`,
+        (formats[c.key] ? `${columnLabel(c)}\n${t("Format", "Format")}: ${formats[c.key]}` : columnLabel(c)) + sumTitle
+          + (isPlace(c) ? `\n${t("Plats: grupperas när Plats är på, och lämnas ute när den är av", "Location: grouped on while Plats is on, and left out while it is off")}` : ""),
       ).replace('class="tb-cell', `data-sort="${escape(c.key)}" draggable="true" class="tb-cell`);
     }).join("") + `<div class="tb-pin tb-th" style="width:${PIN_WIDTH}px">
       <button type="button" class="tb-eye${hidden.size > 0 ? " tb-off" : ""}" data-eye-all title="${t("Visa alla igen", "Show all again")}">${hidden.size > 0 ? EYE_OFF : EYE}</button>
@@ -483,14 +504,14 @@ export function createTable(container, {
         const swatch = colourOf.has(g.key) ? `<span class="tb-swatch" style="background:${colourOf.get(g.key)}"></span>` : "";
         const lead = `<span class="tb-chevron" title="${t("Visa elementen", "Show the elements")}">${open ? "⌄" : "›"}</span>${swatch}`;
         // What the row is a merge of, the values grouped on: also when a column grouped on is not shown.
-        const label = groupBy.map((k) => formatCell(g.rows[0]?.values[k]) || t("(saknas)", "(none)")).join(" + ");
+        const label = grouping.map((k) => formatCell(g.rows[0]?.values[k]) || t("(saknas)", "(none)")).join(" + ");
         html += `<div class="tb-row tb-group tb-merged${allLit ? " tb-lit" : ""}" data-group="${escape(g.key)}" data-label="${escape(label)}">`
           + columns.map((c, k) => {
             const { text, title } = mergedCell(g, c.key);
             const count = `<span class="tb-n" title="${t("Element i raden", "Elements in the row")}">${g.guids.length}</span>`;
             const sum = summed.has(c.key) ? `<span class="tb-sum-mark" aria-hidden="true">${SUM_MARK}</span>` : "";
             const inner = `${k === 0 ? lead + count : ""}${sum}<span class="tb-merged-text">${escape(text)}</span>`;
-            return cell(inner, widths[k], `${numeric.has(c.key) ? "tb-number" : ""}${k === 0 ? " tb-first" : ""}${summed.has(c.key) ? " tb-summed" : ""}`,
+            return cell(inner, widths[k], `${numeric.has(c.key) ? "tb-number" : ""}${k === 0 ? " tb-first" : ""}${summed.has(c.key) ? " tb-summed" : ""}${isPlace(c) ? " tb-place" : ""}`,
               summed.has(c.key) ? `${t("Summa", "Sum")}: ${title}` : title)
               .replace('style="', `data-column="${k}" style="`);
           }).join("")
@@ -503,7 +524,7 @@ export function createTable(container, {
           + columns.map((c, k) => {
             const text = shownValue(c.key, r.values[c.key]);
             const html = escape(text);
-            return cell(html, widths[k], numeric.has(c.key) ? "tb-number" : "", text)
+            return cell(html, widths[k], `${numeric.has(c.key) ? "tb-number" : ""}${isPlace(c) ? " tb-place" : ""}`, text)
               .replace('style="', `data-column="${k}" style="${k === 0 ? `padding-left:${8 + entry.depth * 16}px;` : ""}`);
           }).join("")
           + pin([r.guid], `r:${r.guid}`)
@@ -520,12 +541,21 @@ export function createTable(container, {
   /** Färga can colour only merged rows: there are some while the table is grouped. */
   function renderBar() {
     const colourButton = find(".tb-colour");
-    colourButton.disabled = groupBy.length === 0;
-    colourButton.classList.toggle("tb-on", colouring && groupBy.length > 0);
+    colourButton.disabled = grouping.length === 0;
+    colourButton.classList.toggle("tb-on", colouring && grouping.length > 0);
     // Seen only while there is a grouping to clear, and says how many columns it is on.
     const ungroup = find(".tb-ungroup");
-    ungroup.hidden = groupBy.length === 0;
-    ungroup.textContent = groupBy.length > 1 ? t(`Rensa gruppering (${groupBy.length})`, `Clear grouping (${groupBy.length})`) : t("Rensa gruppering", "Clear grouping");
+    ungroup.hidden = grouping.length === 0;
+    // Plats: there where the table has a column tagged so.
+    const placesButton = find(".tb-places");
+    const tagged = allColumns.filter(isPlace).map((c) => c.name);
+    placesButton.hidden = tagged.length === 0;
+    placesButton.classList.toggle("tb-on", placesOn);
+    placesButton.textContent = placesOn ? t("Plats ●", "Location ●") : t("Plats", "Location");
+    placesButton.title = placesOn
+      ? t(`Plats på: tabellen grupperas också på ${tagged.join(", ")}. Klicka för byggdelarna i hela huset`, `Location on: the table is grouped on ${tagged.join(", ")} too. Click for the parts of the whole building`)
+      : t(`Plats av: byggdelarna i hela huset, utan ${tagged.join(", ")}. Klicka för att bryta ner dem på plats`, `Location off: the parts of the whole building, without ${tagged.join(", ")}. Click to break them down by location`);
+    ungroup.textContent = grouping.length > 1 ? t(`Rensa gruppering (${grouping.length})`, `Clear grouping (${grouping.length})`) : t("Rensa gruppering", "Clear grouping");
   }
 
   /** How a format is read, for its field's hover: the pipeline's scale, IfcCSV's language, or a text the value goes into. */
@@ -690,6 +720,7 @@ export function createTable(container, {
       ["classify", t("Klassificera…", "Classify…")],
       ...(own ? [["unclassify", t("Ta bort klassificeringen", "Remove the classification")]] : []),
       ["group", grouped ? t("Sluta gruppera", "Stop grouping") : t("Gruppera", "Group")],
+      ["place", isPlace(column) ? t("Ta bort ur Plats", "Remove from Location") : t("Märk som Plats", "Tag as Location")],
       ["asc", t("Sortera stigande", "Sort ascending")],
       ["desc", t("Sortera fallande", "Sort descending")],
       ...(columns.length > 1 ? [["hide", t("Dölj kolumnen", "Hide the column")]] : []),
@@ -715,6 +746,15 @@ export function createTable(container, {
         setClassification(key, {});
       } else if (action === "group") {
         toggleGroup(key);
+      } else if (action === "place") {
+        // By name: the tag holds for the column in every table and mall.
+        places = new Set(places);
+        if (!places.delete(column.name)) {
+          places.add(column.name);
+        }
+        expanded = new Set();
+        onPlaces({ names: [...places], on: placesOn });
+        render();
       } else if (action === "asc" || action === "desc") {
         sort = { column: key, desc: action === "desc" };
         layoutChanged();
@@ -979,7 +1019,7 @@ export function createTable(container, {
       // A click on a merged row lights its elements; its chevron, or a double-click, folds them out.
       const guids = guidsOf(`g:${key}`);
       const group = list.find((e) => e.kind === "group" && e.group.key === key)?.group;
-      const grouped = groupBy.map((k) => allColumns.find((c) => c.key === k)).filter(Boolean);
+      const grouped = grouping.map((k) => allColumns.find((c) => c.key === k)).filter(Boolean);
       onPick({
         column: grouped.map((c) => c.name).join(" + "),
         value: grouped.map((c) => formatCell(group?.rows[0]?.values[c.key])).join(" + "),
@@ -1157,6 +1197,13 @@ export function createTable(container, {
     groupBy = [];
     expanded = new Set();
     layoutChanged();
+    render();
+  });
+
+  find(".tb-places").addEventListener("click", () => {
+    placesOn = !placesOn;
+    expanded = new Set();
+    onPlaces({ names: [...places], on: placesOn });
     render();
   });
 
@@ -1441,6 +1488,13 @@ export function createTable(container, {
       emptyText = nextEmpty;
       render();
     },
+    /** Plats as the host keeps it: the names of the columns tagged, and whether it is on. */
+    setPlaces({ names = [], on = true } = {}) {
+      places = new Set(names);
+      placesOn = on !== false;
+      expanded = new Set();
+      render();
+    },
     /** The classifications (`classifyRows`), as the host keeps them: `{ columnKey: { from: to } }`. */
     setClassifications(next) {
       classify = next && typeof next === "object" ? next : {};
@@ -1499,7 +1553,7 @@ export function createTable(container, {
         rows: rowsInOrder(shown, groups),
         sort,
         // The columns the table is grouped on, outermost first: one of them can be hidden and still group.
-        groupColumns: groupBy.map((key) => allColumns.find((c) => c.key === key)).filter(Boolean),
+        groupColumns: grouping.map((key) => allColumns.find((c) => c.key === key)).filter(Boolean),
         query,
         of: rows.length,
         // Row 6 of the mall, and what a mall the table was set up from said of its columns.

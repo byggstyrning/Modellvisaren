@@ -1,7 +1,6 @@
 /**
- * The malls every installation has (sheet-page.js: Standardmallar under + Mall),
- * made by tools/standard-malls.mjs from Solibri ITO templates. Written by that
- * script: change the templates and run it again rather than this file.
+ * The malls every installation has (sheet-page.js: Standardmallar under + Mall).
+ * Our own, set up for this viewer: change them here.
  */
 export const STANDARD_MALLS = [
   {
@@ -58,11 +57,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen BaseQuantities.GrossSideArea står två gånger i Solibri-mallen och tas med en gång",
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   },
   {
@@ -119,10 +113,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   },
   {
@@ -184,10 +174,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   },
   {
@@ -244,10 +230,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   },
   {
@@ -299,14 +281,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen BIP.ANTAL STEG (fejk) läser BIP.BSAB83 och heter så i mallen",
-      "Kolumnen BIP.ANTAL STEG (fejk) står två gånger i Solibri-mallen och tas med en gång",
-      "Kolumnen BIP.KUBIK BETONG (fejk) (PropertyColumn, Solibris volume) kan inte läsas här och är utelämnad",
-      "Kolumnen BIP.LÄNGD TRAPPA (fejk) läser BIP.System Length och heter så i mallen",
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   },
   {
@@ -358,10 +332,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   },
   {
@@ -413,13 +383,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen Discipline (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen BIP.Area (Nettoarea från Revit) läser BIP.Area och heter så i mallen",
-      "Kolumnen Enhet är en formel i Solibri (\"m2\") och är utelämnad",
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   },
   {
@@ -471,10 +434,6 @@ export const STANDARD_MALLS = [
         "name": "st",
         "format": ""
       }
-    ],
-    "notes": [
-      "Kolumnen BATID (Solibris egen identifiering) kan inte läsas här och är utelämnad",
-      "Kolumnen Model (vilken modell elementet är i) finns inte i en mall och är utelämnad"
     ]
   }
 ];
