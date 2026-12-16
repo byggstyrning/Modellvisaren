@@ -2374,6 +2374,8 @@ function setPanes(next) {
 function setPick(next, from) {
   pick = next && next.guids.length > 0 ? next : null;
   pickFrom = pick ? from : null;
+  // Avmarkera in the model's right-click menu lets go of a pick from the table or the sheet too.
+  viewer.setHostSelection(Boolean(pick));
   applyStates();
   if (pick?.guid || !pick) {
     showProps(pick?.guid ?? null);

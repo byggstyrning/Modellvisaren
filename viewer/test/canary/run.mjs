@@ -725,7 +725,7 @@ try {
     await page.mouse.click(...spot, { button: "right" });
     await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
     const labels = await page.evaluate(() => window.bench.menu.labels);
-    for (const label of ["Snitt här", "Snittbox runt", "Isolera", "Dölj", "Zooma till", "Visa allt", "Zooma till allt"]) {
+    for (const label of ["Snitt här", "Snittbox runt", "Isolera", "Dölj", "Zooma till", "Avmarkera", "Visa allt", "Zooma till allt"]) {
       expect(labels.includes(label), `the menu has no "${label}": ${labels.join(", ")}`);
     }
     // The arrows step through the menu and do not move the camera (they are the viewer's move keys).
@@ -783,8 +783,26 @@ try {
     expect(await showAll.isEnabled(), "Visa allt is off with a wall hidden");
     await showAll.click();
     await settle(page);
+
+    // Avmarkera (user, 2026-12-14): a right click on the wall selects it and offers to let go of it; chosen, the
+    // host hears a select with no item. On nothing, with nothing selected, it is there but off, as Visa allt is.
+    const avmarkera = page.locator(".mv-menu button", { hasText: /^Avmarkera$/ });
+    await page.mouse.click(...spot, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    expect(await avmarkera.isEnabled(), "Avmarkera is off with the wall selected");
+    const beforeDeselect = await page.evaluate(() => window.bench.sent.length);
+    await avmarkera.click();
+    await page.waitForFunction((n) => window.bench.sent.slice(n).some((m) => m.type === "select"), beforeDeselect, { timeout: 10000 });
+    const deselected = await page.evaluate((n) => window.bench.sent.slice(n).filter((m) => m.type === "select").pop(), beforeDeselect);
+    expect(deselected.item === null, `Avmarkera sent ${JSON.stringify(deselected).slice(0, 120)}`);
+    await settle(page);
+    await page.mouse.click(canvas.x + 10, canvas.y + 10, { button: "right" });
+    await page.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    const offMenu = await page.evaluate(() => window.bench.menu.labels);
+    expect(offMenu.includes("Avmarkera") && !offMenu.includes("Dölj"), `the menu on nothing: ${offMenu.join(", ")}`);
+    expect(!(await avmarkera.isEnabled()), "Avmarkera is on with nothing selected");
     await page.keyboard.press("Escape");
-    return `the pressed point drifted ${drift.toFixed(1)} px; menu: ${labels.length} items; arrow ${arrowOff.toFixed(1)} px from the click; kept arrow shown; hidden and shown again`;
+    return `the pressed point drifted ${drift.toFixed(1)} px; menu: ${labels.length} items; arrow ${arrowOff.toFixed(1)} px from the click; kept arrow shown; hidden and shown again; Avmarkera let go of the wall`;
   });
 
   await check("offline", "the fragments worker and web-ifc's WASM are served beside the bundle, never from a CDN (BESLUT 5)", async () => {
@@ -2693,6 +2711,90 @@ try {
     } finally {
       await alone.page.close();
     }
+  });
+
+  await check("sheet-measure-faces", "Mät yta: with it on, a click on the model reaches the page's measurer (viewer.setMeasureHook), not the selection; the face under it is lit and summed, Shift+click takes it away and adds it again, and Esc ends the tool (lost once in a merge: the tool lit nothing)", async () => {
+    const panel = () => sheetPage.evaluate(() => ({
+      open: !document.querySelector(".sp-measure").hidden,
+      on: document.querySelector(".sp-measure-open").classList.contains("tb-on"),
+      sum: document.querySelector(".sp-measure-sum")?.textContent ?? null,
+    }));
+    const facesOf = (text) => Number(/(\d+) (?:ytor|faces)/.exec(text ?? "")?.[1] ?? NaN);
+    const areaOf = (text) => Number(/^([\d\s.,]+) m²/.exec(text ?? "")?.[1].replace(/\s/g, "").replace(",", ".") ?? NaN);
+    await sheetPage.click(".sp-measure-open");
+    await sheetPage.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await idle();
+    await settle(sheetPage);
+    const box = await sheetPage.locator(".sp-model .mv-stage canvas").boundingBox();
+    const centre = [box.x + box.width / 2, box.y + box.height / 2];
+    const clickAndWait = async (modifiers, faces) => {
+      await sheetPage.mouse.move(...centre);
+      for (const key of modifiers) await sheetPage.keyboard.down(key);
+      await sheetPage.mouse.click(...centre);
+      for (const key of modifiers) await sheetPage.keyboard.up(key);
+      await sheetPage.waitForFunction((n) => new RegExp(`\\b${n} (ytor|faces)`).test(document.querySelector(".sp-measure-sum")?.textContent ?? ""), faces, { timeout: 15000 });
+      await idle();
+      return panel();
+    };
+    const one = await clickAndWait([], 1);
+    expect(one.open && one.on && facesOf(one.sum) === 1 && areaOf(one.sum) > 1, `a click: ${JSON.stringify(one)}`);
+    const none = await clickAndWait(["Shift"], 0);
+    expect(facesOf(none.sum) === 0 && areaOf(none.sum) === 0, `shift+click on the lit face: ${JSON.stringify(none)}`);
+    const again = await clickAndWait(["Shift"], 1);
+    expect(areaOf(again.sum) === areaOf(one.sum), `shift+click again: ${JSON.stringify(again)}, first ${one.sum}`);
+    await sheetPage.keyboard.press("Escape");
+    await idle();
+    const ended = await panel();
+    expect(!ended.open && !ended.on, `after Esc: ${JSON.stringify(ended)}`);
+    return `the front of wall A: ${one.sum}`;
+  });
+
+  await check("sheet-deselect", "Avmarkera in the model's right-click menu lets go of a row picked in the table (the page's own pick, lit by colour: viewer.setHostSelection), and is off again with nothing picked", async () => {
+    /** A wait that says, on a timeout, which one it was and how the page stood. */
+    let probe = null;
+    const waitFor = async (what, fn, arg = null) => {
+      try {
+        await sheetPage.waitForFunction(fn, arg, { timeout: 10000 });
+      } catch {
+        const state = await sheetPage.evaluate((at) => ({
+          under: at && document.elementFromPoint(at[0], at[1])?.outerHTML.slice(0, 120),
+          canvas: document.querySelector(".sp-model .mv-stage canvas")?.getBoundingClientRect().toJSON(),
+          pick: Boolean(window.bench.page().pick), menu: window.bench.menu.open, labels: window.bench.menu.labels,
+          rows: window.bench.page().rows.length, class: window.bench.page().class,
+        }), probe);
+        throw new Error(`${what}: ${JSON.stringify(state)}`);
+      }
+    };
+    // One class, so the table's rows are elements (the whole building is grouped on the class to begin with).
+    await choose("IFCWALL");
+    // As a click on its row does (pickOne(guid, "table")).
+    await sheetPage.evaluate(() => window.bench.light(window.bench.page().rows[0].guid));
+    await waitFor("picked from the table", () => window.bench.page().pick);
+    await idle();
+    // From in front of wall A the top of the view is sky: a right click there hits nothing. Not the top left
+    // corner or the top edge, where the page's Mät yta and Eget fönster lie over a narrow model pane.
+    await sheetPage.evaluate(([e, t]) => window.bench.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await idle();
+    await settle(sheetPage);
+    const box = await sheetPage.locator(".sp-model .mv-stage canvas").boundingBox();
+    const nothing = [box.x + box.width / 2, box.y + box.height * 0.15];
+    const menuOn = async () => {
+      probe = nothing;
+      await sheetPage.mouse.click(...nothing, { button: "right" });
+      await waitFor("the menu on nothing", () => window.bench.menu.open);
+      return sheetPage.locator(".mv-menu button", { hasText: /^Avmarkera$/ });
+    };
+    const avmarkera = await menuOn();
+    expect(await avmarkera.isEnabled(), "Avmarkera is off with a row picked in the table");
+    await avmarkera.click();
+    await waitFor("let go of by Avmarkera", () => !window.bench.page().pick);
+    await idle();
+    const after = await sheetPage.evaluate(() => ({ lit: document.querySelectorAll(".tb-row.tb-lit").length }));
+    expect(after.lit === 0, `rows still lit: ${after.lit}`);
+    const again = await menuOn();
+    expect(!(await again.isEnabled()), "Avmarkera is on with nothing picked");
+    await sheetPage.keyboard.press("Escape");
+    return "a table pick let go of from the model's menu";
   });
 
   await check("sheet-embedded", "inside a host page (`?embed`, a portal's same-origin iframe) the page has no Öppna IFC of its own and opens what the host sends: an `open` carrying a viewer source (a plain URL here), heard back on the window's \"viewer\" event", async () => {

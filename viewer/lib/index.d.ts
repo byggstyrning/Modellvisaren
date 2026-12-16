@@ -396,6 +396,8 @@ export interface Viewer {
   /** The isolated elements, by GlobalId, or null. */
   readonly isolated: readonly string[] | null;
   clearSelection(): Promise<void>;
+  /** The host holds a selection of its own, shown in the model by it: Avmarkera in the right-click menu is offered for it, and clears it with a select event with no item. */
+  setHostSelection(on: boolean): void;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;
   /** Listens; returns the function that stops listening. */

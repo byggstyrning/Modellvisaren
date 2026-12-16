@@ -127,8 +127,14 @@ export function createViewer(container, options = {}) {
     listeners.get(type).add(listener);
     return () => listeners.get(type)?.delete(listener);
   }
+  /** Something is selected and shown in the properties: the right-click menu's Avmarkera is offered then. */
+  let selectionShown = false;
+  /** The host holds a selection of its own, lit in the model by it (a row picked in its table): setHostSelection. */
+  let hostSelection = false;
   function emit(type, detail) {
     if (type === "select") {
+      // Whether anything is selected now (an element, an annotation, a drawing's line or a scan's point): Avmarkera.
+      selectionShown = Boolean(detail?.item);
       info.show(detail.item);
     }
     for (const listener of listeners.get(type) ?? []) {
@@ -2346,6 +2352,18 @@ export function createViewer(container, options = {}) {
     if (section.takeClick(hit)) {
       return;
     }
+    // Mät yta: the click is the measurer's, not a selection. A scan has no
+    // element and no faces: a click on one is a click on nothing to measure.
+    // (Lost once in the merge of feat/qto, 5667f10: the tool lit nothing.)
+    if (measureHook) {
+      let guid = null;
+      if (!pointFirst && hit && model) {
+        guid = (await model.items([hit.localId]))[0]?.guid || null;
+      }
+      const at = guid ? hit : null;
+      measureHook({ guid, point: at?.point?.toArray() ?? null, normal: at?.normal?.toArray() ?? null, shift: Boolean(event.shiftKey) });
+      return;
+    }
     if (pointFirst) {
       await selectPoint(point);
       return;
@@ -2786,6 +2804,19 @@ export function createViewer(container, options = {}) {
     openMenu({ clientX: event.clientX, clientY: event.clientY }).catch(report);
   }, { capture: true, signal });
 
+  /**
+   * Nothing selected: the element's highlight, a drawing's or a scan's mark, and the host's properties
+   * (a select event with no item). With no model open select(null) says nothing for a scan's point, so it is said here.
+   */
+  async function deselect() {
+    section.disarm();
+    await select(null);
+    // The host's own selection goes with it: it hears the same "nothing selected" as from a click on nothing.
+    if (selectionShown || hostSelection) {
+      emit("select", { item: null });
+    }
+  }
+
   async function openMenu(at) {
     if (nothingOpen()) {
       return;
@@ -2817,6 +2848,8 @@ export function createViewer(container, options = {}) {
       items.push("-");
     }
     items.push(
+      // Avmarkera (user, 2026-12-14): lets go of what is selected, its highlight and its properties.
+      { label: t("Avmarkera", "Deselect"), disabled: !selectionShown && !hostSelection, run: () => deselect().catch(report) },
       { label: t("Visa allt", "Show all"), disabled: !anyHidden, run: () => showAll().catch(report) },
       { label: t("Zooma till allt", "Fit all"), run: () => fit() },
     );
@@ -3567,6 +3600,14 @@ export function createViewer(container, options = {}) {
       });
     },
 
+    /**
+     * The host holds a selection of its own that it shows in the model itself (a row picked in its table, lit
+     * with setGuidColours): the right-click menu's Avmarkera is offered for it too, and chosen, the host gets a
+     * select event with no item, as for a click on nothing.
+     */
+    setHostSelection(on) {
+      hostSelection = Boolean(on);
+    },
     /** Lets go of the selection (and of a "pick face" waiting for its click). */
     clearSelection() {
       section.disarm();
