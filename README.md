@@ -36,6 +36,7 @@ against GitHub (below).
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
 | An element's properties | the panel top left, open from the start: a click on an element shows its GlobalId and attributes, then its property sets, each folded until clicked. A set left open stays open for the next element. The *i* at the bottom of the rail, or the panel's ×, closes it, and the *i* opens it again. A panel closed that way stays closed at the next start, until the *i* opens it. |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
+| See the grid lines (IfcGrid) | drawn from the start when a model has them: each axis a teal chain line, its name in a circle at both ends, at the grid's own height. A grid repeated on every storey (as Revit writes it) is drawn once, at the lowest storey, and under a *Plan* cut at the storey in view. The *#* on the rail turns them off and on; it is there only while an open model has a grid, and a choice made with it is kept at the next start. They cannot be clicked, and the *Snitt* cuts them like the model. |
 | Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
 | See a sheet beside the model | the *QTO* tab (below) |
 

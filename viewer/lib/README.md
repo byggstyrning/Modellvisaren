@@ -251,8 +251,20 @@ and no grid, so your page shows through: give the container the background you w
   filter, fit (also `F`) and the *Lager* panel (each model and point cloud shown or hidden, the same as
   `setModelVisible`); the *i*, which while lit shows the clicked element's attributes and folded property
   sets in a panel top left (the same item `select` carries; `info: "open"` starts it open, `info: false` leaves it out; a person's own on or off is
-  remembered per origin, localStorage `mv-info`, and wins at the next start); and, while a model opens, its progress top centre (`progress: false` when you show
+  remembered per origin, localStorage `mv-info`, and wins at the next start); the *#* for the model's grid lines, only with
+  `grids: true` or `"on"` (below); and, while a model opens, its progress top centre (`progress: false` when you show
   it yourself).
+- **Grid lines (IfcGrid), off unless asked for.** `grids: true` puts the *#* on the rail (lines off until it is pressed),
+  `grids: "on"` the same with the lines on; the default `false` draws none and shows no button, so upgrading draws
+  nothing new. `setShowGrids(on)` draws them or not from code, with or without the *#*; `hasGrids()` says whether an
+  open model has one. Every IfcGridAxis is a teal chain line where the grid's placement puts it, at the grid's own
+  elevation (a model with a grid per storey shows each at its storey), with its tag in a circle at both ends. They are
+  never picked, measured or snapped to; they go with their model (hidden, closed) and are cut by the section like the
+  model. Copies of one grid (Revit writes one per storey) are drawn once: the lowest, or under a level cut the
+  storey's in view. Read from the IFC while it converts. A cache entry made before that is converted again only when
+  its `.frag` holds a grid, and only once grids are on: with grids off (the default) no model is converted for them (a fresh conversion reads them anyway, at no extra cost); a bare `.frag` (no IFC) draws the straight axes fragments stored in it, and says in the
+  console what it left out. `gridReport()` and the `grids` event list the axes not drawn and why. What is read and
+  what is refused: docs/BESLUT.md 32.
 
 ## Point clouds
 

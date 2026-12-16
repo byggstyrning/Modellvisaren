@@ -30,6 +30,8 @@ const LOOK = icon(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse c
 const INFO = icon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01" stroke-width="2.2"/>`);
 
 /** The models and point clouds shown or hidden: sheets stacked. */
+/** The grid lines: two axes each way, a bubble at one end. */
+const GRID = icon(`<path d="M8 7v14M16 7v14M3 11h18M3 17h18"/><circle cx="8" cy="4" r="2"/><circle cx="16" cy="4" r="2"/>`);
 const LAYERS = icon(`<path d="M12 4 3 8.5 12 13l9-4.5z"/><path d="M3 12.5 12 17l9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>`);
 
 const ISOLATE =`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/><rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" stroke="none"/></svg>`;
@@ -64,6 +66,7 @@ export const MARKUP = `
   <button type="button" class="mv-rail-button on" data-mv="look" aria-pressed="true">${LOOK}</button>
   <button type="button" class="mv-rail-button" data-mv="cloud-toggle" hidden>${LAYERS}</button>
   <button type="button" class="mv-rail-button" data-mv="info-toggle" aria-pressed="false">${INFO}</button>
+  <button type="button" class="mv-rail-button" data-mv="grid-toggle" aria-pressed="false" hidden>${GRID}</button>
 </div>
 <div class="mv-panel mv-info" data-mv="info" hidden>
   <div class="mv-panel-head">

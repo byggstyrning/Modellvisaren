@@ -1,0 +1,783 @@
+{
+ "file": "t2_ifc4_m_radial_line_wcs_map.ifc",
+ "schema": "IFC4",
+ "length_unit_m": 1.0,
+ "frame": "metres; world = full IfcLocalPlacement chain applied. 'wcs' variants also apply the context WorldCoordinateSystem. IfcMapConversion / TrueNorth are NOT applied (see notes).",
+ "wcs_matrix_file_units": [
+  [
+   1.0,
+   0.0,
+   0.0,
+   500.0
+  ],
+  [
+   0.0,
+   1.0,
+   0.0,
+   200.0
+  ],
+  [
+   0.0,
+   0.0,
+   1.0,
+   0.0
+  ],
+  [
+   0,
+   0,
+   0,
+   1
+  ]
+ ],
+ "notes": [
+  "IFC4, metres, plane angle unit DEGREE (conversion based).",
+  "Context WorldCoordinateSystem is at (500, 200, 0) m: 'start'/'end' leave it out, 'start_wcs'/'end_wcs' include it. Whichever a viewer uses, grids and model geometry must use the SAME choice; column-to-intersection distances do not depend on it.",
+  "TrueNorth (-0.5, 0.866) and an IfcMapConversion (E 150000, N 6580000, 10 deg) are present: neither moves geometry in the engineering frame, so a grid drawn with the model must ignore both unless the model geometry is also map-converted.",
+  "Grid 'Radiellt': absolute placement (no PlacementRelTo), NO representation, contained in IfcSite. V axis 'a' is an IfcTrimmedCurve on an IfcCircle trimmed by PARAMETER 0..90 in degrees (the file's plane angle unit); reading 90 as radians is wrong. V axis 'b' is trimmed by Cartesian points.",
+  "Grid 'Rektangulärt': placed relative to the storey (z = 4). X1 is an UNBOUNDED IfcLine. X2 is an IfcTrimmedCurve over an IfcLine with IfcVector.Magnitude 2 trimmed by parameter 0..6, so it ends at y = 12, not 6. X3 is an IfcOffsetCurve2D of (8,0)->(8,12) with Distance -8: positive is to the LEFT of the tangent, so X3 lies at x = 16. Y3 is an IfcIndexedPolyCurve. Its FootPrint representation holds separate polylines from y=-2 to 14 for X1..X3 (not the axis curve instances)."
+ ],
+ "grids": [
+  {
+   "globalId": "0ddtJdghT1Y8aUiNNRP38q",
+   "name": "Radiellt",
+   "has_representation": false,
+   "placement_matrix_file_units": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     20.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     10.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     4.0
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "axes": [
+    {
+     "family": "U",
+     "tag": "R1",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      20.0,
+      10.0,
+      4.0
+     ],
+     "end": [
+      32.0,
+      10.0,
+      4.0
+     ],
+     "points": [
+      [
+       20.0,
+       10.0,
+       4.0
+      ],
+      [
+       32.0,
+       10.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      520.0,
+      210.0,
+      4.0
+     ],
+     "end_wcs": [
+      532.0,
+      210.0,
+      4.0
+     ]
+    },
+    {
+     "family": "U",
+     "tag": "R2",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      20.0,
+      10.0,
+      4.0
+     ],
+     "end": [
+      28.485281,
+      18.485281,
+      4.0
+     ],
+     "points": [
+      [
+       20.0,
+       10.0,
+       4.0
+      ],
+      [
+       28.485281,
+       18.485281,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      520.0,
+      210.0,
+      4.0
+     ],
+     "end_wcs": [
+      528.485281,
+      218.485281,
+      4.0
+     ]
+    },
+    {
+     "family": "U",
+     "tag": "R3",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      20.0,
+      10.0,
+      4.0
+     ],
+     "end": [
+      20.0,
+      22.0,
+      4.0
+     ],
+     "points": [
+      [
+       20.0,
+       10.0,
+       4.0
+      ],
+      [
+       20.0,
+       22.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      520.0,
+      210.0,
+      4.0
+     ],
+     "end_wcs": [
+      520.0,
+      222.0,
+      4.0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "a",
+     "curve": "IfcTrimmedCurve(IfcCircle) PARAMETER deg",
+     "sameSense": true,
+     "bounded": true,
+     "arc": {
+      "center": [
+       20.0,
+       10.0,
+       4.0
+      ],
+      "radius_m": 5.0,
+      "from_deg_in_grid": 0,
+      "to_deg_in_grid": 90
+     },
+     "start": [
+      25.0,
+      10.0,
+      4.0
+     ],
+     "end": [
+      20.0,
+      15.0,
+      4.0
+     ],
+     "points": [
+      [
+       25.0,
+       10.0,
+       4.0
+      ],
+      [
+       24.903926,
+       10.975452,
+       4.0
+      ],
+      [
+       24.619398,
+       11.913417,
+       4.0
+      ],
+      [
+       24.157348,
+       12.777851,
+       4.0
+      ],
+      [
+       23.535534,
+       13.535534,
+       4.0
+      ],
+      [
+       22.777851,
+       14.157348,
+       4.0
+      ],
+      [
+       21.913417,
+       14.619398,
+       4.0
+      ],
+      [
+       20.975452,
+       14.903926,
+       4.0
+      ],
+      [
+       20.0,
+       15.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      525.0,
+      210.0,
+      4.0
+     ],
+     "end_wcs": [
+      520.0,
+      215.0,
+      4.0
+     ],
+     "trap": "trim parameters are degrees"
+    },
+    {
+     "family": "V",
+     "tag": "b",
+     "curve": "IfcTrimmedCurve(IfcCircle) CARTESIAN",
+     "sameSense": true,
+     "bounded": true,
+     "arc": {
+      "center": [
+       20.0,
+       10.0,
+       4.0
+      ],
+      "radius_m": 10.0,
+      "from_deg_in_grid": 0,
+      "to_deg_in_grid": 90
+     },
+     "start": [
+      30.0,
+      10.0,
+      4.0
+     ],
+     "end": [
+      20.0,
+      20.0,
+      4.0
+     ],
+     "points": [
+      [
+       30.0,
+       10.0,
+       4.0
+      ],
+      [
+       29.807853,
+       11.950903,
+       4.0
+      ],
+      [
+       29.238795,
+       13.826834,
+       4.0
+      ],
+      [
+       28.314696,
+       15.555702,
+       4.0
+      ],
+      [
+       27.071068,
+       17.071068,
+       4.0
+      ],
+      [
+       25.555702,
+       18.314696,
+       4.0
+      ],
+      [
+       23.826834,
+       19.238795,
+       4.0
+      ],
+      [
+       21.950903,
+       19.807853,
+       4.0
+      ],
+      [
+       20.0,
+       20.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      530.0,
+      210.0,
+      4.0
+     ],
+     "end_wcs": [
+      520.0,
+      220.0,
+      4.0
+     ]
+    }
+   ]
+  },
+  {
+   "globalId": "0Os4W35GDFnfxoJAWg_LCW",
+   "name": "Rektangulärt",
+   "has_representation": true,
+   "placement_matrix_file_units": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     40.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     4.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "axes": [
+    {
+     "family": "U",
+     "tag": "X1",
+     "curve": "IfcLine",
+     "sameSense": true,
+     "bounded": false,
+     "through": [
+      40.0,
+      0.0,
+      4.0
+     ],
+     "direction": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "must_cover": [
+      [
+       40.0,
+       0.0,
+       4.0
+      ],
+      [
+       40.0,
+       6.0,
+       4.0
+      ],
+      [
+       40.0,
+       12.0,
+       4.0
+      ]
+     ],
+     "note": "IfcLine is unbounded: no end points exist. A reader must clip it (e.g. to the extent of the other family's axes or the grid's footprint) and must draw through every must_cover point.",
+     "trap": "unbounded"
+    },
+    {
+     "family": "U",
+     "tag": "X2",
+     "curve": "IfcTrimmedCurve(IfcLine mag 2) PARAMETER",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      48.0,
+      0.0,
+      4.0
+     ],
+     "end": [
+      48.0,
+      12.0,
+      4.0
+     ],
+     "points": [
+      [
+       48.0,
+       0.0,
+       4.0
+      ],
+      [
+       48.0,
+       12.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      548.0,
+      200.0,
+      4.0
+     ],
+     "end_wcs": [
+      548.0,
+      212.0,
+      4.0
+     ],
+     "trap": "IfcVector.Magnitude=2"
+    },
+    {
+     "family": "U",
+     "tag": "X3",
+     "curve": "IfcOffsetCurve2D(-8)",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      56.0,
+      0.0,
+      4.0
+     ],
+     "end": [
+      56.0,
+      12.0,
+      4.0
+     ],
+     "points": [
+      [
+       56.0,
+       0.0,
+       4.0
+      ],
+      [
+       56.0,
+       12.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      556.0,
+      200.0,
+      4.0
+     ],
+     "end_wcs": [
+      556.0,
+      212.0,
+      4.0
+     ],
+     "trap": "offset sign: positive = left"
+    },
+    {
+     "family": "V",
+     "tag": "Y1",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      38.0,
+      0.0,
+      4.0
+     ],
+     "end": [
+      58.0,
+      0.0,
+      4.0
+     ],
+     "points": [
+      [
+       38.0,
+       0.0,
+       4.0
+      ],
+      [
+       58.0,
+       0.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      538.0,
+      200.0,
+      4.0
+     ],
+     "end_wcs": [
+      558.0,
+      200.0,
+      4.0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "Y2",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      38.0,
+      6.0,
+      4.0
+     ],
+     "end": [
+      58.0,
+      6.0,
+      4.0
+     ],
+     "points": [
+      [
+       38.0,
+       6.0,
+       4.0
+      ],
+      [
+       58.0,
+       6.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      538.0,
+      206.0,
+      4.0
+     ],
+     "end_wcs": [
+      558.0,
+      206.0,
+      4.0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "Y3",
+     "curve": "IfcIndexedPolyCurve",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      38.0,
+      12.0,
+      4.0
+     ],
+     "end": [
+      58.0,
+      12.0,
+      4.0
+     ],
+     "points": [
+      [
+       38.0,
+       12.0,
+       4.0
+      ],
+      [
+       58.0,
+       12.0,
+       4.0
+      ]
+     ],
+     "start_wcs": [
+      538.0,
+      212.0,
+      4.0
+     ],
+     "end_wcs": [
+      558.0,
+      212.0,
+      4.0
+     ]
+    }
+   ]
+  }
+ ],
+ "columns": [
+  {
+   "globalId": "0lROpdRkL0cBAWCN36upDs",
+   "name": "K-R2a",
+   "origin": [
+    23.535534,
+    13.535534,
+    4.0
+   ],
+   "origin_wcs": [
+    523.535534,
+    213.535534,
+    4.0
+   ],
+   "nearest_intersection": {
+    "grid": "Radiellt",
+    "U": "R2",
+    "V": "a"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "1pO8Uj2Z1C9fPWujtd8AYC",
+   "name": "K-R3b",
+   "origin": [
+    20.0,
+    20.0,
+    4.0
+   ],
+   "origin_wcs": [
+    520.0,
+    220.0,
+    4.0
+   ],
+   "nearest_intersection": {
+    "grid": "Radiellt",
+    "U": "R3",
+    "V": "b"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "3ftGCzWKn4EgxQb2tuKKsg",
+   "name": "K-R1b",
+   "origin": [
+    30.0,
+    10.0,
+    4.0
+   ],
+   "origin_wcs": [
+    530.0,
+    210.0,
+    4.0
+   ],
+   "nearest_intersection": {
+    "grid": "Radiellt",
+    "U": "R1",
+    "V": "b"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "2CMoDPKU58zOv1ts2dmNZf",
+   "name": "K-X1Y1",
+   "origin": [
+    40.0,
+    0.0,
+    4.0
+   ],
+   "origin_wcs": [
+    540.0,
+    200.0,
+    4.0
+   ],
+   "nearest_intersection": {
+    "grid": "Rektangulärt",
+    "U": "X1",
+    "V": "Y1"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "3T5chyXtL2JBMROAM_cAIK",
+   "name": "K-X2Y2",
+   "origin": [
+    48.0,
+    6.0,
+    4.0
+   ],
+   "origin_wcs": [
+    548.0,
+    206.0,
+    4.0
+   ],
+   "nearest_intersection": {
+    "grid": "Rektangulärt",
+    "U": "X2",
+    "V": "Y2"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "2gwhFK_YTFOQJlt3hyJPRQ",
+   "name": "K-X3Y3",
+   "origin": [
+    56.0,
+    12.0,
+    4.0
+   ],
+   "origin_wcs": [
+    556.0,
+    212.0,
+    4.0
+   ],
+   "nearest_intersection": {
+    "grid": "Rektangulärt",
+    "U": "X3",
+    "V": "Y3"
+   },
+   "dist_xy_m": 0.0
+  }
+ ],
+ "walls": [
+  {
+   "globalId": "1GU9rd_jnE$xrO5bIdLHys",
+   "name": "Vägg X1-X3 längs Y2",
+   "axis_start": [
+    40.0,
+    6.0,
+    4.0
+   ],
+   "axis_end": [
+    56.0,
+    6.0,
+    4.0
+   ],
+   "start_at": {
+    "U": "X1",
+    "V": "Y2"
+   },
+   "end_at": {
+    "U": "X3",
+    "V": "Y2"
+   }
+  }
+ ],
+ "map_conversion": {
+  "Eastings": 150000,
+  "Northings": 6580000,
+  "OrthogonalHeight": 10,
+  "rotation_deg": 10,
+  "Scale": 1.0
+ },
+ "true_north": [
+  -0.5,
+  0.866025
+ ]
+}

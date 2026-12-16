@@ -19,11 +19,14 @@
  * importer opens a second for the attributes) is read before it goes
  * (BESLUT 16). A fragments upgrade that stops disposing that way shows as a
  * model without annotations: the canary check annotations-from-dispose.
+ * The grids (src/grids.js, IfcGrid) are read in the same place and travel in
+ * the same object, as `annotations.grids`.
  */
 
 import * as FRAGS from "@thatopen/fragments";
 import * as WEBIFC from "web-ifc";
 import { readAnnotations } from "../annotations.js";
+import { readGrids } from "../grids.js";
 import { classesUnder } from "./schema.js";
 
 /**
@@ -100,6 +103,18 @@ async function withAnnotations(work) {
   const api = WEBIFC.IfcAPI.prototype;
   const { Dispose: dispose, StreamMeshes: stream } = api;
   let found = { annotations: [], skipped: {} };
+  // Fragments' own GridReader warns about every grid axis it cannot draw (and every grid it skips), on each
+  // conversion, though the viewer reads them itself (BESLUT 32, review N3). Those lines are held back and
+  // summed up in one of ours, below; every other warning passes as it is.
+  const warn = console.warn;
+  let gridWarnings = 0;
+  console.warn = function quieterGrids(...args) {
+    if (typeof args[0] === "string" && /^Fragments: .*IFCGRID/.test(args[0])) {
+      gridWarnings++;
+      return;
+    }
+    warn.apply(console, args);
+  };
   api.StreamMeshes = function streamMeshes(...args) {
     this.streamedMeshes = true;
     return stream.apply(this, args);
@@ -113,14 +128,28 @@ async function withAnnotations(work) {
         console.warn("annotations", error);
         found = { annotations: [], skipped: {}, error: String(error?.message ?? error) };
       }
+      // The grids (src/grids.js) from the same model, carried in the same cache entry.
+      try {
+        found.grids = readGrids(this, 0, WEBIFC);
+      } catch (error) {
+        console.warn("grids", error);
+        found.grids = { grids: [], refused: [], error: String(error?.message ?? error) };
+      }
     }
     return dispose.apply(this, args);
   };
   try {
-    return { bytes: await work(), annotations: found };
+    const bytes = await work();
+    if (gridWarnings > 0) {
+      const grids = found.grids ?? { grids: [], refused: [] };
+      console.info(`Modellvisaren: fragments' own grid reader warned ${gridWarnings} time(s) about grids it cannot draw; `
+        + `the viewer reads them itself: ${grids.grids.length} grid(s) read, ${grids.refused.length} axis/grid(s) not drawn (said when shown).`);
+    }
+    return { bytes, annotations: found };
   } finally {
     api.Dispose = dispose;
     api.StreamMeshes = stream;
+    console.warn = warn;
   }
 }
 

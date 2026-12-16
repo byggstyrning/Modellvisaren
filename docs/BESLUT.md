@@ -1086,3 +1086,102 @@ distinct values (`distinctOf`), the first four and how many more. That is the ex
 into the table pane's bar (`toolbar`); *Fäll ut alla*/*Fäll ihop alla* went with the bar.
 
 **Not done.** A value written as text with its unit (`163.91 kg`) is not a number, so it is listed, not summed.
+
+## 32 · Grid lines (IfcGrid): read from the axes by the schema, placed by web-ifc, on in the app and off in the library
+
+**Asked (2026-12-16):** the model's grid lines (rutnät) in the app and in the embeddable viewer, each axis with its
+name at both ends, an on/off switch, and above all the right IFC structure.
+
+**What That Open has, and why it is not the reader.** `@thatopen/fragments` reads grids itself (since
+`feat: implement grids`, 2025-11; in 3.4.3, the portals' baker, and in our 3.4.8): its importer's `GridReader` stores
+each IfcGrid in the .frag as a `ThatOpenGrid` item (JSON: `transform` into the viewer's frame, coordination included,
+and per axis `tag` and `curve` in the grid's metres), keeps the IfcGrid itself as an `IFCGRID` item, and
+`FragmentsModel.getGrids()` draws them. But in 3.4.8 (and 3.6.2, the latest, read 2026-12-16) it keeps only
+IfcPolyline and point-list IfcIndexedPolyCurve axes: IfcTrimmedCurve (Revit's arcs and trimmed lines), IfcCircle and
+IfcLine are left out (`unsupportedAxes`), IfcIndexedPolyCurve arc segments are drawn straight, SameSense is ignored, a
+grid placed by an IfcAxis2Placement2D throws and is lost whole, a grid with no ObjectPlacement goes to the identity,
+and `getGrids()`'s dispose throws on a model with grids (engine_fragment #364, fixed in 3.6.x). So **our reader is
+the source** (`src/grids.js` `readGrids`, from the importer's own web-ifc model in the annotations' Dispose hook,
+BESLUT 16, carried in the cache entry as `annotations.grids`), and fragments' stored items are its **detector and
+fallback** (below). Not upgraded for this: the upgrade to 3.6.2 was not needed by anything here.
+
+**Old cache entries: no mass reconversion.** An entry made before the grids were read has no `grids` part. Its .frag
+says whether that matters (`model.storedGrids()`, the IFCGRID and ThatOpenGrid items; every entry the cache can load
+is from the same fragments version, `FORMAT` carries it): no grid items, no grid, nothing to do; grid items and the
+IFC at hand (the app, a host with a url or a reader), that one model is converted again; grid items and no IFC (a
+.frag handed over as it is, BESLUT 20), the straight axes fragments stored are drawn (`gridsFromStored`) and the
+console says so and names what fragments left out, and how many grids it stored of how many there are. No grid of a
+model without one costs a conversion. **Grids off costs nothing** (review S2): while they are off (the library's
+default) such an entry is put up as it is, with no grid work at all; turning them on (`setShowGrids`, the #) finds
+out then, and converts the IFC again in the background, in the opens' queue, for the grids alone - the model on
+screen stays - and re-caches it. With the # on the rail, its .frag's grid items are counted at once (no conversion),
+so the # shows for a model that has a grid to turn on. Canary `lib-grids-cache-cases`, all four cases, the fallback's
+axis against ours in the scene (2e-8 m), and grids off: no conversion until turned on.
+
+**Copies of one grid count once.** Revit writes one grid per storey, every axis repeated (UK0040208: 11 x 23).
+Grids with the same tags on the same lists and the same axes in plan within 1 mm (`gridCopies`) are one set: with no
+level cut the lowest is drawn, at its own elevation; under a level cut (the Plan cut, a box's top: a clipping plane
+facing down) the copy of the storey in view: the highest at least 1 mm BELOW the cut (`hiddenCopies`), never one the
+cut clips away (review S1: a cut 3 cm under Level 1 had chosen Level 1 and showed no grid). Grids that are not
+copies are all drawn. Decided by the orchestrator for the user (2026-12-16: "decide, do not ask").
+
+**What the schema says and what is done** (IFC2X3, IFC4, IFC4X3_ADD2, checked against IfcOpenShell 0.8.5's
+compiled schemas and WHERE rules; buildingSMART's pages refuse automated fetches):
+
+- The geometry is the axes' (`IfcGridAxis.AxisCurve`, 2D in the grid's own xy-plane, WR1), placed by the grid's
+  `ObjectPlacement`; the grid's own Representation (FootPrint, GeometricCurveSet) repeats them and is not read.
+  Attributes are read by name: IfcGrid has 10 in IFC2X3, 11 in IFC4 (`PredefinedType`), and in IFC4X3 sits under
+  IfcPositioningElement.
+- The placement is required in all three (IFC2X3 `IfcGrid.WR41`, IFC4 `IfcGrid.HasPlacement`, IFC4X3
+  `IfcPositioningElement.HasPlacement`): a grid without one is **refused**, not drawn at the origin. Only
+  IfcLocalPlacement chains are followed, by web-ifc's own `GetWorldTransformMatrix` (the transform its geometry is
+  placed with; it handles IfcAxis2Placement2D), then the length unit and web-ifc's coordination matrix exactly as for
+  the annotations. A chain holding an IfcGridPlacement or an IfcLinearPlacement is refused (web-ifc itself logs
+  "unexpected placement type" for IfcGridPlacement and places nothing by it).
+- `SameSense = .F.` reverses the axis's points. Curves read: IfcPolyline, IfcIndexedPolyCurve (line and arc
+  segments), IfcTrimmedCurve on an IfcLine or IfcCircle (by point or parameter as MasterRepresentation prefers,
+  SenseAgreement honoured, circle parameters in the file's plane angle unit), a whole IfcCircle, IfcCompositeCurve,
+  IfcOffsetCurve2D (positive Distance to the left of its basis, corners mitred). Others (IfcEllipse, B-splines, 3D
+  offset curves) are refused per axis, with the reason, in the console and in `gridReport()` / the `grids` event.
+- IfcLine is unbounded. It is drawn over the span of the grid's other axes projected on it, plus a tenth at each end;
+  with no bounded axis in its grid it is refused.
+- IfcMapConversion and the context's WorldCoordinateSystem / TrueNorth are not applied, as web-ifc does not apply
+  them to the geometry: grid and model stay together, also beside another model. Checked on the reviewer's t2, whose
+  WCS is at (500, 200) m: web-ifc's columns stand at the positions without it, and so do the grids.
+- Containment (IfcRelContainedInSpatialStructure) is reported, not used for position. Revit 2027 (IFC4X3) writes one
+  grid per storey, placed relative to the building: those copies are drawn once (above).
+
+**Checked**: `test/grids.test.mjs` on three hand-made files (IFC2X3 mm, IFC4 m and degrees, IFC4X3 feet), each axis's
+end points written out by hand, and web-ifc's own column meshes standing on the drawn intersections with and
+without COORDINATE_TO_ORIGIN; on the reviewer's four (`test/fixtures/grids-review`, each with its `expected.json`:
+a 4-level chain turned 135°, SameSense, a missing tag, a radial grid in degrees, an unbounded IfcLine, an
+IfcVector magnitude, an offset curve, a non-identity WCS, feet with one grid per storey, a triangular W family, a
+grid with no placement, a 2D absolute placement, a full ring); fragments' stored axes against ours where both read
+them; `node viewer/tools/grids.mjs <ifc>` matched IfcOpenShell's placement on all 506 axis end points of a real Revit
+model to 0.4 µm.
+
+**Arcs** are cut into chords no further than 2 mm from the true curve (`ARC_SAG_M`), and never fewer than 64 a full
+circle (review N1: 64 alone sagged 1.8 cm at r = 15 m). **Units**: a conversion-based unit's factor is taken in
+its UnitComponent, prefix included (review N4, shared with the annotations: an inch written as 25.4 MILLI METRE is
+0.0254 m), which is how web-ifc places the geometry (checked: such a column at 100 in stood at 2.54 m).
+**Composite axes**: IfcCompositeCurve segments in order, each by its SameSense; an IFC4X3 IfcCurveSegment (a placed
+stretch of its parent) is refused with that reason, not drawn from its ParentCurve (review N5). **Console**:
+fragments' own grid reader warns about every axis it cannot draw on each conversion; those lines are held back in
+the conversion and summed up in one of ours (review N3).
+
+**Shown**: every axis as a teal chain line (readable on both backgrounds; black would follow the theme's inversion
+and blue is the selection's), its tag bold in a circle just past each end, lying level and reading along world X (an end that another tagged
+axis shares, a radial grid's centre, is left untagged: review N2), drawn by the
+annotations' own drawing (`gridsToViewer` -> `drawAnnotations`) and never asked by a click (no hit), so picking,
+measuring and snapping are untouched. A grid follows its model (hidden, closed) and the section cut (global clipping
+planes).
+
+**On and off**: the app passes `grids: "on"`: the rail's # is lit and shows only while an open model has a grid, and
+a person's own on or off is kept (localStorage `mv-grids`) like the i's. The library's default is `false`, no #
+and nothing drawn, so a portal that upgrades gets nothing new unasked; `grids: true | "on"` and `setShowGrids(on)`
+turn them on.
+
+**Not done.** IfcGridPlacement and IfcLinearPlacement are refused rather than computed. A bare `.frag` (no IFC, no
+section of ours) shows only fragments' straight axes, and a grid fragments put at the identity for want of a
+placement cannot be told from the stored data.
+
