@@ -388,6 +388,8 @@ const popOut = webview ? null : createPopOut({
   onChange: (out) => {
     app.classList.toggle("sp-popped", out);
     showPopOut();
+    // The host page (?embed) hears it too: what it lays over the model pane would cover the table while the pane is out.
+    post({ type: "popped", out });
   },
 });
 function showPopOut() {
