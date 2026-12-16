@@ -33,6 +33,8 @@
  * (src/filter-panel.js). IfcAnnotations are drawn too, as the standard means
  * them: their text and lines (src/annotations.js reads them while the model
  * converts, src/annotation-view.js draws them). Fragments alone drops them.
+ * So are the model's grid lines (IfcGrid, src/grids.js), on the rail's # when
+ * the host asks for it (`grids` option, setShowGrids).
  *
  * Everything That Open does is behind src/engine/ (BESLUT 17).
  */
@@ -50,8 +52,9 @@ import { classKey } from "./filter.js";
 import { cssColour } from "./engine/colour.js";
 import { SCHEMA_NAMES, createFilterPanel } from "./filter-panel.js";
 import { createInfoPanel, rememberedInfo } from "./info-panel.js";
-import { packCache, unpackCache } from "./annotations.js";
+import { apply, packCache, unpackCache, viewerFrame } from "./annotations.js";
 import { drawAnnotations } from "./annotation-view.js";
+import { gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, rememberGrids, rememberedGrids } from "./grids.js";
 import { MARKUP } from "./markup.js";
 import { Z_UP, createPointClouds } from "./pointcloud/clouds.js";
 import { createCloudPanel } from "./pointcloud/panel.js";
@@ -66,6 +69,9 @@ import { MOVE_KEYS, isTyping, keySpeed, lookDirection, moveDirection, orbitDista
  * entries cached before carry none, so they are converted once more rather
  * than shown without their annotations. `spatial-zones-1`: entries cached
  * before IfcSpatialZone was drawn have no zones, so they are converted again.
+ * The grids (src/grids.js) ride in the annotations' part without a bump of
+ * their own: an entry made before them is converted again only if its .frag
+ * holds a grid at all (gridsOfCached), so no model without one is converted twice.
  */
 // eslint-disable-next-line no-undef
 export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-3+every-kind-1+spatial-zones-1`;
@@ -105,6 +111,11 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   info        the rail's "i" (default true): while on, a click shows the element's
  *               properties in a panel top left. "open" starts it on; false leaves it out.
  *               A person's own on or off is remembered (localStorage "mv-info") and wins.
+ *   grids       the model's grid lines (IfcGrid) and the rail's # that shows them:
+ *               false (default) neither, true the # with the lines off, "on" the # with
+ *               them on (Modellvisaren's app). The # shows only while an open model has
+ *               a grid. A person's own on or off is remembered (localStorage "mv-grids")
+ *               and wins. setShowGrids(on) draws them or not, with or without the #.
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -247,6 +258,69 @@ export function createViewer(container, options = {}) {
     info.setOn(rememberedInfo() ?? options.info === "open");
   }
 
+  /**
+   * The grid lines (IfcGrid, src/grids.js; drawn like the annotations, never
+   * picked) and the rail's # that turns them on and off: only with the `grids`
+   * option, and only while an open model has a grid. Each model's grid follows
+   * that model (hidden or closed: no grid) and the section cut (the renderer's
+   * clipping planes are global, as for the annotations).
+   */
+  const gridToggle = $("grid-toggle");
+  gridToggle.title = t("Rutnät: modellens axlar (IfcGrid)", "Grid: the model's grid lines (IfcGrid)");
+  const gridsButton = options.grids === true || options.grids === "on";
+  let showGrids = gridsButton ? (rememberedGrids() ?? options.grids === "on") : false;
+  function setGrids(on) {
+    showGrids = Boolean(on);
+    gridToggle.classList.toggle("on", showGrids);
+    gridToggle.setAttribute("aria-pressed", String(showGrids));
+    for (const entry of models.values()) {
+      if (entry.grids) {
+        entry.grids.group.visible = showGrids && entry.model.shown;
+      }
+    }
+    engine.requestRender();
+  }
+  /**
+   * Of each set of copies of one grid (src/grids.js gridCopies), which is drawn: with no
+   * level cut, the lowest at its own elevation; under one (the Plan cut, a box's top: a
+   * plane facing down), the copy of the storey in view, the highest at or below the cut.
+   * Checked before each frame, acted on when the cut's height changes.
+   */
+  let gridCut;
+  function chooseGridCopies() {
+    let cut = null;
+    for (const plane of engine.clippingPlanes() ?? []) {
+      if (plane.normal.y < -0.999) {
+        const height = plane.constant / -plane.normal.y;
+        cut = cut === null ? height : Math.min(cut, height);
+      }
+    }
+    if (cut !== null) {
+      cut = Math.round(cut * 1000) / 1000;
+    }
+    if (cut === gridCut) {
+      return;
+    }
+    gridCut = cut;
+    for (const entry of models.values()) {
+      if (entry.grids && entry.gridSets?.some((set) => set.ids.length > 1)) {
+        entry.gridHidden = hiddenCopies(entry.gridSets, cut);
+        entry.grids.setHidden(entry.gridHidden);
+      }
+    }
+    engine.requestRender();
+  }
+  /** The # shows while an open model has a grid (and the host asked for it). */
+  function refreshGridToggle() {
+    gridToggle.hidden = !gridsButton || ![...models.values()].some((entry) => entry.grids);
+  }
+  gridToggle.classList.toggle("on", showGrids);
+  gridToggle.setAttribute("aria-pressed", String(showGrids));
+  gridToggle.addEventListener("click", () => {
+    setGrids(!showGrids);
+    rememberGrids(showGrids);
+  });
+
   // ------------------------------------------------------------ the home view
 
   /**
@@ -316,6 +390,11 @@ export function createViewer(container, options = {}) {
    * (test/canary/run.mjs) drive the viewer through it.
    */
   const debug = { engine, stage: "starting" };
+  /** For the bench: the level cut the copies were chosen by, and per model the grids drawn. */
+  debug.gridChoice = () => ({
+    cut: gridCut ?? null,
+    drawn: [...models.values()].filter((e) => e.gridData).map((e) => e.gridData.grids.filter((g) => !e.gridHidden?.has(g.id)).map((g) => ({ id: g.id, storey: g.container?.name ?? null, elevation: g.elevation }))),
+  });
   /**
    * The viewer's work in flight that the host did not await: its queue (inTurn), a Box being laid
    * (boxAround), a camera being turned onto elements (frameGuids). `debug.settled()` resolves once none
@@ -404,7 +483,9 @@ export function createViewer(container, options = {}) {
     // The annotations' level of detail: what each chunk shows by its size on screen (annotation-view.js LOD).
     for (const entry of models.values()) {
       entry.annotations?.update(engine.camera, engine.canvas.clientHeight);
+      entry.grids?.update(engine.camera, engine.canvas.clientHeight);
     }
+    chooseGridCopies();
     drawingSet.update(engine.camera, engine.canvas.clientHeight);
     const size = engine.drawingSize();
     pointClouds.frame({ camera: engine.camera, width: size.x, height: size.y, planes: engine.clippingPlanes() });
@@ -589,6 +670,9 @@ export function createViewer(container, options = {}) {
     if (entry.annotations) {
       entry.annotations.group.visible = Boolean(on) && filter.shows(ANNOTATIONS);
     }
+    if (entry.grids) {
+      entry.grids.group.visible = Boolean(on) && showGrids;
+    }
     if (!on && picked?.model === entry.model) {
       select(null).catch(report);
     }
@@ -639,8 +723,10 @@ export function createViewer(container, options = {}) {
     cloudPlacement = null;
     cloudPlacementFromModel = false;
     cloudPanel.refresh();
-    for (const { model, annotations } of gone) {
+    refreshGridToggle();
+    for (const { model, annotations, grids } of gone) {
       annotations?.dispose();
+      grids?.dispose();
       await engine.dispose(model);
     }
   }
@@ -678,6 +764,15 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations } = await loadCached(cached, slice, modelId, progress));
         from = "cache";
+        const grids = await gridsOfCached(loaded, annotations, source);
+        if (grids === null) {
+          // Cached before the grids were read, and it has some: this one model is converted again.
+          await engine.dispose(loaded);
+          loaded = null;
+          from = "ifc";
+        } else {
+          annotations = { annotations: [], skipped: {}, ...annotations, grids };
+        }
       } catch (error) {
         // A cache entry that will not load is the cache's problem, not the
         // model's: say so, drop it, and read the IFC instead.
@@ -693,6 +788,15 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations, bytes: downloaded } = await loadCached(source.fragments, slice, modelId, progress));
         from = "fragments";
+        const grids = await gridsOfCached(loaded, annotations, source);
+        if (grids === null) {
+          await engine.dispose(loaded);
+          loaded = null;
+          downloaded = null;
+          from = "ifc";
+        } else {
+          annotations = { annotations: [], skipped: {}, ...annotations, grids };
+        }
       } catch (error) {
         if (!hasIfc(source)) {
           throw error;
@@ -741,6 +845,37 @@ export function createViewer(container, options = {}) {
       }
     }
     return { id, name, from };
+  }
+
+  /**
+   * The grids of a model that came from a cache entry or a .frag: ours when the entry
+   * has them (src/grids.js readGrids, read when it was converted); none when the .frag
+   * holds no IFCGRID / ThatOpenGrid item (no reconversion for a model without a grid);
+   * null when it holds some and the IFC is at hand (convert this one again, to read
+   * them); else the straight axes fragments' importer stored (gridsFromStored), said in
+   * the console.
+   */
+  async function gridsOfCached(loaded, annotations, source) {
+    if (annotations?.grids) {
+      return annotations.grids;
+    }
+    let found = { items: 0, stored: [] };
+    try {
+      found = await loaded.storedGrids();
+    } catch (error) {
+      console.warn("Modellvisaren: the .frag's grid items would not read", error);
+    }
+    if (found.items === 0 && found.stored.length === 0) {
+      return { grids: [], refused: [], coordination: null };
+    }
+    if (hasIfc(source)) {
+      return null;
+    }
+    const grids = gridsFromStored(found.stored, found.items);
+    console.warn(`Modellvisaren: ${source.name ?? "a model"} came as a .frag without the viewer's own grid reading: `
+      + `its ${grids.grids.length} grid(s) are drawn from what fragments stored, straight point-list axes only`
+      + (grids.refused.length ? `; left out: ${grids.refused.map((r) => `"${r.tag ?? "?"}" (${r.reason.replace("fragments left out a ", "").replace(" axis", "")})`).join(", ")}` : ""));
+    return grids;
   }
 
   /** A cached model, read in slices and loaded into the fragments worker. */
@@ -859,6 +994,30 @@ export function createViewer(container, options = {}) {
       });
     }
     debug.annotations = annotations ?? null;
+    // Its grids: drawn by the annotations' drawing (lines and flat labels), never picked (no hit).
+    const gridData = annotations?.grids;
+    if (gridData?.grids?.length > 0) {
+      entry.grids = drawAnnotations(gridsToViewer(gridData), model, { theme: root.dataset.theme, linesFrom: 0 });
+      entry.grids.group.name = "IfcGrid";
+      entry.grids.group.visible = showGrids && model.shown !== false;
+      engine.scene.add(entry.grids.group);
+      // Copies of one grid (Revit: one per storey) are drawn once (chooseGridCopies).
+      const frame = viewerFrame(1, gridData.coordination ?? undefined);
+      const lift = entry.grids.group.matrixWorld.elements[13];
+      entry.gridSets = gridCopies(gridData).map(({ ids, elevations }) => ({
+        ids, elevations: elevations.map((z) => apply(frame, [0, 0, z])[1] + lift),
+      }));
+      gridCut = undefined;
+      const left = gridData.refused ?? [];
+      if (left.length > 0) {
+        console.warn(`Modellvisaren: ${name}: ${left.length} grid axis/axes not drawn: `
+          + left.map((r) => `${r.tag ? `"${r.tag}"` : r.name ? `grid "${r.name}"` : `#${r.id}`}: ${r.reason}`).join("; "));
+      }
+      emit("grids", { id, grids: gridData.grids.length, refused: left, fallback: gridData.fallback ?? null });
+    }
+    debug.grids = gridData ?? null;
+    entry.gridData = gridData?.grids?.length > 0 ? gridData : null;
+    refreshGridToggle();
     filter.refresh();
     cloudPanel.refresh();
     await inTurn(async () => {
@@ -1070,6 +1229,10 @@ export function createViewer(container, options = {}) {
         const annotationsOn = filter.shows(ANNOTATIONS) && entry.model.shown;
         if (entry.annotations && entry.annotations.group.visible !== annotationsOn) {
           entry.annotations.group.visible = annotationsOn;
+          engine.requestRender();
+        }
+        if (entry.grids && entry.grids.group.visible !== (showGrids && entry.model.shown)) {
+          entry.grids.group.visible = showGrids && entry.model.shown;
           engine.requestRender();
         }
         const hidden = filter.hiddenIn(entry, (k) => k === SPACES && entry.noSpaces);
@@ -3577,9 +3740,30 @@ export function createViewer(container, options = {}) {
       root.dataset.theme = theme === "light" ? "light" : "dark";
       for (const entry of models.values()) {
         entry.annotations?.setTheme(root.dataset.theme);
+        entry.grids?.setTheme(root.dataset.theme);
       }
       drawingSet.setTheme(root.dataset.theme);
       section.retint();
+    },
+    /**
+     * Draws the models' grid lines (IfcGrid), or not, whether or not the rail has
+     * its # (`grids` option). The host's call: not remembered as a person's choice.
+     */
+    setShowGrids(on) {
+      setGrids(on);
+    },
+    /** Whether an open model has a grid to draw. */
+    hasGrids() {
+      return [...models.values()].some((entry) => entry.grids);
+    },
+    /**
+     * Per open model with grids: `{ id, grids, refused, fallback }`, the axes not drawn
+     * and why (also said in the console and by the "grids" event).
+     */
+    gridReport() {
+      return [...models.values()].filter((entry) => entry.gridData).map((entry) => ({
+        id: entry.id, grids: entry.gridData.grids.length, refused: entry.gridData.refused ?? [], fallback: entry.gridData.fallback ?? null,
+      }));
     },
     /** Draws IfcSpace, or not. */
     setShowSpaces(on) {

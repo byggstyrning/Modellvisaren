@@ -114,6 +114,15 @@ export interface ViewerOptions {
    */
   info?: boolean | "open";
   /**
+   * The model's grid lines (IfcGrid: every axis as a chain line, its AxisTag in a circle at both ends) and the
+   * rail's # that turns them on and off. false (default): neither, nothing new is drawn. true: the # with the
+   * lines off; "on": the # with them on. The # shows only while an open model has a grid. A person's own on or off
+   * (the #) is remembered per origin (localStorage "mv-grids") and wins over this default at the next start.
+   * `setShowGrids` draws them or not whatever this says. Read from the IFC while it converts: a model opened from
+   * a bare .frag has none.
+   */
+  grids?: boolean | "on";
+  /**
    * The home view: a fresh open goes there instead of staying fitted, and the house on the rail
    * (shown only with a home) and H go back to it. See {@link CameraView}.
    */
@@ -214,8 +223,28 @@ export interface SectionBoxExtent {
   halfSize: [number, number, number];
 }
 
+/** An axis or a grid not drawn, and why (an unread curve type, no placement, a placement on another grid ...). */
+export interface GridRefusal {
+  id: number | null;
+  grid?: number | null;
+  name?: string;
+  tag?: string | null;
+  list?: "U" | "V" | "W" | null;
+  reason: string;
+}
+
+export interface GridReport {
+  id: string | number;
+  grids: number;
+  refused: GridRefusal[];
+  /** "fragments" when the model came as a bare .frag and only fragments' stored straight axes were drawn. */
+  fallback: "fragments" | null;
+}
+
 export interface ViewerEvents {
   ready: { format: string };
+  /** A model with grids was put up: how many, what was not drawn and why (see {@link GridReport}). */
+  grids: GridReport;
   /** The section box was turned on, moved, resized or turned off. `box` is where it is (min and max in its own frame, see {@link SectionBoxExtent}). */
   "section-box": { on: boolean; box: SectionBoxExtent | null };
   /** Isolera was pressed, or isolate() called: the elements that alone are drawn, or null. */
@@ -398,6 +427,12 @@ export interface Viewer {
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;
+  /** Draws the open models' grid lines (IfcGrid), or not, with or without the rail's # (`grids`). Not remembered. */
+  setShowGrids(on: boolean): void;
+  /** Whether an open model has a grid to draw. */
+  hasGrids(): boolean;
+  /** Per open model with grids: how many, the axes or grids not drawn and why, and `fallback: "fragments"` when only fragments' stored axes were at hand. */
+  gridReport(): GridReport[];
   /** Listens; returns the function that stops listening. */
   on<K extends keyof ViewerEvents>(type: K, listener: (detail: ViewerEvents[K]) => void): () => void;
   /** For drawing things of your own in the view, with the exported THREE. */

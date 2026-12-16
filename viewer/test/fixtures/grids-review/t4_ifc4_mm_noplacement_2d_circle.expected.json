@@ -1,0 +1,256 @@
+{
+ "file": "t4_ifc4_mm_noplacement_2d_circle.ifc",
+ "schema": "IFC4",
+ "length_unit_m": 0.001,
+ "frame": "metres; world = full IfcLocalPlacement chain applied. 'wcs' variants also apply the context WorldCoordinateSystem. IfcMapConversion / TrueNorth are NOT applied (see notes).",
+ "wcs_matrix_file_units": [
+  [
+   1.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   1.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   1.0,
+   0.0
+  ],
+  [
+   0,
+   0,
+   0,
+   1
+  ]
+ ],
+ "notes": [
+  "IFC4 in millimetres.",
+  "'Utan placering' has no ObjectPlacement: the file FAILS IfcGrid.HasPlacement on purpose. A reader must not crash; drawing it in the world frame (identity) or skipping it with a note are both defensible, but it must be reported.",
+  "'2D absolut' uses an IfcAxis2Placement2D with no PlacementRelTo (valid: WR21 is TRUE when there is no parent); z = 0; rotated -90 deg.",
+  "Its V axis 'Ring' is a full IfcCircle (closed, bounded): it intersects axis M twice, at (+-4000, 0) in grid coords (informal proposition 2 of IfcGrid says axes should not intersect twice; it is not a formal rule)."
+ ],
+ "grids": [
+  {
+   "globalId": "1aBsl7kAv1TAJ91YxZ1s5W",
+   "name": "Utan placering",
+   "has_representation": false,
+   "placement": null,
+   "axes": [
+    {
+     "family": "U",
+     "tag": "P",
+     "start_if_identity": [
+      0,
+      0,
+      0
+     ],
+     "end_if_identity": [
+      0,
+      5,
+      0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "Q",
+     "start_if_identity": [
+      -1,
+      2,
+      0
+     ],
+     "end_if_identity": [
+      1,
+      2,
+      0
+     ]
+    }
+   ],
+   "expected_behaviour": "no crash; report missing placement"
+  },
+  {
+   "globalId": "3_pEfffJDAUu2BT4T8yMjT",
+   "name": "2D absolut",
+   "has_representation": false,
+   "placement_matrix_file_units": [
+    [
+     0.0,
+     1.0,
+     0,
+     30000.0
+    ],
+    [
+     -1.0,
+     0.0,
+     0,
+     0.0
+    ],
+    [
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "axes": [
+    {
+     "family": "U",
+     "tag": "M",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      30.0,
+      6.0,
+      0.0
+     ],
+     "end": [
+      30.0,
+      -6.0,
+      0.0
+     ],
+     "points": [
+      [
+       30.0,
+       6.0,
+       0.0
+      ],
+      [
+       30.0,
+       -6.0,
+       0.0
+      ]
+     ],
+     "start_wcs": [
+      30.0,
+      6.0,
+      0.0
+     ],
+     "end_wcs": [
+      30.0,
+      -6.0,
+      0.0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "Ring",
+     "curve": "IfcCircle (full)",
+     "sameSense": true,
+     "bounded": true,
+     "arc": {
+      "center": [
+       30.0,
+       0.0,
+       0.0
+      ],
+      "radius_m": 4.0,
+      "from_deg_in_grid": 0,
+      "to_deg_in_grid": 360
+     },
+     "start": [
+      30.0,
+      -4.0,
+      0.0
+     ],
+     "end": [
+      30.0,
+      -4.0,
+      0.0
+     ],
+     "points": [
+      [
+       30.0,
+       -4.0,
+       0.0
+      ],
+      [
+       32.828427,
+       -2.828427,
+       0.0
+      ],
+      [
+       34.0,
+       -0.0,
+       0.0
+      ],
+      [
+       32.828427,
+       2.828427,
+       0.0
+      ],
+      [
+       30.0,
+       4.0,
+       0.0
+      ],
+      [
+       27.171573,
+       2.828427,
+       0.0
+      ],
+      [
+       26.0,
+       0.0,
+       0.0
+      ],
+      [
+       27.171573,
+       -2.828427,
+       0.0
+      ],
+      [
+       30.0,
+       -4.0,
+       0.0
+      ]
+     ],
+     "start_wcs": [
+      30.0,
+      -4.0,
+      0.0
+     ],
+     "end_wcs": [
+      30.0,
+      -4.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "columns": [
+  {
+   "globalId": "2SPPjO1yv7DugoFQNqyB3$",
+   "name": "K-M-Ring",
+   "origin": [
+    30.0,
+    -4.0,
+    0.0
+   ],
+   "origin_wcs": [
+    30.0,
+    -4.0,
+    0.0
+   ],
+   "nearest_intersection": {
+    "grid": "2D absolut",
+    "U": "M",
+    "V": "Ring"
+   },
+   "dist_xy_m": 0.0
+  }
+ ],
+ "walls": []
+}

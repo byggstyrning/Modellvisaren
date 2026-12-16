@@ -19,11 +19,14 @@
  * importer opens a second for the attributes) is read before it goes
  * (BESLUT 16). A fragments upgrade that stops disposing that way shows as a
  * model without annotations: the canary check annotations-from-dispose.
+ * The grids (src/grids.js, IfcGrid) are read in the same place and travel in
+ * the same object, as `annotations.grids`.
  */
 
 import * as FRAGS from "@thatopen/fragments";
 import * as WEBIFC from "web-ifc";
 import { readAnnotations } from "../annotations.js";
+import { readGrids } from "../grids.js";
 import { classesUnder } from "./schema.js";
 
 /**
@@ -112,6 +115,13 @@ async function withAnnotations(work) {
         // The model is drawn all the same; only its annotations are missing.
         console.warn("annotations", error);
         found = { annotations: [], skipped: {}, error: String(error?.message ?? error) };
+      }
+      // The grids (src/grids.js) from the same model, carried in the same cache entry.
+      try {
+        found.grids = readGrids(this, 0, WEBIFC);
+      } catch (error) {
+        console.warn("grids", error);
+        found.grids = { grids: [], refused: [], error: String(error?.message ?? error) };
       }
     }
     return dispose.apply(this, args);

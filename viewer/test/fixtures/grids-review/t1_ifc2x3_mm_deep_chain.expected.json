@@ -1,0 +1,416 @@
+{
+ "file": "t1_ifc2x3_mm_deep_chain.ifc",
+ "schema": "IFC2X3",
+ "length_unit_m": 0.001,
+ "frame": "metres; world = full IfcLocalPlacement chain applied. 'wcs' variants also apply the context WorldCoordinateSystem. IfcMapConversion / TrueNorth are NOT applied (see notes).",
+ "wcs_matrix_file_units": [
+  [
+   1.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   1.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   1.0,
+   0.0
+  ],
+  [
+   0,
+   0,
+   0,
+   1
+  ]
+ ],
+ "notes": [
+  "IFC2X3 in millimetres: every coordinate must be scaled by 0.001.",
+  "Placement chain 4 levels: site (rot 30 deg) -> building -> storey (z +3000, rot 15 deg) -> grid with a 2D IfcAxis2Placement2D rotated 90 deg.",
+  "Axis B is written backwards with SameSense=.F.; its intended direction (start/end below) is bottom-to-top like A and C.",
+  "V axis 2 has no AxisTag ($).",
+  "Representation present (FootPrint GeometricCurveSet sharing the axis curve instances).",
+  "Grid world rotation = 30 + 15 + 90 = 135 deg about Z."
+ ],
+ "grids": [
+  {
+   "globalId": "3NQvE05mvCsRBUQKBzs2ob",
+   "name": "Rutnät A",
+   "has_representation": true,
+   "placement_matrix_file_units": [
+    [
+     -0.707106781,
+     -0.707106781,
+     0.0,
+     109367.360819031
+    ],
+    [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     57121.32034356
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     3000.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "axes": [
+    {
+     "family": "U",
+     "tag": "A",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      110.428021,
+      58.181981,
+      3.0
+     ],
+     "end": [
+      101.235633,
+      48.989592,
+      3.0
+     ],
+     "points": [
+      [
+       110.428021,
+       58.181981,
+       3.0
+      ],
+      [
+       101.235633,
+       48.989592,
+       3.0
+      ]
+     ],
+     "start_wcs": [
+      110.428021,
+      58.181981,
+      3.0
+     ],
+     "end_wcs": [
+      101.235633,
+      48.989592,
+      3.0
+     ]
+    },
+    {
+     "family": "U",
+     "tag": "B",
+     "curve": "IfcPolyline",
+     "sameSense": false,
+     "bounded": true,
+     "start": [
+      106.18538,
+      62.424621,
+      3.0
+     ],
+     "end": [
+      96.992992,
+      53.232233,
+      3.0
+     ],
+     "points": [
+      [
+       106.18538,
+       62.424621,
+       3.0
+      ],
+      [
+       96.992992,
+       53.232233,
+       3.0
+      ]
+     ],
+     "start_wcs": [
+      106.18538,
+      62.424621,
+      3.0
+     ],
+     "end_wcs": [
+      96.992992,
+      53.232233,
+      3.0
+     ],
+     "trap": "SameSense=.F.: curve points are stored end->start"
+    },
+    {
+     "family": "U",
+     "tag": "C",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      101.94274,
+      66.667262,
+      3.0
+     ],
+     "end": [
+      92.750351,
+      57.474874,
+      3.0
+     ],
+     "points": [
+      [
+       101.94274,
+       66.667262,
+       3.0
+      ],
+      [
+       92.750351,
+       57.474874,
+       3.0
+      ]
+     ],
+     "start_wcs": [
+      101.94274,
+      66.667262,
+      3.0
+     ],
+     "end_wcs": [
+      92.750351,
+      57.474874,
+      3.0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "1",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      110.428021,
+      56.06066,
+      3.0
+     ],
+     "end": [
+      99.821419,
+      66.667262,
+      3.0
+     ],
+     "points": [
+      [
+       110.428021,
+       56.06066,
+       3.0
+      ],
+      [
+       99.821419,
+       66.667262,
+       3.0
+      ]
+     ],
+     "start_wcs": [
+      110.428021,
+      56.06066,
+      3.0
+     ],
+     "end_wcs": [
+      99.821419,
+      66.667262,
+      3.0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": null,
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      106.892487,
+      52.525126,
+      3.0
+     ],
+     "end": [
+      96.285885,
+      63.131728,
+      3.0
+     ],
+     "points": [
+      [
+       106.892487,
+       52.525126,
+       3.0
+      ],
+      [
+       96.285885,
+       63.131728,
+       3.0
+      ]
+     ],
+     "start_wcs": [
+      106.892487,
+      52.525126,
+      3.0
+     ],
+     "end_wcs": [
+      96.285885,
+      63.131728,
+      3.0
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "3",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      103.356953,
+      48.989592,
+      3.0
+     ],
+     "end": [
+      92.750351,
+      59.596194,
+      3.0
+     ],
+     "points": [
+      [
+       103.356953,
+       48.989592,
+       3.0
+      ],
+      [
+       92.750351,
+       59.596194,
+       3.0
+      ]
+     ],
+     "start_wcs": [
+      103.356953,
+      48.989592,
+      3.0
+     ],
+     "end_wcs": [
+      92.750351,
+      59.596194,
+      3.0
+     ]
+    }
+   ]
+  }
+ ],
+ "columns": [
+  {
+   "globalId": "15A3z7p1nERu2Pt5gehLzl",
+   "name": "K1",
+   "origin": [
+    109.367361,
+    57.12132,
+    3.0
+   ],
+   "origin_wcs": [
+    109.367361,
+    57.12132,
+    3.0
+   ],
+   "nearest_intersection": {
+    "grid": "Rutnät A",
+    "U": "A",
+    "V": "1"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "2M_dVkBq1A5fI1aCF3qvHa",
+   "name": "K2",
+   "origin": [
+    101.589186,
+    57.828427,
+    3.0
+   ],
+   "origin_wcs": [
+    101.589186,
+    57.828427,
+    3.0
+   ],
+   "nearest_intersection": {
+    "grid": "Rutnät A",
+    "U": "B",
+    "V": null
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "12B7IVK9D4HuPhXr_rZYA6",
+   "name": "K3",
+   "origin": [
+    93.811012,
+    58.535534,
+    3.0
+   ],
+   "origin_wcs": [
+    93.811012,
+    58.535534,
+    3.0
+   ],
+   "nearest_intersection": {
+    "grid": "Rutnät A",
+    "U": "C",
+    "V": "3"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "2bxWWTtCf4$eZt7bayQKx0",
+   "name": "K4 off-grid",
+   "origin": [
+    100.853795,
+    65.748023,
+    3.0
+   ],
+   "origin_wcs": [
+    100.853795,
+    65.748023,
+    3.0
+   ],
+   "nearest_intersection": {
+    "grid": "Rutnät A",
+    "U": "C",
+    "V": "1"
+   },
+   "dist_xy_m": 0.144222
+  }
+ ],
+ "walls": [
+  {
+   "globalId": "18NoObygD5_P79_zqmmQZc",
+   "name": "Vägg A1-C1",
+   "axis_start": [
+    109.367361,
+    57.12132,
+    3.0
+   ],
+   "axis_end": [
+    100.882079,
+    65.606602,
+    3.0
+   ],
+   "start_at": {
+    "U": "A",
+    "V": "1"
+   },
+   "end_at": {
+    "U": "C",
+    "V": "1"
+   }
+  }
+ ]
+}

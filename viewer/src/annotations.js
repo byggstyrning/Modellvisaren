@@ -808,7 +808,7 @@ export function readAnnotations(api, modelID, W) {
 }
 
 /** The length unit in metres and the plane angle unit in radians, from the IfcUnitAssignment. */
-function units(api, modelID, W, get, list, num) {
+export function units(api, modelID, W, get, list, num) {
   const PREFIX = { EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 1e1,
     DECI: 1e-1, CENTI: 1e-2, MILLI: 1e-3, MICRO: 1e-6, NANO: 1e-9 };
   const found = { length: 1, angle: 1 };

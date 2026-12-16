@@ -485,6 +485,30 @@ export function wrapModel(model, engine) {
       return foldClasses(drawnClasses(found, drawnNow), found, fold, drawnNow);
     },
 
+    /**
+     * What fragments' importer stored about the model's grids: `{ items }` the
+     * IFCGRID items, `{ stored }` the parsed `ThatOpenGrid` data (src/grids.js
+     * gridsFromStored). Read from the items, not through getGrids(), whose
+     * dispose throws in 3.4.8 (engine_fragment #364).
+     */
+    async storedGrids() {
+      const found = await model.getItemsOfCategories([/^IFCGRID$/i, /^ThatOpenGrid$/]);
+      const ids = (key) => Object.entries(found).filter(([name]) => name.toUpperCase() === key).flatMap(([, list]) => list);
+      const items = ids("IFCGRID").length;
+      const stored = [];
+      const dataIds = ids("THATOPENGRID");
+      if (dataIds.length > 0) {
+        for (const item of await model.getItemsData(dataIds, { attributesDefault: false, attributes: ["data"], relationsDefault: { attributes: false, relations: false } })) {
+          try {
+            stored.push(JSON.parse(item.data?.value ?? "null"));
+          } catch {
+            // A grid fragments could not write is one it could not draw either.
+          }
+        }
+      }
+      return { items, stored: stored.filter(Boolean) };
+    },
+
     /** The element a drawn item is: its curtain wall where it is a part of one, else itself. */
     elementOf(localId) {
       return fold.assemblyOf.get(localId) ?? localId;

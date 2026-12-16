@@ -39,6 +39,9 @@ const NAME = "canary.ifc";
 /** Three storeys of three see-through IfcSpatialZone takt zones over a slab each (IFC4, made with ifcopenshell.api). */
 const ZONES = join(here, "..", "fixtures", "canary-zones.ifc");
 const ZONES_NAME = "canary-zones.ifc";
+/** A radial IFC4 grid (test/fixtures/make-grids.mjs): grids-drawn. */
+const GRIDS = join(here, "..", "fixtures", "grids-ifc4.ifc");
+const GRIDS_NAME = "grids-ifc4.ifc";
 const headed = process.argv.includes("--headed");
 
 // The fixture in the viewer's frame (metres, Y up, IFC Y -> -Z): wall A runs
@@ -82,7 +85,7 @@ function expect(condition, message) {
 
 const LIB = join(here, "..", "..", "dist", "lib");
 const bench = await startBench({
-  models: [FIXTURE, SHEET, CLOUD, ZONES],
+  models: [FIXTURE, SHEET, CLOUD, ZONES, GRIDS],
   port: 0,
   mounts: { "/lib/": LIB, "/fixtures/": join(here, "..", "fixtures"), "/lib-test/": here },
 });
@@ -854,6 +857,33 @@ try {
   });
   await zoned.page.close();
 
+  // ----------------------------------------------------------------- grids
+  const gridded = await newPage({ url: bench.url(GRIDS_NAME) });
+  await check("grids-drawn", "IfcGrid read from the importer's model beside the annotations (Dispose wrapped, BESLUT 16 and 32), drawn and switched by the rail's #", async () => {
+    await until(gridded.page, "opened");
+    const seen = await gridded.page.evaluate(() => {
+      const entry = window.bench.models()[0];
+      const toggle = document.querySelector('[data-mv="grid-toggle"]');
+      return {
+        grids: window.bench.grids?.grids?.length ?? 0,
+        axes: window.bench.grids?.grids?.[0]?.axes.length ?? 0,
+        refused: window.bench.grids?.refused?.map((r) => r.reason) ?? [],
+        group: Boolean(entry.grids?.group.parent),
+        visible: entry.grids?.group.visible,
+        button: toggle && !toggle.hidden,
+      };
+    });
+    expect(seen.grids === 1 && seen.axes === 9, `${seen.grids} grids, ${seen.axes} axes; expected 1 and 9`);
+    expect(seen.refused.length === 1 && /IfcGridPlacement/.test(seen.refused[0]), `refused: ${seen.refused.join("; ")}`);
+    expect(seen.group && seen.visible === true, "the grid is not in the scene, or not shown (the page asks for grids: \"on\")");
+    expect(seen.button, "the rail's # is not shown");
+    await gridded.page.click('[data-mv="grid-toggle"]');
+    const off = await gridded.page.evaluate(() => window.bench.models()[0].grids.group.visible);
+    expect(off === false, "the # did not hide the grid");
+    return "1 grid, 9 axes, 1 refused; # hides it";
+  });
+  await gridded.page.close();
+
   // ------------------------------------------- the stage before viewer.css applied
   // components' renderer puts an inline `position: relative` on a stage it finds
   // `static`, as it does when the page's sheet has not applied yet (seen in the
@@ -1209,6 +1239,63 @@ try {
     expect(result.converted === "ifc", `the file open came from ${result.converted}`);
     expect(result.models === 2, `${result.models} models in viewer b, expected 2`);
     return "b: one from the cache, one converted from a File";
+  });
+
+  await check("lib-grids-cache-cases", "cache entries made before the grids were read: reconverted only when the .frag holds a grid; a bare .frag draws fragments' stored axes (BESLUT 32)", async () => {
+    const seen = await libPage.evaluate(async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
+      document.body.append(host);
+      const c = window.lib.createViewer(host, { assets: "/lib/assets/", lang: "en", cache: {
+        get: async (key) => (window.lib.store.has(key) ? { bytes: window.lib.store.get(key) } : null),
+        put: async (key, bytes) => { window.lib.store.set(key, bytes.slice()); },
+      } });
+      // An entry as the viewer wrote them before the grids were read: the same, without `grids`. In case 4 fragments
+      // leaves out 4 axes (trimmed curves, a circle) and the grid placed by an IfcGridPlacement: 5 said.
+      const strip = (bytes) => {
+        const n = bytes.byteLength;
+        const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(n - 12, true);
+        const start = n - 12 - length;
+        const json = JSON.parse(new TextDecoder().decode(bytes.subarray(start, n - 12)));
+        delete json.grids;
+        const body = new TextEncoder().encode(JSON.stringify(json));
+        const out = new Uint8Array(start + body.byteLength + 12);
+        out.set(bytes.subarray(0, start), 0);
+        out.set(body, start);
+        new DataView(out.buffer).setUint32(start + body.byteLength, body.byteLength, true);
+        out.set(bytes.subarray(n - 8), out.byteLength - 8);
+        return out;
+      };
+      const state = () => ({ from: c.debug.from, grids: c.debug.grids?.grids?.length ?? 0, fallback: c.debug.grids?.fallback ?? null, refused: c.debug.grids?.refused?.length ?? 0 });
+      const out = {};
+      const grid = { url: "/fixtures/grids-ifc4.ifc", name: "grids-ifc4.ifc" };
+      await c.open({ ...grid, cacheKey: "g1" });
+      out.converted = state();
+      await c.close();
+      await c.open({ ...grid, cacheKey: "g1" });
+      out.ours = state();
+      await c.close();
+      window.lib.store.set("g2", strip(window.lib.store.get("g1")));
+      await c.open({ ...grid, cacheKey: "g2" });
+      out.reconverted = state();
+      await c.close();
+      window.lib.store.set("k2", strip(window.lib.store.get("k")));
+      await c.open({ url: "/fixtures/canary.ifc", name: "canary.ifc", cacheKey: "k2" });
+      out.noGrid = state();
+      await c.close();
+      await c.open({ fragments: { bytes: strip(window.lib.store.get("g1")) }, name: "bare.frag" });
+      out.bare = state();
+      await c.destroy();
+      host.remove();
+      return out;
+    });
+    expect(seen.converted.from === "ifc" && seen.converted.grids === 1, `first open: ${JSON.stringify(seen.converted)}`);
+    expect(seen.ours.from === "cache" && seen.ours.grids === 1 && seen.ours.fallback === null, `case 1, our section: ${JSON.stringify(seen.ours)}`);
+    expect(seen.reconverted.from === "ifc" && seen.reconverted.grids === 1, `case 3, grid items and the IFC at hand: ${JSON.stringify(seen.reconverted)}`);
+    expect(seen.noGrid.from === "cache" && seen.noGrid.grids === 0, `case 2, no grid items: ${JSON.stringify(seen.noGrid)}`);
+    expect(seen.bare.from === "fragments" && seen.bare.grids === 1 && seen.bare.fallback === "fragments" && seen.bare.refused === 5,
+      `case 4, a bare .frag: ${JSON.stringify(seen.bare)}`);
+    return "1 ours from the cache, 3 reconverted, 2 not, 4 from fragments' items (4 axes and 1 grid fragments left out, said)";
   });
 
   await check("lib-select-stays-in-its-viewer", "two viewers on a page: a click in one selects there only", async () => {
