@@ -707,24 +707,51 @@ export function hiddenCopies(sets, cut = null, clear = 0.001) {
 }
 
 /**
- * Grids from what fragments' importer stored in a .frag (its `ThatOpenGrid` items'
- * `data`, 3.4.8: `{ id, guid, transform, uAxes, vAxes, wAxes, unsupportedAxes }`,
- * `transform` taking the grid's own metres to the viewer's frame, coordination
- * included), in readGrids' form: for a .frag that came without our own reading
- * (one baked elsewhere, BESLUT 20). Only the straight point-list axes fragments
- * keeps; what it left out is in `refused`. NOT knowable from the stored data: a grid
- * without an ObjectPlacement, which fragments puts at the identity (ours refuses it).
+ * How fragments wrote an axis's `curve` (flat numbers in the grid's own metres), by the
+ * writer's version (`version`, the .frag's provenance metadata; none before 3.4.8):
+ * - 3.4.8 (and later, as far as read): always x, y, z per point (a 2D point gets z 0).
+ * - 3.4.3 (no provenance; the server's converter, BESLUT 20): each point's coordinates as
+ *   the file has them, so x, y for a 2D point - what the schema asks (IfcGridAxis WR1,
+ *   AxisCurve.Dim = 2) and what Revit writes - and x, y, z for a 3D one.
+ * Returns the point size, or null when the numbers cannot be cut into points.
  */
-export function gridsFromStored(items, gridCount = null) {
-  const out = { schema: null, grids: [], refused: [], coordination: [...IDENTITY], mapConversion: null, fallback: "fragments" };
-  // Fragments 3.4.8 stores nothing for a grid it could not read (one placed by an IfcAxis2Placement2D throws):
-  // the IFCGRID items it kept say how many there were.
+export function storedStride(curve, version) {
+  const n = curve?.length ?? 0;
+  if (version) {
+    return n >= 6 && n % 3 === 0 ? 3 : null;
+  }
+  // Pre-3.4.8: 2D by the schema; only a count that cannot be pairs is read as triples.
+  if (n >= 4 && n % 2 === 0) {
+    return 2;
+  }
+  return n >= 6 && n % 3 === 0 ? 3 : null;
+}
+
+/**
+ * Grids from what fragments' importer stored in a .frag (its `ThatOpenGrid` items'
+ * `data`: `{ id, transform, uAxes, vAxes, wAxes }`, 3.4.8 also `guid` and
+ * `unsupportedAxes`; `transform` taking the grid's own metres to the viewer's frame,
+ * coordination included), in readGrids' form: for a .frag handed over by a host (one
+ * baked elsewhere, BESLUT 20). Only the straight point-list axes fragments keeps
+ * (IfcPolyline, IfcIndexedPolyCurve through its points); the points are cut by
+ * storedStride. Every axis that does not come out as at least two points, every grid
+ * left with no axis, and what fragments itself says it left out are in `refused`; a
+ * grid with no axis drawn is not counted among `grids`. NOT knowable from the stored
+ * data: a grid without an ObjectPlacement (fragments puts it at the identity), axes a
+ * 3.4.3 writer skipped (it records none), and a 2-point 3D polyline in a 3.4.3 .frag
+ * (its 6 numbers are read as 2D, by the schema).
+ */
+export function gridsFromStored(items, gridCount = null, { version = null } = {}) {
+  const out = { schema: null, grids: [], refused: [], coordination: [...IDENTITY], mapConversion: null, fallback: "fragments", writer: version ?? "before 3.4.8" };
+  // Fragments stores nothing for a grid it could not read (3.4.8: one placed by an IfcAxis2Placement2D throws;
+  // 3.4.3: any trouble, an untagged axis say, loses every grid): the IFCGRID items it kept say how many there were.
   if (Number.isFinite(gridCount) && gridCount > (items?.length ?? 0)) {
     out.refused.push({ id: null, grid: null, tag: null, list: null, reason: `fragments stored ${items?.length ?? 0} of the model's ${gridCount} grids` });
   }
   for (const item of items ?? []) {
     const t = item?.transform;
     if (!Array.isArray(t) || t.length !== 16) {
+      out.refused.push({ id: null, grid: item?.id ?? null, tag: null, list: null, reason: "fragments stored the grid without a transform" });
       continue;
     }
     // The viewer's frame (Y up) back to world, Z up: (x, y, z) -> (x, -z, y), so gridsToViewer puts it back.
@@ -736,19 +763,26 @@ export function gridsFromStored(items, gridCount = null) {
     for (const [key, which] of [["uAxes", "U"], ["vAxes", "V"], ["wAxes", "W"]]) {
       for (const axis of item[key] ?? []) {
         const c = axis.curve ?? [];
+        const stride = storedStride(c, version);
         const points = [];
-        for (let k = 0; k + 2 < c.length; k += 3) {
-          points.push(toWorld([c[k], c[k + 1], c[k + 2]]));
+        for (let k = 0; stride && k + stride <= c.length; k += stride) {
+          points.push(toWorld([c[k], c[k + 1], stride === 3 ? c[k + 2] : 0]));
         }
         if (points.length >= 2) {
           grid.axes.push({ id: null, tag: axis.tag || null, list: which, sameSense: null, curve: "fragments", bounded: true, points });
+        } else {
+          out.refused.push({ id: null, grid: item.id, tag: axis.tag || null, list: which, reason: `fragments stored ${c.length} numbers for the axis, not two points or more` });
         }
       }
     }
     for (const left of item.unsupportedAxes ?? []) {
       out.refused.push({ id: null, grid: item.id, tag: left.tag || null, list: null, reason: `fragments left out a ${left.curveType} axis` });
     }
-    out.grids.push(grid);
+    if (grid.axes.length > 0) {
+      out.grids.push(grid);
+    } else {
+      out.refused.push({ id: null, grid: item.id, tag: null, list: null, reason: "no axis of the grid could be drawn from what fragments stored" });
+    }
   }
   return out;
 }

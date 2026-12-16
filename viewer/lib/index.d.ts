@@ -33,6 +33,8 @@ export type ModelSource = (ModelData | { fragments: ModelData }) & {
   id?: string | number;
   /** The cache's key for this file; include FORMAT and whatever says the file changed. */
   cacheKey?: string;
+  /** With `fragments` and an IFC: read this model's grids from the IFC (converting it) rather than the .frag. Overrides the viewer's `gridsFromIfc`. */
+  gridsFromIfc?: boolean;
   /** Bytes per slice the model is read in (default 32 MiB). */
   slice?: number;
   /** Leave the camera and a cut as they are when this model comes in, instead of framing them all. */
@@ -118,12 +120,20 @@ export interface ViewerOptions {
    * rail's # that turns them on and off. false (default): neither, nothing new is drawn. true: the # with the
    * lines off; "on": the # with them on. The # shows only while an open model has a grid. A person's own on or off
    * (the #) is remembered per origin (localStorage "mv-grids") and wins over this default at the next start.
-   * `setShowGrids` draws them or not whatever this says. Read from the IFC while it converts. A model opened from
-   * a bare .frag (no IFC, no cache entry of the viewer's) draws the straight axes fragments stored in it, and says
-   * in the console and in `gridReport()` which axes fragments left out. A cache entry made before grids were read
-   * is converted again for them only once grids are on, and only if its .frag holds a grid.
+   * `setShowGrids` draws them or not whatever this says. Read from the IFC while it converts. A .frag the host
+   * hands over (`fragments`, with or without an IFC beside it) draws the straight axes fragments stored in it, read
+   * as its writer wrote them (3.4.3 and 3.4.8 both), and says in the console and in `gridReport()` which axes and
+   * grids it could not draw; the IFC beside it is NOT fetched for grids unless `gridsFromIfc`. A cache entry of the
+   * viewer's own made before grids were read is converted again for them only once grids are on, and only if its
+   * .frag holds a grid.
    */
   grids?: boolean | "on";
+  /**
+   * For a .frag the host hands over with its IFC beside it: read the grids from the IFC (that model is converted
+   * once, in the browser, and cached) instead of drawing what the .frag stores. Default false: a .frag is never
+   * converted for its grids. `open({ gridsFromIfc })` says it for one model. 1.0.74 converted the IFC.
+   */
+  gridsFromIfc?: boolean;
   /**
    * The home view: a fresh open goes there instead of staying fitted, and the house on the rail
    * (shown only with a home) and H go back to it. See {@link CameraView}.
@@ -237,9 +247,12 @@ export interface GridRefusal {
 
 export interface GridReport {
   id: string | number;
+  /** The grids DRAWN: a grid none of whose axes could be drawn is not counted (it is among `refused`). */
   grids: number;
+  /** The axes drawn. 0 means nothing is on screen for this model, and no # is offered for it. */
+  axes: number;
   refused: GridRefusal[];
-  /** "fragments" when the model came as a bare .frag and only fragments' stored straight axes were drawn. */
+  /** "fragments" when the grids are drawn from what a host's .frag stores (fragments' straight axes), not read from the IFC. */
   fallback: "fragments" | null;
 }
 

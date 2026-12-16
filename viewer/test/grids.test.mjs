@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { apply, viewerFrame } from "../src/annotations.js";
-import { ARC_SAG_M, bool, gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, readGrids } from "../src/grids.js";
+import { ARC_SAG_M, bool, gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, readGrids, storedStride } from "../src/grids.js";
 
 const W = createRequire(import.meta.url)("web-ifc");
 const fixture = (name) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -242,7 +242,7 @@ test("fragments' stored grid data, read as the fallback, lands where our reader 
     await model.ready;
     const ids = model.getItemsOfCategories([/^ThatOpenGrid$/]).ThatOpenGrid ?? [];
     const stored = (await model.getItemsData(ids, {})).map((d) => JSON.parse(d.data.value));
-    const fallback = gridsFromStored(stored);
+    const fallback = gridsFromStored(stored, null, { version: (await model.getMetadata()).version });
     const { api, id } = await open(name, true);
     api.StreamAllMeshes(id, () => {});
     const ours = readGrids(api, id, W);
@@ -367,4 +367,79 @@ test("an IfcCompositeCurve of IFC4X3 IfcCurveSegments is refused and said, not d
   assert.equal(out.refused.length, 1);
   assert.equal(out.refused[0].tag, "S");
   assert.match(out.refused[0].reason, /IfcCurveSegment/);
+});
+
+// ------------------------------------------ bare .frag files, baked by 3.4.3 (the server) and 3.4.8 (T21)
+
+/** What a .frag stores for its grids, read as the viewer reads it (engine/model.js storedGrids). */
+async function stored(name) {
+  const FRAGS = await import("@thatopen/fragments");
+  const model = new FRAGS.SingleThreadedFragmentsModel("m", fixture(name), false);
+  await model.ready;
+  const found = model.getItemsOfCategories([/^IFCGRID$/i, /^ThatOpenGrid$/]);
+  const data = await model.getItemsData(found.ThatOpenGrid ?? [], { attributesDefault: false, attributes: ["data"] });
+  return { items: (found.IFCGRID ?? []).length, stored: data.map((d) => JSON.parse(d.data.value)), version: (await model.getMetadata())?.version ?? null };
+}
+
+test("storedStride: 3.4.8 writes triples; before it, the file's own dimension (2D by WR1)", () => {
+  assert.equal(storedStride([0, 0, 0, 1, 0, 0], "3.4.8"), 3);
+  assert.equal(storedStride([0, 0, 1, 0], null), 2);
+  assert.equal(storedStride([0, 0, 0, 1, 0, 0, 2, 0, 0], null), 3);
+  assert.equal(storedStride([0, 0, 1, 0, 2, 0], null), 2);
+  assert.equal(storedStride([0, 0, 1], null), null);
+  assert.equal(storedStride([0, 0, 1, 0], "3.4.8"), null);
+});
+
+for (const version of ["3.4.3", "3.4.8"]) {
+  test(`a bare .frag baked by fragments ${version}: every axis where the IFC path puts it, the copies once, the storey's under a cut`, async () => {
+    const found = await stored(`grids-revit-ifc4-${version}.frag`);
+    assert.equal(found.version, version === "3.4.3" ? null : "3.4.8", "the writer is told by the .frag's metadata");
+    const fallback = gridsFromStored(found.stored, found.items, { version: found.version });
+    // The IFC path, in the same frame: web-ifc moved to the origin as the importer does.
+    const { api, id } = await open("grids-revit-ifc4.ifc", true);
+    api.StreamAllMeshes(id, () => {});
+    const ours = readGrids(api, id, W);
+    api.CloseModel(id);
+    assert.deepEqual(fallback.refused, [], JSON.stringify(fallback.refused));
+    assert.equal(fallback.grids.length, ours.grids.length);
+    const viewer = (data, p) => apply(viewerFrame(1, data.coordination), p);
+    let compared = 0;
+    let worst = 0;
+    for (const grid of ours.grids) {
+      const theirs = fallback.grids.find((g) => g.id === grid.id);
+      assert.ok(theirs, `grid #${grid.id} in the .frag`);
+      assert.equal(theirs.axes.length, grid.axes.length, `grid #${grid.id}: every axis`);
+      for (const axis of grid.axes) {
+        const other = theirs.axes.find((a) => a.tag === axis.tag && a.list === axis.list);
+        assert.ok(other, `${axis.list} ${axis.tag}`);
+        assert.equal(other.points.length, axis.points.length, `${axis.tag}: as many points`);
+        axis.points.forEach((p, i) => {
+          const a = viewer(ours, p);
+          const b = viewer(fallback, other.points[i]);
+          worst = Math.max(worst, ...a.map((v, k) => Math.abs(v - b[k])));
+          compared++;
+        });
+      }
+    }
+    assert.ok(worst < 1e-5, `largest deviation ${worst} m`);
+    assert.equal(compared, 2 * (3 * 6 + 1) + 3, "every point of every axis");
+    // Three copies of "Default Grid" (one per storey) and "Extra": two sets; the lowest drawn, under a cut the storey's.
+    const sets = gridCopies(fallback);
+    assert.deepEqual(sets.map((s) => s.ids.length).sort(), [1, 3]);
+    const copiesSet = sets.find((s) => s.ids.length === 3);
+    const elevations = copiesSet.elevations;
+    assert.ok(Math.abs(elevations[1] - elevations[0] - 3.5) < 1e-6 && Math.abs(elevations[2] - elevations[0] - 7) < 1e-6, `elevations ${elevations}`);
+    assert.deepEqual([...hiddenCopies([copiesSet])], copiesSet.ids.slice(1));
+    assert.deepEqual([...hiddenCopies([copiesSet], elevations[0] + 3.5 + 1.2)].sort(), [copiesSet.ids[0], copiesSet.ids[2]].sort());
+  });
+}
+
+test("a .frag whose every axis drops out reports a grid with nothing drawn, never a grid", () => {
+  // 3.4.8's triples read as if they were 3.4.3's pairs would not be cut wrongly: an odd count is refused.
+  const data = gridsFromStored([{ id: 7, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], uAxes: [{ tag: "A", curve: [0, 0, 1] }], vAxes: [] }], 1);
+  assert.equal(data.grids.length, 0);
+  assert.deepEqual(data.refused.map((r) => r.reason), [
+    "fragments stored 3 numbers for the axis, not two points or more",
+    "no axis of the grid could be drawn from what fragments stored",
+  ]);
 });

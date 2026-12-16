@@ -1332,6 +1332,96 @@ try {
     return `1 ours from the cache, 3 reconverted, 2 not, 4 from fragments' items (5 left out, said; axis "0" ${off.toExponential(1)} m from ours); off: no conversion until turned on, then ours and re-cached`;
   });
 
+  await check("lib-grids-host-frag", "a .frag the host hands over draws the grids it stores (3.4.3 pairs, 3.4.8 triples), never fetching the IFC beside it; gridsFromIfc converts it on request (BESLUT 32)", async () => {
+    const asked = [];
+    const listen = (request) => asked.push(new URL(request.url()).pathname);
+    libPage.on("request", listen);
+    let seen;
+    try {
+      seen = await libPage.evaluate(async () => {
+        const host = document.createElement("div");
+        host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
+        document.body.append(host);
+        const store = new Map();
+        const cache = { get: async (k) => (store.has(k) ? { bytes: store.get(k) } : null), put: async (k, b) => { store.set(k, b.slice()); } };
+        const make = (more = {}) => window.lib.createViewer(host, { assets: "/lib/assets/", lang: "en", grids: "on", cache, ...more });
+        /** Every point of every drawn axis, in the scene: world points through the data's coordination and the grid group's matrix. */
+        const points = (v) => {
+          const entry = v.debug.models()[0];
+          const data = v.debug.grids;
+          const C = data.coordination ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+          const m = entry.grids.group.matrixWorld.elements;
+          const at = (q, p) => [0, 1, 2].map((i) => q[i] * p[0] + q[4 + i] * p[1] + q[8 + i] * p[2] + q[12 + i]);
+          const out = {};
+          for (const g of data.grids) {
+            for (const a of g.axes) {
+              out[`${g.id}/${a.list}/${a.tag}`] = a.points.map((p) => at(m, at(C, [p[0], p[2], -p[1]])));
+            }
+          }
+          return out;
+        };
+        const ifc = "/fixtures/grids-revit-ifc4.ifc";
+        const out = {};
+        // The IFC path, for the positions.
+        let v = make();
+        await v.open({ url: ifc, name: "ifc" });
+        out.ifc = { from: v.debug.from, points: points(v), report: v.gridReport()[0] };
+        await v.destroy();
+        for (const version of ["3.4.3", "3.4.8"]) {
+          window.__mark = `host-${version}`;
+          v = make();
+          await v.open({ fragments: { url: `/fixtures/grids-revit-ifc4-${version}.frag` }, url: ifc, name: "host", cacheKey: `h${version}` });
+          out[version] = { from: v.debug.from, points: points(v), report: v.gridReport()[0], hasGrids: v.hasGrids(), drawn: v.debug.gridChoice() };
+          await v.close();
+          // The same .frag again, now from the cache, kept as it came: still no IFC.
+          await v.open({ fragments: { url: `/fixtures/grids-revit-ifc4-${version}.frag` }, url: ifc, name: "host", cacheKey: `h${version}` });
+          out[`${version}-cached`] = { from: v.debug.from, fallback: v.debug.grids?.fallback ?? null };
+          await v.destroy();
+        }
+        // A 3.4.3 .frag that stored none of its grids (fragments threw on the untagged axis): said, and no # offered.
+        v = make();
+        await v.open({ fragments: { url: "/fixtures/grids-ifc4-3.4.3.frag" }, name: "lost" });
+        out.lost = { hasGrids: v.hasGrids(), report: v.gridReport()[0] ?? null, button: !host.querySelector('[data-mv="grid-toggle"]').hidden };
+        await v.destroy();
+        // Asked for: the IFC's reading, converted once and cached.
+        v = make({ gridsFromIfc: true });
+        await v.open({ fragments: { url: "/fixtures/grids-revit-ifc4-3.4.3.frag" }, url: ifc, name: "asked", cacheKey: "asked" });
+        out.asked = { from: v.debug.from, fallback: v.debug.grids?.fallback ?? null, grids: v.debug.grids?.grids?.length ?? 0 };
+        await v.destroy();
+        host.remove();
+        return out;
+      });
+    } finally {
+      libPage.off("request", listen);
+    }
+    const ifcAsked = asked.filter((p) => p.endsWith("grids-revit-ifc4.ifc"));
+    // One for the IFC path, one for gridsFromIfc: none for the host's .frag, fresh or from the cache.
+    expect(ifcAsked.length === 2, `the IFC was requested ${ifcAsked.length} times (expected 2: the IFC path and gridsFromIfc): ${JSON.stringify(asked.filter((p) => /grids-revit/.test(p)))}`);
+    let worst = 0;
+    for (const version of ["3.4.3", "3.4.8"]) {
+      const got = seen[version];
+      expect(got.from === "fragments" && got.report?.fallback === "fragments" && got.hasGrids, `${version}: ${JSON.stringify({ from: got.from, report: got.report, hasGrids: got.hasGrids })}`);
+      expect(got.report.grids === 4 && got.report.axes === 20 && got.report.refused.length === 0, `${version} report: ${JSON.stringify(got.report)}`);
+      expect(seen[`${version}-cached`].from === "cache" && seen[`${version}-cached`].fallback === "fragments", `${version} from the cache: ${JSON.stringify(seen[`${version}-cached`])}`);
+      // Every point of every axis where the IFC path puts it, in the scene.
+      const keys = Object.keys(seen.ifc.points);
+      expect(Object.keys(got.points).length === keys.length, `${version}: ${Object.keys(got.points).length} axes, the IFC path ${keys.length}`);
+      for (const key of keys) {
+        const a = seen.ifc.points[key];
+        const b = got.points[key];
+        expect(b && b.length === a.length, `${version} ${key}: ${b?.length} points, the IFC path ${a.length}`);
+        a.forEach((p, i) => p.forEach((x, k) => { worst = Math.max(worst, Math.abs(x - b[i][k])); }));
+      }
+      // The copies as one, the lowest drawn.
+      expect(got.drawn.drawn[0].length === 2, `${version}: drawn ${JSON.stringify(got.drawn)}`);
+    }
+    expect(worst < 1e-4, `largest deviation from the IFC path ${worst} m`);
+    expect(!seen.lost.hasGrids && !seen.lost.button && seen.lost.report?.grids === 0 && /stored 0 of the model's 2 grids/.test(seen.lost.report.refused[0]?.reason),
+      `nothing to draw: ${JSON.stringify(seen.lost)}`);
+    expect(seen.asked.from === "ifc" && seen.asked.fallback === null && seen.asked.grids === 4, `gridsFromIfc: ${JSON.stringify(seen.asked)}`);
+    return `3.4.3 and 3.4.8: 4 grids, 20 axes each, every point within ${worst.toExponential(1)} m of the IFC path, no IFC request (fresh or cached); none stored: said, no #; gridsFromIfc: converted, ours`;
+  });
+
   await check("lib-select-stays-in-its-viewer", "two viewers on a page: a click in one selects there only", async () => {
     const selected = await clickViewer("a", WALL_A_FRONT);
     expect(selected.length === 1 && selected[0].viewer === "a", `select events: ${JSON.stringify(selected.map((e) => e.viewer))}`);

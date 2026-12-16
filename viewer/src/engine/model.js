@@ -488,7 +488,8 @@ export function wrapModel(model, engine) {
     /**
      * What fragments' importer stored about the model's grids: `{ items }` the
      * IFCGRID items, `{ stored }` the parsed `ThatOpenGrid` data (src/grids.js
-     * gridsFromStored). Read from the items, not through getGrids(), whose
+     * gridsFromStored), `{ version }` the fragments version that wrote the .frag (null
+     * before 3.4.8, which stamped none). Read from the items, not through getGrids(), whose
      * dispose throws in 3.4.8 (engine_fragment #364).
      */
     async storedGrids() {
@@ -506,7 +507,14 @@ export function wrapModel(model, engine) {
           }
         }
       }
-      return { items, stored: stored.filter(Boolean) };
+      // Which fragments wrote it: 3.4.8 and later stamp their version into the metadata; 3.4.3 nothing (grids.js storedStride).
+      let version = null;
+      try {
+        version = (await model.getMetadata())?.version ?? null;
+      } catch {
+        // No metadata: an older writer.
+      }
+      return { items, stored: stored.filter(Boolean), version };
     },
 
     /** The element a drawn item is: its curtain wall where it is a part of one, else itself. */

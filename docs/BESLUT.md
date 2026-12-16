@@ -1108,9 +1108,37 @@ fallback** (below). Not upgraded for this: the upgrade to 3.6.2 was not needed b
 **Old cache entries: no mass reconversion.** An entry made before the grids were read has no `grids` part. Its .frag
 says whether that matters (`model.storedGrids()`, the IFCGRID and ThatOpenGrid items; every entry the cache can load
 is from the same fragments version, `FORMAT` carries it): no grid items, no grid, nothing to do; grid items and the
-IFC at hand (the app, a host with a url or a reader), that one model is converted again; grid items and no IFC (a
-.frag handed over as it is, BESLUT 20), the straight axes fragments stored are drawn (`gridsFromStored`) and the
-console says so and names what fragments left out, and how many grids it stored of how many there are. No grid of a
+IFC at hand (the app, a host with a url or a reader), that one model is converted again; grid items and no IFC, the straight axes fragments stored are drawn (`gridsFromStored`) and the
+console says so and names what fragments left out, and how many grids it stored of how many there are.
+
+**A .frag the host hands over is drawn from what it stores, never by converting the IFC (T21, 2026-12-16).** The
+portals open server-built .frag files (bim-pipeline's frag-converter, fragments 3.4.3) with the IFC beside them as a
+fallback for loading. 1.0.74 took "the IFC is at hand" as leave to convert it for grids: Operan's portal then
+downloaded and converted a 259 MB IFC (26.5 s) for each gridded model, the very cost the server bakes to spare. Now a
+`fragments` open (and that .frag kept in the cache as it came: an entry with no annotations part) draws its grids
+from the .frag; the IFC is fetched for them only with `gridsFromIfc` (`open` or `createViewer`, default false). The
+viewer's own cache entries keep the rule above. Canary `lib-grids-host-frag`: no request for the IFC, fresh or from
+the cache; with `gridsFromIfc`, converted.
+
+**What the fallback reads, per fragments version.** The `ThatOpenGrid` item's `curve` is flat numbers in the grid's
+own metres, `transform` takes them into the viewer's frame with the coordination shift. How the numbers make points
+depends on the writer, which the .frag's metadata names (`version`, stamped from 3.4.8; 3.4.3 stamps none):
+- **3.4.8**: always x, y, z (a 2D point gets z 0); its data also has `guid` and `unsupportedAxes`.
+- **3.4.3**: each point's coordinates as the file has them: x, y for a 2D point (IfcGridAxis WR1, Dim = 2, and what
+  Revit writes: IfcIndexedPolyCurve over an IfcCartesianPointList2D), x, y, z for a 3D one. 1.0.74 read every curve
+  as triples, so a Revit grid from the server came out as one point an axis and was dropped without a word, while the
+  # showed: the portals' bug (T21). `storedStride` reads 3.4.3 as pairs, by the schema, unless the count cannot be.
+- Both keep only IfcPolyline and IfcIndexedPolyCurve, through their points (Segments' arcs drawn straight). 3.4.3
+  records nothing of what it skipped, and a single untagged axis (or any trouble) makes it store no grid at all for
+  the model; 3.4.3 and 3.4.8 both take an inch written in millimetres as millimetres (the curve unscaled).
+- **Limits, not knowable from the stored data:** a grid without an ObjectPlacement (fragments puts it at the
+  identity), the axes a 3.4.3 writer skipped, and a 2-point 3D polyline in a 3.4.3 .frag (its 6 numbers read as 2D).
+- **Never "a grid" with nothing drawn:** an axis that does not come out as two points is refused, a grid with no axis
+  drawn is refused and not counted; `gridReport()` counts drawn `grids` and `axes`. With nothing drawn the model gets
+  no #, and the report and console say why (canary: a 3.4.3 .frag that stored 0 of its 2 grids).
+- Checked: `test/grids.test.mjs` compares every point of every axis of `grids-revit-ifc4.ifc` baked by 3.4.3 and by
+  3.4.8 (one grid per storey, Revit's 2D curves, a 3D polyline) with the IFC path, to 1e-5 m, and the copies and the
+  storey rule on that path; the canary does the same in the scene. No grid of a
 model without one costs a conversion. **Grids off costs nothing** (review S2): while they are off (the library's
 default) such an entry is put up as it is, with no grid work at all; turning them on (`setShowGrids`, the #) finds
 out then, and converts the IFC again in the background, in the opens' queue, for the grids alone - the model on

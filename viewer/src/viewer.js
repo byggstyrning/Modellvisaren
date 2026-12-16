@@ -116,6 +116,9 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *               them on (Modellvisaren's app). The # shows only while an open model has
  *               a grid. A person's own on or off is remembered (localStorage "mv-grids")
  *               and wins. setShowGrids(on) draws them or not, with or without the #.
+ *   gridsFromIfc  for a .frag the host hands over with its IFC beside it: read the grids from
+ *               the IFC (convert that model once, and cache it) instead of drawing what the
+ *               .frag stores. Default false: a .frag is not converted for its grids. Also per open.
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -765,6 +768,8 @@ export function createViewer(container, options = {}) {
     let from = "ifc";
     /** Grids off and an entry made before they were read: what it holds is found out when they are turned on. */
     let deferGrids = false;
+    /** The model came as a .frag the host baked (or that .frag kept in the cache): its grids are what it stores. */
+    let hostFrag = false;
     const cached = key && cache ? await cache.get(key).catch((error) => {
       console.warn("cache", error);
       return null;
@@ -773,7 +778,9 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations } = await loadCached(cached, slice, modelId, progress));
         from = "cache";
-        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source) : DEFER);
+        // An entry with no annotations part at all is a host's .frag kept as it came (below), not one of ours.
+        hostFrag = annotations === null;
+        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source, hostFrag) : DEFER);
         if (grids === DEFER) {
           deferGrids = true;
         } else if (grids === null) {
@@ -799,7 +806,8 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations, bytes: downloaded } = await loadCached(source.fragments, slice, modelId, progress));
         from = "fragments";
-        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source) : DEFER);
+        hostFrag = true;
+        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source, hostFrag) : DEFER);
         if (grids === DEFER) {
           deferGrids = true;
         } else if (grids === null) {
@@ -838,7 +846,7 @@ export function createViewer(container, options = {}) {
     if (deferGrids && loaded) {
       const entry = models.get(loaded.modelId);
       if (entry) {
-        entry.gridsDeferred = { source, key, slice };
+        entry.gridsDeferred = { source, key, slice, hostFrag };
         // With the # on the rail, whether this model has a grid to turn on (its items: no conversion).
         if (gridsButton) {
           entry.gridsDeferred.items = await loaded.storedGrids().then((f) => f.items + f.stored.length, () => 0);
@@ -872,18 +880,22 @@ export function createViewer(container, options = {}) {
   }
 
   /**
-   * The grids of a model that came from a cache entry or a .frag: ours when the entry
-   * has them (src/grids.js readGrids, read when it was converted); none when the .frag
-   * holds no IFCGRID / ThatOpenGrid item (no reconversion for a model without a grid);
-   * null when it holds some and the IFC is at hand (convert this one again, to read
-   * them); else the straight axes fragments' importer stored (gridsFromStored), said in
-   * the console.
+   * The grids of a model that came from a cache entry or a .frag:
+   * - ours, when the entry has them (src/grids.js readGrids, read when it was converted);
+   * - none, when the .frag holds no IFCGRID / ThatOpenGrid item (no conversion for a model
+   *   without a grid);
+   * - null (convert this one model again, to read them) when it holds some, the IFC is at
+   *   hand, and the .frag is one of the viewer's own cache entries, or the host asked for
+   *   the IFC's reading (`gridsFromIfc`, on the open or the viewer);
+   * - else, and always for a .frag the host handed over (`hostFrag`), the straight axes
+   *   fragments' importer stored (gridsFromStored): the IFC beside it is not fetched for
+   *   grids. A host bakes .frag files so that browsers do not convert (BESLUT 32).
    */
-  async function gridsOfCached(loaded, annotations, source) {
+  async function gridsOfCached(loaded, annotations, source, hostFrag = false) {
     if (annotations?.grids) {
       return annotations.grids;
     }
-    let found = { items: 0, stored: [] };
+    let found = { items: 0, stored: [], version: null };
     try {
       found = await loaded.storedGrids();
     } catch (error) {
@@ -892,13 +904,15 @@ export function createViewer(container, options = {}) {
     if (found.items === 0 && found.stored.length === 0) {
       return { grids: [], refused: [], coordination: null };
     }
-    if (hasIfc(source)) {
+    const fromIfc = hostFrag ? (source.gridsFromIfc ?? options.gridsFromIfc) === true : true;
+    if (fromIfc && hasIfc(source)) {
       return null;
     }
-    const grids = gridsFromStored(found.stored, found.items);
-    console.warn(`Modellvisaren: ${source.name ?? "a model"} came as a .frag without the viewer's own grid reading: `
-      + `its ${grids.grids.length} grid(s) are drawn from what fragments stored, straight point-list axes only`
-      + (grids.refused.length ? `; left out: ${grids.refused.map((r) => `"${r.tag ?? "?"}" (${r.reason.replace("fragments left out a ", "").replace(" axis", "")})`).join(", ")}` : ""));
+    const grids = gridsFromStored(found.stored, found.items, { version: found.version });
+    const axes = grids.grids.reduce((n, g) => n + g.axes.length, 0);
+    console.warn(`Modellvisaren: ${source.name ?? "a model"}: its grids are drawn from what the .frag stores `
+      + `(fragments ${found.version ?? "before 3.4.8"}), straight point-list axes only: ${grids.grids.length} grid(s), ${axes} axis/axes`
+      + (grids.refused.length ? `; not drawn: ${grids.refused.map((r) => `${r.tag ? `"${r.tag}"` : r.grid ? `grid #${r.grid}` : "-"} (${r.reason})`).join(", ")}` : ""));
     return grids;
   }
 
@@ -1014,16 +1028,33 @@ export function createViewer(container, options = {}) {
         ids, elevations: elevations.map((z) => apply(frame, [0, 0, z])[1] + lift),
       }));
       gridCut = undefined;
-      const left = gridData.refused ?? [];
-      if (left.length > 0) {
-        console.warn(`Modellvisaren: ${name}: ${left.length} grid axis/axes not drawn: `
-          + left.map((r) => `${r.tag ? `"${r.tag}"` : r.name ? `grid "${r.name}"` : `#${r.id}`}: ${r.reason}`).join("; "));
-      }
-      emit("grids", { id, grids: gridData.grids.length, refused: left, fallback: gridData.fallback ?? null });
+    }
+    // What was not drawn is said, also when nothing at all could be: then no # is offered for this model.
+    const left = gridData?.refused ?? [];
+    if (left.length > 0) {
+      console.warn(`Modellvisaren: ${name}: ${left.length} grid axis/axes or grid(s) not drawn: `
+        + left.map((r) => `${r.tag ? `"${r.tag}"` : r.name ? `grid "${r.name}"` : r.grid ? `grid #${r.grid}` : `#${r.id ?? "-"}`}: ${r.reason}`).join("; "));
+    }
+    if (gridData && (gridData.grids?.length > 0 || left.length > 0)) {
+      emit("grids", gridSummary(id, gridData));
     }
     debug.grids = gridData ?? null;
-    entry.gridData = gridData?.grids?.length > 0 ? gridData : null;
+    entry.gridData = gridData && (gridData.grids?.length > 0 || left.length > 0) ? gridData : null;
     refreshGridToggle();
+  }
+
+  /**
+   * One model's grids for gridReport() and the "grids" event: the grids and axes DRAWN (a grid
+   * with no axis drawn is not counted), what was not and why, and where they came from.
+   */
+  function gridSummary(id, data) {
+    return {
+      id,
+      grids: data.grids.length,
+      axes: data.grids.reduce((n, g) => n + g.axes.length, 0),
+      refused: data.refused ?? [],
+      fallback: data.fallback ?? null,
+    };
   }
 
   /** Marks an entry whose grids are found out once they are turned on (openNow, setGrids). */
@@ -1041,7 +1072,7 @@ export function createViewer(container, options = {}) {
     entry.gridsDeferred = null;
     const mine = generation;
     try {
-      let grids = await gridsOfCached(entry.model, null, deferred.source);
+      let grids = await gridsOfCached(entry.model, null, deferred.source, deferred.hostFrag);
       if (grids === null) {
         const task = queue.then(async () => {
           if (mine !== generation || !models.has(entry.model.modelId)) {
@@ -3838,9 +3869,7 @@ export function createViewer(container, options = {}) {
      * and why (also said in the console and by the "grids" event).
      */
     gridReport() {
-      return [...models.values()].filter((entry) => entry.gridData).map((entry) => ({
-        id: entry.id, grids: entry.gridData.grids.length, refused: entry.gridData.refused ?? [], fallback: entry.gridData.fallback ?? null,
-      }));
+      return [...models.values()].filter((entry) => entry.gridData).map((entry) => gridSummary(entry.id, entry.gridData));
     },
     /** Draws IfcSpace, or not. */
     setShowSpaces(on) {

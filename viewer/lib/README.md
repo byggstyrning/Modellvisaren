@@ -262,9 +262,15 @@ and no grid, so your page shows through: give the container the background you w
   never picked, measured or snapped to; they go with their model (hidden, closed) and are cut by the section like the
   model. Copies of one grid (Revit writes one per storey) are drawn once: the lowest, or under a level cut the
   storey's in view. Read from the IFC while it converts. A cache entry made before that is converted again only when
-  its `.frag` holds a grid, and only once grids are on: with grids off (the default) no model is converted for them (a fresh conversion reads them anyway, at no extra cost); a bare `.frag` (no IFC) draws the straight axes fragments stored in it, and says in the
-  console what it left out. `gridReport()` and the `grids` event list the axes not drawn and why. What is read and
-  what is refused: docs/BESLUT.md 32.
+  its `.frag` holds a grid, and only once grids are on: with grids off (the default) no model is converted for them (a fresh conversion reads them anyway, at no extra cost).
+- **A `.frag` you hand over draws the grids it stores, and the IFC beside it is not fetched for them.** `open({ fragments,
+  url })`: the straight axes fragments wrote into the `.frag` are drawn, read as its writer wrote them (fragments 3.4.3,
+  the server converters' version, writes 2D points as pairs; 3.4.8 as triples), in the same place as from the IFC.
+  What fragments left out (arcs, lines, offset curves; a grid it could not read) is not drawn and is said: the console,
+  `gridReport()` (`grids` and `axes` count what is drawn) and the `grids` event; with nothing drawn, no *#*. To have a
+  model's grids read from its IFC instead (converted once in the browser, then cached), pass `gridsFromIfc: true` to
+  `open` or to `createViewer`. **Changed after 1.0.74**: 1.0.74 converted the IFC for grids whenever one was beside a `.frag`;
+  a host that wants that now says `gridsFromIfc: true`. What is read and what is refused: docs/BESLUT.md 32.
 
 ## Point clouds
 
