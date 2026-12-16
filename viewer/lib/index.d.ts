@@ -242,6 +242,8 @@ export interface Viewer {
   open(source: ModelSource): Promise<{ id: string | number; name: string; from: "ifc" | "cache" | "fragments" } | null>;
   /** Empties the view, cancelling opens on their way. */
   close(): Promise<void>;
+  /** Takes one open model away, by the id it was opened with; false when no model has that id. */
+  closeModel(id: string): Promise<boolean>;
   /** Frames every model; from Titta runt, back to Orbit. */
   fit(): void;
   /**

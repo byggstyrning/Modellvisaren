@@ -114,6 +114,7 @@ const takeOff = !webview && query.get("layout") !== "app";
 // of IFC files here, and no models of the person's own opened again; malls, filters and layouts are kept as before.
 const embedded = !webview && query.has("embed");
 app.classList.toggle("sp-qto", takeOff);
+app.classList.toggle("sp-embed", embedded);
 app.innerHTML = `
   <section class="sp-pane sp-sheet" style="flex-grow:34">
     <div class="sp-bar">
@@ -129,13 +130,17 @@ app.innerHTML = `
       <button type="button" class="sp-measure-open" title="${t("Mät ytor på ett element: klicka en yta så tänds den och summeras. Jämför med elementets egen area (BIP.Area) för att se vad den betyder.", "Measure faces on an element: click a face and it is lit and summed. Compare with the element's own area (BIP.Area) to see what it means.")}">${t("Mät yta", "Measure faces")}</button>
       <div class="sp-measure" hidden></div>
     </div>
+    ${takeOff ? `<section class="sp-props" hidden></section>` : ""}
     <div class="sp-hint sp-model-hint">${webview || embedded
       ? (embedded ? t("Välj modeller att öppna.", "Choose models to open.") : t("Öppna en IFC-modell.", "Open an IFC model."))
       : t("Öppna en eller flera IFC-modeller med Öppna IFC…, eller dra hit filerna.", "Open one or more IFC models with Open IFC…, or drag the files here.")}</div>
   </section>
-  ${takeOff ? `<section class="sp-props"></section>` : ""}
   <div class="sp-split" data-split="1"></div>
   <section class="sp-pane sp-table" style="flex-grow:40">
+    <div class="sp-modes" role="tablist">
+      <button type="button" class="sp-mode" data-mode="qto" role="tab" title="${t("Mängdavtagning: tabeller, mallar och export", "Quantity take-off: tables, templates and export")}">QTO</button>
+      <button type="button" class="sp-mode" data-mode="check" role="tab" title="${t("Modellkontroll: en regel i taget, bristerna isolerade i 3D", "Model check: one rule at a time, the failures isolated in 3D")}">Model check</button>
+    </div>
     <div class="sp-tabs" role="tablist" hidden></div>
     <div class="sp-bar">
       ${webview || embedded ? "" : `<button type="button" class="sp-ifc-open" title="${t("Öppna en eller flera IFC-filer. De läggs till de som redan är öppna; filerna kan också dras hit.", "Open one or more IFC files. They are added to those already open; the files can be dragged here too.")}">${t("Öppna IFC…", "Open IFC…")}</button>
@@ -175,7 +180,16 @@ app.innerHTML = `
       <div class="sp-filter-ways" hidden></div>
       <label class="sp-filter-label">${t("Frågan (IfcOpenShells selector, som mallens B1)", "The query (IfcOpenShell's selector, as the template's B1)")}</label>
       <textarea class="sp-filter-text" rows="2" spellcheck="false"></textarea>
-      <div class="sp-filter-actions"><span class="sp-filter-error"></span><span class="sp-grow"></span><button type="button" class="sp-filter-clear" hidden title="${t("Ta bort klassens filter: alla dess element igen", "Take the class's filter away: all its elements again")}">${t("Rensa filter", "Clear filter")}</button></div>
+      <div class="sp-filter-actions"><span class="sp-filter-error"></span><span class="sp-grow"></span><button type="button" class="sp-filter-save" hidden title="${t("Spara det globala filtret: för alla i projektet, eller bara för dig", "Save the global filter: for everyone in the project, or just for you")}">${t("Spara…", "Save…")}</button><button type="button" class="sp-filter-clear" hidden title="${t("Ta bort klassens filter: alla dess element igen", "Take the class's filter away: all its elements again")}">${t("Rensa filter", "Clear filter")}</button></div>
+    </div>
+    <div class="sp-save-ask" hidden>
+      <strong>${t("Spara det globala filtret", "Save the global filter")}</strong>
+      <span class="sp-save-who"></span>
+      <div class="sp-save-buttons">
+        <button type="button" class="sp-save-all">${t("Ja, för alla i projektet", "Yes, for everyone in the project")}</button>
+        <button type="button" class="sp-save-me">${t("Bara för mig", "Just for me")}</button>
+        <button type="button" class="sp-save-cancel">${t("Avbryt", "Cancel")}</button>
+      </div>
     </div>
     <div class="sp-bar sp-pickbar" hidden>
       <span class="sp-pick"></span>
@@ -225,6 +239,13 @@ function keptLookups(value) {
   const list = Array.isArray(value) ? value.filter(isLookup) : [];
   return list.some((one) => one.builtin === "bip") ? list : [...defaultLookups(), ...list];
 }
+/**
+ * The project's own global filter, as the app gives it in a `project` message:
+ * `{ globalFilter, mayShare, by }` (null till then, and out of a project).
+ */
+let projectFilter = null;
+/** The query being saved for everyone in the project, till the app says it is: null when none is. */
+let sharing = null;
 let checked = new Set();
 /** Hidden with the eye: for this session only, like a filter. */
 let hidden = new Set();
@@ -272,6 +293,11 @@ function restore(value) {
   // A mall is kept without what was said of a Solibri template it came from (user, 2026-12-03: "strunta i solibrireservationer").
   const malls = Object.fromEntries(Object.entries(value.malls ?? {}).map(([key, { notes, ...mall }]) => [key, mall]));
   kept = { ...kept, ...value, layouts: { ...(value.layouts ?? {}) }, malls, lookups: keptLookups(value.lookups), rules: keptRules(value.rules), globalFilter: typeof value.globalFilter === "string" ? value.globalFilter : DEFAULT_GLOBAL_FILTER, places: keptPlaces(value.places) };
+  // globalFilterOwn: the global filter is the person's own, not the project's. Kept before there was a project
+  // filter: own when it is not the default.
+  if (typeof value.globalFilterOwn !== "boolean") {
+    kept.globalFilterOwn = typeof value.globalFilter === "string" && value.globalFilter !== DEFAULT_GLOBAL_FILTER;
+  }
   if (value.standardMalls !== true) {
     // Kept before there were standard malls: they are added, beside the person's own (which win on a name).
     kept.malls = { ...standardMalls(), ...kept.malls };
@@ -319,6 +345,8 @@ function localModels() {
     return [];
   }
 }
+/** The cache key of each IFC opened from the disk, by its model id, so that the one removed is forgotten too. */
+const localKeys = new Map();
 function keepLocalModels(list) {
   try {
     localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
@@ -781,6 +809,10 @@ async function readClass(found) {
     mall,
   };
   kept.class = found.key;
+  if (!checking) {
+    // The QTO mode goes back to this tab, a mall's or a class's.
+    kept.lastQto = found.key;
+  }
   if (!mall && !checking) {
     // The tab of the classes goes back to this one.
     kept.lastClass = found.key;
@@ -831,7 +863,7 @@ async function readClass(found) {
   current.globalError = global.error;
   let layout = kept.layouts[found.key] ?? (whole ? wholeLayout(built.columns, built.rows) : undefined);
   if (checking) {
-    current.check = { all: built.rows, drawn: [], columns: built.columns, ctx: globalCtx, results: [], rule: null, onlyFails: false };
+    current.check = { all: built.rows, drawn: [], columns: built.columns, ctx: globalCtx, results: [], rule: kept.checkRule ?? null, onlyFails: kept.checkOnlyFails !== false };
     await showCheck();
     return;
   }
@@ -933,7 +965,8 @@ function roomsOfBox() {
  */
 async function showModel() {
   // The model check draws every element it checked, those that fail in red (applyStates); or only those, as chosen.
-  const drawn = current.check && !current.check.onlyFails ? current.check.drawn : listed();
+  // A rule with no failures draws everything it checked, isolated or not: nothing would be left to see.
+  const drawn = current.check && (!current.check.onlyFails || current.rows.length === 0) ? current.check.drawn : listed();
   const guids = current.key ? drawn.filter((row) => !hidden.has(row.guid)).map((row) => row.guid) : null;
   const rooms = roomsOfBox();
   const around = rooms.length > 0;
@@ -1124,19 +1157,21 @@ function removeMall(key = current.mall ? current.key : null) {
 function renderTabs() {
   const bar = $(".sp-tabs");
   const malls = Object.entries(kept.malls ?? {}).sort(([, a], [, b]) => a.name.localeCompare(b.name, "sv"));
-  bar.hidden = false;
-  const onMall = Boolean(kept.malls[current.key ?? kept.class]) || (current.key ?? kept.class) === CHECK;
+  const checking = (current.key ?? kept.class) === CHECK;
+  // The mode switch over the tabs: QTO (the classes and the malls) or the model check, which has no tabs of its own.
+  app.classList.toggle("sp-mode-check", checking);
+  for (const button of app.querySelectorAll(".sp-mode")) {
+    const on = (button.dataset.mode === "check") === checking;
+    button.classList.toggle("sp-mode-on", on);
+    button.setAttribute("aria-selected", String(on));
+  }
+  bar.hidden = checking;
+  const onMall = Boolean(kept.malls[current.key ?? kept.class]) || checking;
   const tab = (key, label, title, on, removable) => `<span class="sp-tab${on ? " sp-tab-on" : ""}" role="tab" aria-selected="${on}" data-tab="${escapeHtml(key)}" title="${escapeHtml(title)}">`
     + `<span class="sp-tab-name">${escapeHtml(label)}</span>`
     + (removable ? `<button type="button" class="sp-tab-close" data-tab-close="${escapeHtml(key)}" title="${t("Ta bort mallen", "Remove the template")}">×</button>` : "")
     + "</span>";
   bar.innerHTML = tab("", t("Klasser", "Classes"), t("Tabellen som den väljs i listan: en klass, eller hela byggnaden", "The table as chosen in the list: a class, or the whole building"), !onMall, false)
-    + (() => {
-      const fails = current.check ? new Set(current.check.results.flatMap((r) => r.failing.map((row) => row.guid))).size : null;
-      const label = t("Modellkontroll", "Model check") + (fails === null ? "" : ` (${fails})`);
-      return tab(CHECK, label, t("Regler för vad modellen ska ha: det som saknas listas och färgas rött i 3D", "Rules for what the model must have: what is missing is listed and coloured red in 3D"), (current.key ?? kept.class) === CHECK, false)
-        .replace('<span class="sp-tab-name">', '<span class="sp-tab-check" aria-hidden="true">✓</span><span class="sp-tab-name">');
-    })()
     + malls.map(([key, mall]) => tab(key, mall.name, `${mall.name}\n${mall.query}`, (current.key ?? kept.class) === key, true)).join("")
     + `<button type="button" class="sp-tab-add" title="${t("Mallar: standardmallarna, en mallfil (.xlsx), eller spara tabellen som den är uppställd som en mall", "Templates: the standard ones, a template file (.xlsx), or save the table as it is set up as a template")}">+${malls.length === 0 ? ` ${t("Mall", "Template")}` : ""}</button>`;
 }
@@ -1223,6 +1258,11 @@ function renderFilter(key = current.key) {
   panel.dataset.key = key;
   $(".sp-filter-title").textContent = mall.kind === "global" || mall.kind === "rule" ? mall.name : t(`Filter · ${mall.name}`, `Filter · ${mall.name}`);
   $(".sp-filter-clear").hidden = mall.kind === "global" ? !kept.globalFilter : mall.kind !== "class" || !kept.filters?.[key];
+  // Spara… only on the global filter, and only in a project (the app gave its filter).
+  $(".sp-filter-save").hidden = mall.kind !== "global" || !projectFilter;
+  if (mall.kind !== "global") {
+    $(".sp-save-ask").hidden = true;
+  }
   let ways = "";
   try {
     const parsed = readQuery(mall.query);
@@ -1644,6 +1684,8 @@ async function applyFilter() {
   if (mall.kind === "global" || mall.kind === "rule") {
     if (mall.kind === "global") {
       kept.globalFilter = text;
+      // Edited here, it is the person's own: the project's no longer replaces it.
+      kept.globalFilterOwn = true;
     } else {
       kept.rules = kept.rules.map((rule) => (rule.id === mall.rule.id ? { ...rule, query: text } : rule));
     }
@@ -1704,20 +1746,26 @@ async function applyFilter() {
 const CHECK_COLUMN = columnKey("Kontroll", "Brister");
 
 /**
- * The model check's tab (check.js), its rows read (readClass): the rules that
- * are on run over every element, and the table made of those that fail - one
- * rule's, where one is chosen in the panel, else any rule's - with a column
- * saying which rules each fails, grouped on it. The model draws every element
- * checked, the failing ones red (applyStates), or only those.
+ * The model check (the Model check mode, check.js), its rows read (readClass):
+ * every rule run over every element, and the table made of the elements that
+ * fail the one rule chosen in the panel (the first, where none is), with a
+ * column saying which rules each fails, grouped on it. The model draws every
+ * element the rule checked, the failing ones red (applyStates), or isolates
+ * the failures.
  */
 async function showCheck() {
   const check = current.check;
   if (!check) {
     return;
   }
-  check.results = checkRules(kept.rules, check.all, check.ctx);
-  if (check.rule && !check.results.some((r) => r.rule.id === check.rule)) {
-    check.rule = null;
+  // Every rule is run, one at a time is shown: the one chosen, else the first. It is kept for the next time.
+  check.results = checkRules(kept.rules.map((rule) => ({ ...rule, on: true })), check.all, check.ctx);
+  if (!check.results.some((r) => r.rule.id === check.rule)) {
+    check.rule = check.results[0]?.rule.id ?? null;
+  }
+  if (kept.checkRule !== check.rule) {
+    kept.checkRule = check.rule;
+    save();
   }
   const failures = failuresOf(check.results, check.rule);
   const checkedRows = new Set(check.results.filter((r) => !check.rule || r.rule.id === check.rule).flatMap((r) => r.checked));
@@ -1742,7 +1790,10 @@ async function showCheck() {
 /** The columns a rule can be made on: what the query can ask for (query-edit.js fieldOf), but the class. */
 const ruleFields = () => table.allColumns.filter((c) => fieldOf(c) && fieldOf(c).kind !== "entity");
 
-/** The check's panel: its rules, each with what it found; one clicked is the table's. */
+/**
+ * The check's panel: a button for each rule, with what it found, and under them the rule chosen - its name and
+ * query to change, what it found in words, and whether only its failures are drawn in 3D.
+ */
 function renderCheck() {
   const box = $(".sp-check");
   const check = current.check;
@@ -1751,40 +1802,51 @@ function renderCheck() {
     return;
   }
   box.hidden = false;
-  const failingAll = new Set(check.results.flatMap((r) => r.failing.map((row) => row.guid))).size;
   const resultOf = new Map(check.results.map((r) => [r.rule.id, r]));
   const number = (n) => n.toLocaleString("sv-SE");
-  const rules = kept.rules.map((rule) => {
-    const result = resultOf.get(rule.id);
-    let verdict;
-    if (!rule.on) {
-      verdict = `<span class="sp-rule-result sp-rule-idle">${t("av", "off")}</span>`;
-    } else if (result?.error) {
-      verdict = `<span class="sp-rule-result sp-rule-error" title="${escapeHtml(result.error)}">! ${t("kan inte följas", "cannot be followed")}</span>`;
-    } else if (result && result.failing.length > 0) {
-      verdict = `<span class="sp-rule-result sp-rule-fail">✗ ${number(result.failing.length)} ${t("av", "of")} ${number(result.checked.length)}</span>`;
-    } else {
-      verdict = `<span class="sp-rule-result sp-rule-ok">✓ ${t("alla", "all")} ${number(result?.checked.length ?? 0)}</span>`;
+  // What a rule's button says of it: ! where it cannot be followed, how many fail, or ✓.
+  const verdict = (result) => {
+    if (!result) {
+      return "";
     }
-    return `<div class="sp-rule${check.rule === rule.id ? " sp-rule-chosen" : ""}${rule.on ? "" : " sp-rule-off"}" data-rule="${escapeHtml(rule.id)}" title="${t("Klicka för att bara visa regelns brister", "Click to show only this rule's failures")}">
-      <input type="checkbox" data-rule-on${rule.on ? " checked" : ""} title="${t("Regeln på eller av", "The rule on or off")}" />
-      <input type="text" class="sp-rule-name" value="${escapeHtml(rule.name)}" spellcheck="false" title="${t("Regelns namn", "The rule's name")}" />
-      <code class="sp-rule-query" title="${escapeHtml(rule.query)}">${escapeHtml(rule.query)}</code>
-      ${verdict}
+    if (result.error) {
+      return `<span class="sp-rule-result sp-rule-error" title="${escapeHtml(result.error)}">!</span>`;
+    }
+    return result.failing.length > 0
+      ? `<span class="sp-rule-result sp-rule-fail">${number(result.failing.length)}</span>`
+      : `<span class="sp-rule-result sp-rule-ok">✓</span>`;
+  };
+  const rules = kept.rules.map((rule) => `<button type="button" class="sp-rule-btn${check.rule === rule.id ? " sp-rule-chosen" : ""}" data-rule="${escapeHtml(rule.id)}" title="${escapeHtml(rule.query)}"><span class="sp-rule-btn-name">${escapeHtml(rule.name)}</span>${verdict(resultOf.get(rule.id))}</button>`).join("");
+  const chosen = kept.rules.find((rule) => rule.id === check.rule);
+  const result = chosen ? resultOf.get(chosen.id) : null;
+  let summary = "";
+  if (result?.error) {
+    summary = `<span class="sp-rule-error">${t("Regeln kan inte följas", "The rule cannot be followed")}: ${escapeHtml(result.error)}</span>`;
+  } else if (result) {
+    summary = result.failing.length > 0
+      ? `<span class="sp-rule-fail">✗ ${t(`${number(result.failing.length)} av ${number(result.checked.length)} element klarar inte regeln`, `${number(result.failing.length)} of ${number(result.checked.length)} elements fail the rule`)}</span>
+        <span class="sp-check-tip">${t("Klicka på ett objekt i 3D för att se vad det är.", "Click an object in 3D to see what it is.")}</span>`
+      : `<span class="sp-rule-ok">✓ ${t(`Alla ${number(result.checked.length)} element klarar regeln`, `All ${number(result.checked.length)} elements pass the rule`)}</span>`;
+  }
+  const detail = chosen ? `<div class="sp-rule-detail" data-rule="${escapeHtml(chosen.id)}">
+      <input type="text" class="sp-rule-name" value="${escapeHtml(chosen.name)}" spellcheck="false" title="${t("Regelns namn", "The rule's name")}" />
+      <code class="sp-rule-query" title="${escapeHtml(chosen.query)}">${escapeHtml(chosen.query)}</code>
       <button type="button" data-rule-edit title="${t("Ändra regeln i filterbyggaren: klasserna är vad som kontrolleras, villkoren vad de ska uppfylla", "Change the rule in the filter builder: the classes are what is checked, the conditions what they must meet")}">${t("Redigera", "Edit")}</button>
       <button type="button" data-rule-remove title="${t("Ta bort regeln", "Remove the rule")}">×</button>
-    </div>`;
-  }).join("");
-  box.innerHTML = `<div class="sp-check-head">
-      <strong>${t("Modellkontroll", "Model check")}</strong>
-      <span class="sp-check-sum${check.rule === null ? " sp-rule-chosen" : ""}" data-rule-all title="${t("Visa brister mot alla regler", "Show failures against every rule")}">${t(`${number(check.all.length)} element · ${number(failingAll)} med brister`, `${number(check.all.length)} elements · ${number(failingAll)} with failures`)}</span>
+    </div>
+    <div class="sp-check-summary">${summary}
       <span class="sp-grow"></span>
-      <label class="sp-check-only" title="${t("Annars visas allt som kontrolleras, bristerna röda", "Else everything checked is shown, the failures red")}"><input type="checkbox"${check.onlyFails ? " checked" : ""} /> ${t("Bara brister i 3D", "Only failures in 3D")}</label>
+      <label class="sp-check-only" title="${t("Av: allt regeln kontrollerar visas, bristerna röda", "Off: everything the rule checks is shown, the failures red")}"><input type="checkbox"${check.onlyFails ? " checked" : ""} /> ${t("Isolera brister", "Isolate failures")}</label>
+    </div>` : "";
+  box.innerHTML = `<div class="sp-check-head">
+      <strong>${t("Regler", "Rules")}</strong>
+      <span class="sp-grow"></span>
       <select class="sp-check-add" title="${t("En regel att egenskapen ska vara ifylld på alla element", "A rule that the property is filled in on every element")}"><option value="">${t("+ Regel: ifylld…", "+ Rule: filled in…")}</option>${ruleFields().map((c) => `<option value="${escapeHtml(c.key)}">${escapeHtml(`${c.group} · ${c.name}`)}</option>`).join("")}</select>
       <button type="button" class="sp-check-new" title="${t("En egen regel, byggd som ett filter", "A rule of your own, built as a filter")}">${t("+ Egen regel", "+ Own rule")}</button>
     </div>
     <div class="sp-check-rules">${rules || `<div class="sp-fb-note">${t("Inga regler. Lägg till en ovan, eller dra hit en egenskap.", "No rules. Add one above, or drag a property here.")}</div>`}</div>
-    <div class="sp-fb-hint">${t("Dra hit en egenskap från panelen eller en kolumnrubrik: en regel att den ska vara ifylld.", "Drag a property here from the panel or a column's header: a rule that it is filled in.")}</div>`;
+    ${detail}
+    <div class="sp-fb-hint">${t("Dra hit en egenskap från egenskapspanelen: en regel att den ska vara ifylld.", "Drag a property here from the properties panel: a rule that it is filled in.")}</div>`;
 }
 
 /** The rules changed: kept, and run again. */
@@ -1849,9 +1911,10 @@ checkBox.addEventListener("click", (event) => {
     void showCheck();
     return;
   }
-  if (row && !target.closest("input, button")) {
-    // A rule clicked: only its failures; clicked again, every rule's.
-    current.check.rule = current.check.rule === id ? null : id;
+  if (target.closest(".sp-rule-btn") && current.check.rule !== id) {
+    // Another rule's button: its failures, and the camera goes to them.
+    current.check.rule = id;
+    framed = "";
     void showCheck();
   }
 });
@@ -1870,6 +1933,8 @@ checkBox.addEventListener("change", (event) => {
     }
   } else if (target.matches(".sp-check-only input")) {
     current.check.onlyFails = target.checked;
+    kept.checkOnlyFails = target.checked;
+    save();
     showModel().catch(report);
   } else if (target.matches(".sp-check-add") && target.value) {
     addFilledRule(target.value);
@@ -2596,6 +2661,7 @@ async function hideGlobally(key, given) {
   }
   // The new condition a group of its own: every element, whatever class.
   kept.globalFilter = queryOf([...groups, { facets: [made.facet] }]);
+  kept.globalFilterOwn = true;
   save();
   hidden = new Set();
   const found = choices().find((c) => c.key === current.key);
@@ -2609,6 +2675,85 @@ async function hideGlobally(key, given) {
   const { text } = facetWords(made.facet);
   say(t(`Dolt globalt: ${text} (${Math.max(0, (current.globalLeft ?? 0) - before)} element till)`, `Hidden globally: ${text} (${Math.max(0, (current.globalLeft ?? 0) - before)} more elements)`), kept.globalFilter);
 }
+
+/**
+ * The project's global filter (a `project` message from the app): `{ globalFilter, mayShare, by }`, or `{ error }`
+ * where saving it for everyone failed. The project's filter is the one used unless the person has one of their own
+ * (globalFilterOwn); one saved for everyone becomes the project's, and no longer the person's own.
+ */
+async function receiveProject(message) {
+  if (message.error) {
+    sharing = null;
+    $(".sp-filter-error").textContent = t(`Kunde inte spara för alla: ${message.error}`, `Could not save for everyone: ${message.error}`);
+    renderSaveAsk();
+    return;
+  }
+  projectFilter = {
+    globalFilter: typeof message.globalFilter === "string" ? message.globalFilter : null,
+    mayShare: Boolean(message.mayShare),
+    by: typeof message.by === "string" ? message.by : null,
+  };
+  if (sharing !== null && projectFilter.globalFilter === sharing) {
+    // What was saved for everyone came back: it is the project's now.
+    sharing = null;
+    kept.globalFilterOwn = false;
+    $(".sp-save-ask").hidden = true;
+    say(t("Det globala filtret är sparat för alla i projektet", "The global filter is saved for everyone in the project"), projectFilter.globalFilter);
+  }
+  if (projectFilter.globalFilter !== null && !kept.globalFilterOwn && kept.globalFilter !== projectFilter.globalFilter) {
+    kept.globalFilter = projectFilter.globalFilter;
+    save();
+    hidden = new Set();
+    const found = choices().find((c) => c.key === current.key);
+    if (found) {
+      await readClass(found);
+    }
+  }
+  save();
+  if (!$(".sp-filter").hidden && $(".sp-filter").dataset.key === GLOBAL) {
+    renderFilter(GLOBAL);
+  }
+  describe();
+}
+
+/** The save question's buttons and what it says of the project's filter now. */
+function renderSaveAsk() {
+  const all = $(".sp-save-all");
+  // Only the project's admins save for everyone (mayShare), and one save at a time.
+  all.disabled = !projectFilter?.mayShare || sharing !== null;
+  all.textContent = sharing !== null ? t("Sparar…", "Saving…") : t("Ja, för alla i projektet", "Yes, for everyone in the project");
+  all.title = projectFilter?.mayShare ? "" : t("Bara projektets administratörer kan spara för alla", "Only the project's admins can save for everyone");
+  $(".sp-save-who").textContent = projectFilter?.globalFilter !== null && projectFilter?.globalFilter !== undefined
+    ? t(`Projektets filter nu${projectFilter.by ? ` (${projectFilter.by})` : ""}: ${projectFilter.globalFilter || "inget"}`, `The project's filter now${projectFilter.by ? ` (${projectFilter.by})` : ""}: ${projectFilter.globalFilter || "none"}`)
+    : t("Projektet har inget eget filter än.", "The project has no filter of its own yet.");
+}
+$(".sp-filter-save").addEventListener("click", async () => {
+  // What is typed and not yet applied is applied first: that is what is saved.
+  if ($(".sp-filter-text").value.trim() !== (kept.globalFilter ?? "")) {
+    await applyFilter();
+  }
+  $(".sp-save-ask").hidden = false;
+  renderSaveAsk();
+});
+$(".sp-save-cancel").addEventListener("click", () => {
+  $(".sp-save-ask").hidden = true;
+});
+$(".sp-save-me").addEventListener("click", () => {
+  kept.globalFilterOwn = true;
+  save();
+  $(".sp-save-ask").hidden = true;
+  say(t("Det globala filtret är sparat för dig", "The global filter is saved for you"), kept.globalFilter);
+});
+$(".sp-save-all").addEventListener("click", () => {
+  if (!projectFilter?.mayShare || sharing !== null) {
+    return;
+  }
+  // The app saves it for the project and answers with a `project` message (receiveProject).
+  sharing = kept.globalFilter ?? "";
+  $(".sp-filter-error").textContent = "";
+  renderSaveAsk();
+  post({ type: "global-filter-save", query: sharing });
+});
 const globalButton = $(".sp-global-open");
 globalButton.addEventListener("dragover", (event) => {
   if ([...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE)) {
@@ -2782,11 +2927,40 @@ function refreshModelsButton() {
   }
 }
 
+/** A model can be removed from the menu where the page opens the models itself: not in the app, nor embedded. */
+const removable = !webview && !embedded;
+const TRASH_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/></svg>`;
+
+/**
+ * Takes the model `id` out of the page (viewer.closeModel), and out of what is opened again next time; the last
+ * IFC removed closes everything, as Stäng does.
+ */
+async function removeModel(id) {
+  const key = localKeys.get(id);
+  localKeys.delete(id);
+  // Its conversion is let go of, unless the same file is open once more.
+  if (key && ![...localKeys.values()].includes(key)) {
+    keepLocalModels(localModels().filter((one) => one.key !== key));
+    browserCache?.drop(key);
+  }
+  if (viewer.getModels().filter((m) => m.kind === "ifc").length <= 1) {
+    receive({ type: "close" });
+    return;
+  }
+  pick = null;
+  await viewer.closeModel(id);
+  refreshClasses();
+  refreshModelsButton();
+  describe();
+}
+
 /** The models menu's lines: one per model, ticked when it is on, and all of them on or off at once. */
 function drawModelsMenu(menu) {
   const models = viewer.getModels();
   menu.innerHTML = `<div class="sp-mall-menu-head">${t("Modeller i 3D", "Models in 3D")}</div>`
-    + models.map((m, i) => `<label class="sp-models-line" title="${escapeHtml(m.name)}"><input type="checkbox" data-model="${i}"${m.shown ? " checked" : ""} /><span>${escapeHtml(m.name)}</span></label>`).join("")
+    + models.map((m, i) => `<div class="sp-models-row"><label class="sp-models-line" title="${escapeHtml(m.name)}"><input type="checkbox" data-model="${i}"${m.shown ? " checked" : ""} /><span>${escapeHtml(m.name)}</span></label>`
+      + (removable && m.kind === "ifc" ? `<button type="button" class="sp-models-remove" data-model-remove="${i}" title="${t("Ta bort modellen", "Remove the model")}" aria-label="${t("Ta bort modellen", "Remove the model")}">${TRASH_ICON}</button>` : "")
+      + "</div>").join("")
     + `<div class="sp-mall-menu-line"></div>
       <div class="sp-models-all"><button type="button" data-models-all="1">${t("Alla på", "All on")}</button><button type="button" data-models-all="0">${t("Alla av", "All off")}</button></div>`;
 }
@@ -2825,6 +2999,14 @@ function toggleModelsMenu(anchor) {
     }
   });
   menu.addEventListener("click", (event) => {
+    const remove = event.target instanceof Element ? event.target.closest("[data-model-remove]") : null;
+    if (remove) {
+      const model = viewer.getModels()[Number(remove.dataset.modelRemove)];
+      if (model) {
+        busy(removeModel(model.id)).catch(report);
+      }
+      return;
+    }
     const button = event.target instanceof Element ? event.target.closest("[data-models-all]") : null;
     if (button) {
       for (const m of viewer.getModels()) {
@@ -2956,6 +3138,19 @@ $(".sp-tabs").addEventListener("click", (event) => {
     chooseTab(tab.dataset.tab);
   }
 });
+// The mode switch: the model check, or back to the QTO tab last used (a class's, or a mall's still there).
+$(".sp-modes").addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest(".sp-mode") : null;
+  if (!button || button.classList.contains("sp-mode-on")) {
+    return;
+  }
+  if (button.dataset.mode === "check") {
+    chooseTab(CHECK);
+    return;
+  }
+  const back = choices().some((c) => !c.check && c.key === kept.lastQto) ? kept.lastQto : "";
+  chooseTab(back);
+});
 // A workbook dropped on the table is a mall opened.
 const tablePane = $(".sp-table");
 const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
@@ -2992,7 +3187,9 @@ function openIfcs(files) {
     if (!kept.some((one) => one.key === key)) {
       kept.push({ key, name: file.name });
     }
-    viewer.open({ id: `local-${++localOpened}`, name: file.name, file, cacheKey: key }).catch(() => {
+    const id = `local-${++localOpened}`;
+    localKeys.set(id, key);
+    viewer.open({ id, name: file.name, file, cacheKey: key }).catch(() => {
       // Already told: the viewer's "failed" event is posted above.
     });
   }
@@ -3191,6 +3388,10 @@ function receive(message) {
       tagsFor = null;
       busy(viewer.close().then(refreshClasses).then(describeSheet)).catch(report);
       break;
+    // The project's global filter, and the answer to one saved for everyone (receiveProject).
+    case "project":
+      receiveProject(message);
+      break;
     case "sheets":
       sheets = Array.isArray(message.sheets) ? message.sheets : [];
       // `current` null is a choice too: no sheet, the whole model.
@@ -3283,7 +3484,9 @@ if (!webview) {
       for (const { key, name } of kept) {
         opening++;
         $(".sp-model-hint").hidden = true;
-        viewer.open({ id: `local-${++localOpened}`, name, cacheKey: key }).catch(() => {
+        const id = `local-${++localOpened}`;
+        localKeys.set(id, key);
+        viewer.open({ id, name, cacheKey: key }).catch(() => {
           // The kept conversion would not load (the viewer dropped it): not opened again.
           keepLocalModels(localModels().filter((one) => one.key !== key));
         });

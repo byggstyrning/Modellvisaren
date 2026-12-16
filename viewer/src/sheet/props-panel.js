@@ -26,9 +26,12 @@ export function createPropsPanel(container, { t, onAdd = () => {} }) {
   root.className = "pp-root";
   root.innerHTML = `
     <div class="sp-bar pp-bar">
-      <strong>${t("Egenskaper", "Properties")}</strong>
+      <strong class="pp-head">${t("Egenskaper", "Properties")}</strong>
+      <span class="pp-head-name"></span>
       <span class="sp-grow"></span>
       <input type="search" class="pp-search" placeholder="${t("Sök egenskap…", "Find property…")}" />
+      <button type="button" class="pp-min" title="${t("Minimera", "Minimise")}" aria-label="${t("Minimera", "Minimise")}">–</button>
+      <button type="button" class="pp-close" title="${t("Stäng", "Close")}" aria-label="${t("Stäng", "Close")}">×</button>
     </div>
     <div class="pp-title"></div>
     <div class="pp-list"></div>
@@ -42,7 +45,27 @@ export function createPropsPanel(container, { t, onAdd = () => {} }) {
   /** The sets folded shut, by name: kept from element to element, as Solibri does. */
   const shut = new Set();
 
+  /** Folds the panel down to its bar (sp-props-min on the container), or opens it again. */
+  const setMinimised = (minimised) => {
+    container.classList.toggle("sp-props-min", minimised);
+    $(".pp-min").textContent = minimised ? "▢" : "–";
+    $(".pp-min").title = minimised ? t("Visa", "Show") : t("Minimera", "Minimise");
+  };
+  $(".pp-min").addEventListener("click", () => setMinimised(!container.classList.contains("sp-props-min")));
+  $(".pp-close").addEventListener("click", () => {
+    container.hidden = true;
+  });
+  // A click anywhere on the bar but its search field and buttons folds the panel too.
+  $(".pp-bar").addEventListener("click", (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest("input, button")) {
+      setMinimised(!container.classList.contains("sp-props-min"));
+    }
+  });
+
   function render() {
+    // The panel shows only while an element is picked; its bar names the element, minimised or not.
+    container.hidden = data === null;
+    $(".pp-head-name").textContent = data ? `· ${data.title}` : "";
     $(".pp-empty").hidden = data !== null;
     $(".pp-title").hidden = data === null;
     list.hidden = data === null;

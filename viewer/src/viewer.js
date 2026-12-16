@@ -3046,6 +3046,27 @@ export function createViewer(container, options = {}) {
       debug.stage = "closed";
     },
 
+    /** Takes one open model away, by the id it was opened with; false when no model has that id. */
+    async closeModel(id) {
+      const found = [...models.entries()].find(([, entry]) => entry.id === id);
+      if (!found) {
+        return false;
+      }
+      const [key, entry] = found;
+      if (picked?.model === entry.model) {
+        await select(null);
+      }
+      models.delete(key);
+      entry.annotations?.dispose();
+      await engine.dispose(entry.model);
+      filter.refresh();
+      cloudPanel.refresh();
+      await engine.update();
+      engine.requestRender();
+      return true;
+    },
+
+
     /** Frames every model (and goes back to Orbit from Titta runt). */
     fit,
 
