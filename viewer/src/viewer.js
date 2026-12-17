@@ -69,12 +69,14 @@ import { MOVE_KEYS, isTyping, keySpeed, lookDirection, moveDirection, orbitDista
  * entries cached before carry none, so they are converted once more rather
  * than shown without their annotations. `spatial-zones-1`: entries cached
  * before IfcSpatialZone was drawn have no zones, so they are converted again.
+ * `solid-spaces-1`: entries cached before have their IfcSpaces at alpha 0.5
+ * (convert.js solidSpaces), so they are converted again.
  * The grids (src/grids.js) ride in the annotations' part without a bump of
  * their own: an entry made before them is converted again only if its .frag
  * holds a grid at all (gridsOfCached), so no model without one is converted twice.
  */
 // eslint-disable-next-line no-undef
-export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-3+every-kind-1+spatial-zones-1`;
+export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-3+every-kind-1+spatial-zones-1+solid-spaces-1`;
 
 /** The size of the slices a model is read and converted in. */
 const DEFAULT_SLICE = 32 * 1024 * 1024;
@@ -706,6 +708,7 @@ export function createViewer(container, options = {}) {
     lookAt: engine.lookAt,
     camera: engine.cameraState,
     capped: engine.capped,
+    translucent: engine.translucent,
     onScreen: (point) => new THREE.Vector3(...point).project(engine.camera).toArray(),
     select: (localId, index = 0) => {
       const entry = [...models.values()][index];

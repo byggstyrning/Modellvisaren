@@ -402,8 +402,8 @@ state more than its data does.
   It does not mean "no restriction": the portal's own viewer gave the whole model back when an isolation had no hits,
   and a page then had to cover that with an overlay. Null is what shows everything.
 - `setGuidColours(groups)` paints through fragments' `highlight`, solid, as a selection is drawn, and not through
-  `setColor` as a tint is: a colour here is the host's statement about the element, so an IfcSpace's translucent
-  material must not water it down. `resetHighlight` also takes a tint off, so whatever lets go of an item redraws
+  `setColor` as a tint is: a colour here is the host's statement about the element, so a translucent material
+  (glazing, or a space the IFC styles see-through; BESLUT 33) must not water it down. `resetHighlight` also takes a tint off, so whatever lets go of an item redraws
   tint, then colour. The selection is drawn last.
 - Both are kept by GlobalId, not local id, so they hold for models opened later, and a `close()` forgets them, as it
   forgets the filter. Calls run one at a time: each is several worker calls on the same model.
@@ -1230,3 +1230,17 @@ turn them on.
 section of ours) shows only fragments' straight axes, and a grid fragments put at the identity for want of a
 placement cannot be told from the stored data.
 
+## 33 · IfcSpace is drawn solid, and cut solid
+
+Decided 2026-12-17 (user: "all the spaces for now are solid objects, so I can cut through them and they stay
+solid"). Fragments 3.4.8's importer writes every opaque IfcSpace at alpha 0.5 into the .frag
+(`geometryProcessSettings.forceTransparentSpaces`, on by default), and the section cap (BESLUT 9, `engine/caps.js`)
+leaves translucent materials alone, so a cut room was an empty shell: on the Operan rooms model (1507 spaces) a Plan
+cut capped 0 materials. `convertIfc` turns the flag off (`solidSpaces`): a space keeps the IFC's colour at the IFC's
+own opacity - a space styled see-through stays so - and a cut fills it. Rendered on that model before and after.
+`FORMAT` gained `+solid-spaces-1`, so models cached with see-through spaces are converted again. Whether spaces are
+shown at all is still BESLUT 11. No see-through toggle: the alpha is written at conversion, so one would mean
+converting again or painting over every space.
+
+**Not done.** A `.frag` the viewer did not convert (a host's, a server's) carries whatever its writer chose; one made
+with fragments' default still has its spaces at alpha 0.5, and they are not capped.
