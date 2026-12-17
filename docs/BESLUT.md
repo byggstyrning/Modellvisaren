@@ -1108,9 +1108,54 @@ fallback** (below). Not upgraded for this: the upgrade to 3.6.2 was not needed b
 **Old cache entries: no mass reconversion.** An entry made before the grids were read has no `grids` part. Its .frag
 says whether that matters (`model.storedGrids()`, the IFCGRID and ThatOpenGrid items; every entry the cache can load
 is from the same fragments version, `FORMAT` carries it): no grid items, no grid, nothing to do; grid items and the
-IFC at hand (the app, a host with a url or a reader), that one model is converted again; grid items and no IFC (a
-.frag handed over as it is, BESLUT 20), the straight axes fragments stored are drawn (`gridsFromStored`) and the
-console says so and names what fragments left out, and how many grids it stored of how many there are. No grid of a
+IFC at hand (the app, a host with a url or a reader), that one model is converted again; grid items and no IFC, the straight axes fragments stored are drawn (`gridsFromStored`) and the
+console says so and names what fragments left out, and how many grids it stored of how many there are.
+
+**A .frag the host hands over is drawn from what it stores, never by converting the IFC (T21, 2026-12-16).** The
+portals open server-built .frag files (bim-pipeline's frag-converter, fragments 3.4.3) with the IFC beside them as a
+fallback for loading. 1.0.74 took "the IFC is at hand" as leave to convert it for grids: Operan's portal then
+downloaded and converted a 259 MB IFC (26.5 s) for each gridded model, the very cost the server bakes to spare. Now a
+`fragments` open (and that .frag kept in the cache as it came: an entry with no annotations part) draws its grids
+from the .frag; the IFC is fetched for them only with `gridsFromIfc` (`open` or `createViewer`, default false). The
+viewer's own cache entries keep the rule above. Canary `lib-grids-host-frag`: no request for the IFC, fresh or from
+the cache; with `gridsFromIfc`, converted.
+
+**What the fallback reads, per fragments version.** The `ThatOpenGrid` item's `curve` is flat numbers in the grid's
+own metres, `transform` takes them into the viewer's frame with the coordination shift. How the numbers make points
+depends on the writer (read from the packed npm builds of 3.4.3 to 3.6.2, review T22 M1). The .frag's metadata names it
+from 3.4.8 on (`version`); 3.4.3, 3.4.5, 3.4.6 and 3.4.7 stamp nothing (there is no 3.4.4):
+- **3.4.8 to 3.6.2** (stamped): always x, y, z (a 2D point gets z 0); the data also has `guid` and `unsupportedAxes`.
+- **3.4.5 to 3.4.7** (unstamped): also always x, y, z, with the same keys as 3.4.3 and no `unsupportedAxes`.
+- **3.4.3**: each point's coordinates as the file has them: x, y for a 2D point (IfcGridAxis WR1, Dim = 2, and what
+  Revit writes: IfcIndexedPolyCurve over an IfcCartesianPointList2D), x, y, z for a 3D one. 1.0.74 read every curve
+  as triples, so a Revit grid from the server came out as one point an axis and was dropped without a word, while the
+  # showed: the portals' bug (T21).
+- **How the reader decides** (`grids.js` `pointLayout`, once per .frag, since one writer wrote every curve): a stamp
+  from 3.4.8 to 3.6.2 → triples. No stamp: a curve count that is not a multiple of 3 cannot come from a triple writer,
+  so it is 3.4.3, read curve by curve (even → pairs, else triples); every count a multiple of 3 with every third number
+  0 (the z of a 2D point) → triples (3.4.5 to 3.4.7; a 3.4.3 .frag whose only axes are 3D 2-point polylines at z 0 reads the same either way); every count
+  a multiple of 3 with some z not 0 → every grid refused, "cannot tell how fragments wrote its points", not
+  guessed (the two cases it still gets wrong are below). A stamp newer than 3.6.2 is read as triples only when its numbers pass the same test, else refused. 1.0.75's
+  first cut (a281e1c) took every unstamped .frag as 3.4.3, which drew every axis of a 3.4.7 bake 190 to 390 m off.
+- All keep only IfcPolyline and IfcIndexedPolyCurve, through their points (Segments' arcs drawn straight). No writer
+  before 3.4.8 records what it skipped, so for an unstamped .frag `gridReport()` says `complete: false` (with a
+  `note`) and the console line ends "the list may be incomplete" (review T22 S1). In 3.4.3 a single untagged axis (or
+  any trouble) also makes it store no grid at all for the model; 3.4.3 and 3.4.8 both take an inch written in millimetres as millimetres (the curve unscaled).
+- **Limits, not knowable from the stored data:** a grid without an ObjectPlacement (fragments puts it at the
+  identity), the axes an unstamped writer skipped, and a 3.4.3 .frag whose every curve count is a multiple of 3 with
+  some z not 0 (refused, as above).
+- **Drawn wrong, not refused** (both readings fit the numbers; review T26, both rare):
+  - L1: a 3.4.3 .frag with no 2-point axis anywhere, every curve count a multiple of 6 and every third number 0
+    (3-point axes with x2 = y3 = 0, say) reads as triples. Revit writes 2-point axes, whose 4 numbers force pairs.
+  - L2: a 3D axis in a 3.4.3 .frag beside a 2D one reads as pairs (its 6 numbers as 3 wrong points, z 0 or not):
+    the 2D axis's 4 numbers mark the .frag as 3.4.3, and every even count is then pairs. A 3D axis breaks
+    IfcGridAxis WR1 (Dim = 2).
+- **Never "a grid" with nothing drawn:** an axis that does not come out as two points is refused, a grid with no axis
+  drawn is refused and not counted; `gridReport()` counts drawn `grids` and `axes`. With nothing drawn the model gets
+  no #, and the report and console say why (canary: a 3.4.3 .frag that stored 0 of its 2 grids).
+- Checked: `test/grids.test.mjs` compares every point of every axis of `grids-revit-ifc4.ifc` baked by 3.4.3 and by
+  3.4.8 (one grid per storey, Revit's 2D curves, a 3D polyline) with the IFC path, to 1e-5 m, and the copies and the
+  storey rule on that path; the canary does the same in the scene. No grid of a
 model without one costs a conversion. **Grids off costs nothing** (review S2): while they are off (the library's
 default) such an entry is put up as it is, with no grid work at all; turning them on (`setShowGrids`, the #) finds
 out then, and converts the IFC again in the background, in the opens' queue, for the grids alone - the model on

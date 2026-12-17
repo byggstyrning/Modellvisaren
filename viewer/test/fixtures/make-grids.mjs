@@ -103,7 +103,7 @@ function head(w, { schema, units, building, storey }) {
   e(`IFCRELAGGREGATES(${g()},${owner},$,$,${project},(${site}))`);
   e(`IFCRELAGGREGATES(${g()},${owner},$,$,${site},(${bldg}))`);
   e(`IFCRELAGGREGATES(${g()},${owner},$,$,${bldg},(${st}))`);
-  return { owner, context, body, foot, project, sitePl, buildingPl, storeyPl, storey: st };
+  return { owner, context, body, foot, project, sitePl, buildingPl, storeyPl, storey: st, building: bldg };
 }
 
 /** A box element (column or wall) of `x` by `y`, `z` high, its profile centred at `centre` in its own placement. */
@@ -312,9 +312,67 @@ function curveSegment4x3() {
   return w.text();
 }
 
+// ------------------------------------------- as Revit writes them (bare .frag fixtures, T21)
+
+/**
+ * grids-revit-ifc4.ifc: IFC4 in millimetres, laid out as Revit exports grids: one IfcGrid per storey, each placed
+ * relative to the BUILDING at its storey's height and contained in that storey, every axis repeated. Building at
+ * (10 000, 20 000, 0); storeys "Plan 1", "Plan 2", "Plan 3" at z 0, 3 500, 7 000.
+ *   U "A" x = 0 IfcIndexedPolyCurve over an IfcCartesianPointList2D, no Segments (what Revit writes);
+ *   U "B" x = 6 000 the same with Segments (one IfcLineIndex);
+ *   U "C" x = 12 000 IfcPolyline of 2D points;
+ *   V "1" y = 0 IfcPolyline of 2D points; V "2" y = 6 000 IfcIndexedPolyCurve, 2D; V "3" y = 12 000 the same.
+ * Each from -1 000 to 13 000 along its line. A column per storey at A/1, one at C/3 on Plan 1. Plus, on Plan 1, a
+ * grid "Extra" that is no copy: U "P3" an IfcPolyline of THREE 3D points at x = 18 000 (z 0: AxisCurve.Dim is 3,
+ * against WR1, as some exporters write it) and V "Q" an IfcPolyline of 2D points at y = 3 000, from 17 000 to 19 000.
+ * Baked to grids-revit-ifc4-3.4.3.frag (fragments 3.4.3, the server's converter) and -3.4.8.frag (ours).
+ */
+function revit4() {
+  const schema = "IFC4";
+  const w = writer(schema, "grids-revit-ifc4.ifc");
+  const { e, g, P, A3, LP } = w;
+  const mm = e("IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)");
+  const rad = e("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)");
+  const h = head(w, { schema, units: [mm, rad], building: [10000, 20000, 0], storey: { name: "Plan 1", z: 0 } });
+  const storeys = [{ id: h.storey, pl: h.storeyPl, z: 0 }];
+  for (const [name, z] of [["Plan 2", 3500], ["Plan 3", 7000]]) {
+    const pl = LP(h.buildingPl, A3(P(0, 0, z)));
+    storeys.push({ id: e(`IFCBUILDINGSTOREY(${g()},${h.owner},'${name}',$,$,${pl},$,$,.ELEMENT.,${f(z)})`), pl, z });
+  }
+  e(`IFCRELAGGREGATES(${g()},${h.owner},$,$,${h.building},(${storeys.slice(1).map((s) => s.id).join(",")}))`);
+  const list2 = (a, b) => e(`IFCCARTESIANPOINTLIST2D(((${f(a[0])},${f(a[1])}),(${f(b[0])},${f(b[1])})))`);
+  const indexed = (a, b, segments = false) => e(`IFCINDEXEDPOLYCURVE(${list2(a, b)},${segments ? "(IFCLINEINDEX((1,2)))" : "$"},.F.)`);
+  const poly = (...pts) => e(`IFCPOLYLINE((${pts.map((p) => P(...p)).join(",")}))`);
+  for (const [i, storey] of storeys.entries()) {
+    const u = [
+      axis(w, "A", indexed([0, -1000], [0, 13000])),
+      axis(w, "B", indexed([6000, -1000], [6000, 13000], true)),
+      axis(w, "C", poly([12000, -1000], [12000, 13000])),
+    ];
+    const v = [
+      axis(w, "1", poly([-1000, 0], [13000, 0])),
+      axis(w, "2", indexed([-1000, 6000], [13000, 6000])),
+      axis(w, "3", indexed([-1000, 12000], [13000, 12000])),
+    ];
+    const grid1 = grid(w, h, schema, { name: "Default Grid", placement: LP(h.buildingPl, A3(P(0, 0, storey.z))), u, v });
+    const contained = [grid1, box(w, h, schema, "IFCCOLUMN", `Pelare A/1 ${i + 1}`, LP(storey.pl, A3(P(0, 0, 0))), { x: 400, y: 400, z: 3000 })];
+    if (i === 0) {
+      contained.push(box(w, h, schema, "IFCCOLUMN", "Pelare C/3 1", LP(storey.pl, A3(P(12000, 12000, 0))), { x: 400, y: 400, z: 3000 }));
+      contained.push(grid(w, h, schema, {
+        name: "Extra", placement: LP(h.buildingPl, A3(P(0, 0, 0))),
+        u: [axis(w, "P3", poly([18000, -1000, 0], [18000, 2000, 0], [18000, 5000, 0]))],
+        v: [axis(w, "Q", poly([17000, 3000], [19000, 3000]))],
+      }));
+    }
+    e(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${g()},${h.owner},$,$,(${contained.join(",")}),${storey.id})`);
+  }
+  return w.text();
+}
+
+writeFileSync(join(here, "grids-revit-ifc4.ifc"), revit4());
 writeFileSync(join(here, "grids-ifc2x3.ifc"), ifc2x3());
 writeFileSync(join(here, "grids-ifc4.ifc"), ifc4());
 writeFileSync(join(here, "grids-ifc4x3.ifc"), ifc4x3());
 writeFileSync(join(here, "grids-composite-ifc4.ifc"), composite4());
 writeFileSync(join(here, "grids-curvesegment-ifc4x3.ifc"), curveSegment4x3());
-console.log("wrote grids-ifc2x3.ifc, grids-ifc4.ifc, grids-ifc4x3.ifc, grids-composite-ifc4.ifc, grids-curvesegment-ifc4x3.ifc");
+console.log("wrote grids-revit-ifc4.ifc, grids-ifc2x3.ifc, grids-ifc4.ifc, grids-ifc4x3.ifc, grids-composite-ifc4.ifc, grids-curvesegment-ifc4x3.ifc");

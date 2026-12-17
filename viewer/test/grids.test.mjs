@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { apply, viewerFrame } from "../src/annotations.js";
-import { ARC_SAG_M, bool, gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, readGrids } from "../src/grids.js";
+import { ARC_SAG_M, bool, gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, pointLayout, readGrids, strideOf, UNLISTED_AXES } from "../src/grids.js";
 
 const W = createRequire(import.meta.url)("web-ifc");
 const fixture = (name) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -242,7 +242,7 @@ test("fragments' stored grid data, read as the fallback, lands where our reader 
     await model.ready;
     const ids = model.getItemsOfCategories([/^ThatOpenGrid$/]).ThatOpenGrid ?? [];
     const stored = (await model.getItemsData(ids, {})).map((d) => JSON.parse(d.data.value));
-    const fallback = gridsFromStored(stored);
+    const fallback = gridsFromStored(stored, null, { version: (await model.getMetadata()).version });
     const { api, id } = await open(name, true);
     api.StreamAllMeshes(id, () => {});
     const ours = readGrids(api, id, W);
@@ -367,4 +367,134 @@ test("an IfcCompositeCurve of IFC4X3 IfcCurveSegments is refused and said, not d
   assert.equal(out.refused.length, 1);
   assert.equal(out.refused[0].tag, "S");
   assert.match(out.refused[0].reason, /IfcCurveSegment/);
+});
+
+// ------------------------------------------ bare .frag files, baked by 3.4.3 (the server) and 3.4.8 (T21)
+
+/** What a .frag stores for its grids, read as the viewer reads it (engine/model.js storedGrids). */
+async function stored(name) {
+  const FRAGS = await import("@thatopen/fragments");
+  const model = new FRAGS.SingleThreadedFragmentsModel("m", fixture(name), false);
+  await model.ready;
+  const found = model.getItemsOfCategories([/^IFCGRID$/i, /^ThatOpenGrid$/]);
+  const data = await model.getItemsData(found.ThatOpenGrid ?? [], { attributesDefault: false, attributes: ["data"] });
+  return { items: (found.IFCGRID ?? []).length, stored: data.map((d) => JSON.parse(d.data.value)), version: (await model.getMetadata())?.version ?? null };
+}
+
+test("pointLayout: decided once per .frag, by the stamp, else by the numbers; refused when they cannot tell", () => {
+  // Stamped 3.4.8 to 3.6.2: triples.
+  assert.deepEqual(pointLayout([[0, 0, 0, 1, 0, 0]], "3.4.8"), { stride: 3 });
+  assert.deepEqual(pointLayout([[0, 0, 5, 1, 0, 5]], "3.6.2"), { stride: 3 });
+  // Unstamped, a count that no triple writer makes: 3.4.3, read curve by curve (pairs; an odd count as triples).
+  assert.deepEqual(pointLayout([[0, 0, 1, 0], [0, 0, 0, 1, 0, 0, 2, 0, 0]], null), { stride: "file" });
+  // Unstamped, every count a multiple of 3 with z 0: 3.4.5 to 3.4.7.
+  assert.deepEqual(pointLayout([[0, 0, 0, 1, 0, 0], [3, 4, 0, 5, 6, 0]], null), { stride: 3 });
+  // Unstamped, multiples of 3 but a z not 0: either writer; refused.
+  const unsure = pointLayout([[0, 0, 1, 0, 2, 0]], null);
+  assert.equal(unsure.stride, null);
+  assert.match(unsure.reason, /cannot tell how fragments wrote its points/);
+  // A stamp newer than any read: triples only when the numbers agree.
+  assert.deepEqual(pointLayout([[0, 0, 0, 1, 0, 0]], "9.0.0"), { stride: 3 });
+  assert.equal(pointLayout([[0, 0, 1, 0]], "9.0.0").stride, null);
+  assert.equal(pointLayout([[0, 0, 0, 1, 2, 3]], "not a version").stride, null);
+  // Cutting one curve.
+  assert.equal(strideOf([0, 0, 1, 0], { stride: "file" }), 2);
+  assert.equal(strideOf([0, 0, 0, 1, 0, 0, 2, 0, 0], { stride: "file" }), 3);
+  assert.equal(strideOf([0, 0, 1], { stride: "file" }), null);
+  assert.equal(strideOf([0, 0, 1, 0], { stride: 3 }), null);
+  assert.equal(strideOf([0, 0, 0, 1, 0, 0], { stride: 3 }), 3);
+});
+
+test("an unstamped .frag whose numbers cannot tell the writer refuses every grid, with the reason, and draws none", () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const data = gridsFromStored([{ id: 7, transform: I, uAxes: [{ tag: "A", curve: [0, 0, 1, 0, 2, 0] }], vAxes: [] }, { id: 8, transform: I, uAxes: [], vAxes: [{ tag: "1", curve: [0, 0, 0, 1, 5, 2] }] }], 2);
+  assert.equal(data.grids.length, 0);
+  assert.deepEqual(data.refused.map((r) => r.grid), [7, 8]);
+  assert.ok(data.refused.every((r) => /cannot tell how fragments wrote its points/.test(r.reason)));
+});
+
+test("an unstamped writer's list of what it left out is said to be incomplete; a stamped one's is not", () => {
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const items = [{ id: 7, transform: I, uAxes: [{ tag: "A", curve: [0, 0, 0, 1, 0, 0] }], vAxes: [] }];
+  const old = gridsFromStored(items, 1);
+  assert.equal(old.complete, false);
+  assert.equal(old.note, UNLISTED_AXES);
+  const stamped = gridsFromStored(items, 1, { version: "3.4.8" });
+  assert.equal(stamped.complete, true);
+  assert.equal(stamped.note, null);
+});
+
+for (const name of ["t2_ifc4_m_radial_line_wcs_map", "t3_ifc4x3_ft_storeys_triangular"]) {
+  test(`${name} baked by the unstamped 3.4.7 draws every axis where its 3.4.8 bake does (review M1)`, async () => {
+    const old = await stored(`grids-review/${name}-3.4.7.frag`);
+    const ref = await stored(`grids-review/${name}-3.4.8.frag`);
+    assert.equal(old.version, null, "3.4.7 stamps no version");
+    assert.equal(ref.version, "3.4.8");
+    const a = gridsFromStored(old.stored, old.items, { version: old.version });
+    const b = gridsFromStored(ref.stored, ref.items, { version: ref.version });
+    assert.equal(a.complete, false);
+    assert.ok(!a.refused.some((r) => /cannot tell/.test(r.reason)), JSON.stringify(a.refused));
+    const axes = (d) => d.grids.flatMap((g) => g.axes.map((x) => ({ key: `${g.id} ${x.list} ${x.tag}`, points: x.points })));
+    const mine = axes(a);
+    const theirs = new Map(axes(b).map((x) => [x.key, x.points]));
+    assert.equal(mine.length, theirs.size);
+    assert.equal(mine.length, name.startsWith("t2") ? 6 : 10);
+    for (const { key, points } of mine) {
+      assert.deepEqual(points, theirs.get(key), key);
+    }
+  });
+}
+
+for (const version of ["3.4.3", "3.4.7", "3.4.8"]) {
+  test(`a bare .frag baked by fragments ${version}: every axis where the IFC path puts it, the copies once, the storey's under a cut`, async () => {
+    const found = await stored(`grids-revit-ifc4-${version}.frag`);
+    assert.equal(found.version, version === "3.4.8" ? "3.4.8" : null, "the writer is told by the .frag's metadata (3.4.3 and 3.4.7 stamp none)");
+    const fallback = gridsFromStored(found.stored, found.items, { version: found.version });
+    // The IFC path, in the same frame: web-ifc moved to the origin as the importer does.
+    const { api, id } = await open("grids-revit-ifc4.ifc", true);
+    api.StreamAllMeshes(id, () => {});
+    const ours = readGrids(api, id, W);
+    api.CloseModel(id);
+    assert.deepEqual(fallback.refused, [], JSON.stringify(fallback.refused));
+    assert.equal(fallback.grids.length, ours.grids.length);
+    const viewer = (data, p) => apply(viewerFrame(1, data.coordination), p);
+    let compared = 0;
+    let worst = 0;
+    for (const grid of ours.grids) {
+      const theirs = fallback.grids.find((g) => g.id === grid.id);
+      assert.ok(theirs, `grid #${grid.id} in the .frag`);
+      assert.equal(theirs.axes.length, grid.axes.length, `grid #${grid.id}: every axis`);
+      for (const axis of grid.axes) {
+        const other = theirs.axes.find((a) => a.tag === axis.tag && a.list === axis.list);
+        assert.ok(other, `${axis.list} ${axis.tag}`);
+        assert.equal(other.points.length, axis.points.length, `${axis.tag}: as many points`);
+        axis.points.forEach((p, i) => {
+          const a = viewer(ours, p);
+          const b = viewer(fallback, other.points[i]);
+          worst = Math.max(worst, ...a.map((v, k) => Math.abs(v - b[k])));
+          compared++;
+        });
+      }
+    }
+    assert.ok(worst < 1e-5, `largest deviation ${worst} m`);
+    assert.equal(compared, 2 * (3 * 6 + 1) + 3, "every point of every axis");
+    // Three copies of "Default Grid" (one per storey) and "Extra": two sets; the lowest drawn, under a cut the storey's.
+    const sets = gridCopies(fallback);
+    assert.deepEqual(sets.map((s) => s.ids.length).sort(), [1, 3]);
+    const copiesSet = sets.find((s) => s.ids.length === 3);
+    const elevations = copiesSet.elevations;
+    assert.ok(Math.abs(elevations[1] - elevations[0] - 3.5) < 1e-6 && Math.abs(elevations[2] - elevations[0] - 7) < 1e-6, `elevations ${elevations}`);
+    assert.deepEqual([...hiddenCopies([copiesSet])], copiesSet.ids.slice(1));
+    assert.deepEqual([...hiddenCopies([copiesSet], elevations[0] + 3.5 + 1.2)].sort(), [copiesSet.ids[0], copiesSet.ids[2]].sort());
+  });
+}
+
+test("a .frag whose every axis drops out reports a grid with nothing drawn, never a grid", () => {
+  // Three numbers make no two points, however the writer wrote them.
+  const data = gridsFromStored([{ id: 7, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], uAxes: [{ tag: "A", curve: [0, 0, 0] }], vAxes: [] }], 1);
+  assert.equal(data.grids.length, 0);
+  assert.deepEqual(data.refused.map((r) => r.reason), [
+    "fragments stored 3 numbers for the axis, not two points or more",
+    "no axis of the grid could be drawn from what fragments stored",
+  ]);
 });
