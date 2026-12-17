@@ -842,6 +842,8 @@ export function createEngine(container, { assets, origin = null, lighting = "def
 
     /** How many fragments materials have a section cap, for the bench. */
     capped: () => capped,
+    /** How many fragments materials are see-through (and so never capped), for the bench. */
+    translucent: () => [...fragments.core.models.materials.list.values()].filter((m) => m.transparent || m.opacity < 1).length,
 
     /** Lets go of the renderer, the WebGL context and the fragments worker. */
     destroy() {

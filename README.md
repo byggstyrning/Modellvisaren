@@ -52,7 +52,8 @@ properties panel names the file the element is from; a click picks the nearest e
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
 hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either. Ticking
 IfcSpace in the filter shows them all the same, and a model of rooms only (nothing but IfcSpace on screen) shows
-them without either.
+them without either. Shown, a space is **solid**, in the colour the IFC gives it (see-through only if the IFC styles
+it so), and *Snitt* fills its cut face like any other solid.
 **Zones (IfcSpatialZone)** - takt zones, fire compartments - are always drawn; untick the class in the
 filter to hide them.
 
