@@ -1133,17 +1133,23 @@ from 3.4.8 on (`version`); 3.4.3, 3.4.5, 3.4.6 and 3.4.7 stamp nothing (there is
 - **How the reader decides** (`grids.js` `pointLayout`, once per .frag, since one writer wrote every curve): a stamp
   from 3.4.8 to 3.6.2 → triples. No stamp: a curve count that is not a multiple of 3 cannot come from a triple writer,
   so it is 3.4.3, read curve by curve (even → pairs, else triples); every count a multiple of 3 with every third number
-  0 (the z of a 2D point) → triples (3.4.5 to 3.4.7; a 3.4.3 3D polyline at z 0 reads the same either way); every count
-  a multiple of 3 with some z not 0 → every grid refused, "cannot tell how fragments wrote its points", never drawn
-  wrong. A stamp newer than 3.6.2 is read as triples only when its numbers pass the same test, else refused. 1.0.75's
+  0 (the z of a 2D point) → triples (3.4.5 to 3.4.7; a 3.4.3 .frag whose only axes are 3D 2-point polylines at z 0 reads the same either way); every count
+  a multiple of 3 with some z not 0 → every grid refused, "cannot tell how fragments wrote its points", not
+  guessed (the two cases it still gets wrong are below). A stamp newer than 3.6.2 is read as triples only when its numbers pass the same test, else refused. 1.0.75's
   first cut (a281e1c) took every unstamped .frag as 3.4.3, which drew every axis of a 3.4.7 bake 190 to 390 m off.
 - All keep only IfcPolyline and IfcIndexedPolyCurve, through their points (Segments' arcs drawn straight). No writer
   before 3.4.8 records what it skipped, so for an unstamped .frag `gridReport()` says `complete: false` (with a
-  `note`) and the console line ends "the list may be incomplete" (review T22 S1); 3.4.3 also and a single untagged axis (or any trouble) makes it store no grid at all for
-  the model; 3.4.3 and 3.4.8 both take an inch written in millimetres as millimetres (the curve unscaled).
+  `note`) and the console line ends "the list may be incomplete" (review T22 S1). In 3.4.3 a single untagged axis (or
+  any trouble) also makes it store no grid at all for the model; 3.4.3 and 3.4.8 both take an inch written in millimetres as millimetres (the curve unscaled).
 - **Limits, not knowable from the stored data:** a grid without an ObjectPlacement (fragments puts it at the
   identity), the axes an unstamped writer skipped, and a 3.4.3 .frag whose every curve count is a multiple of 3 with
   some z not 0 (refused, as above).
+- **Drawn wrong, not refused** (both readings fit the numbers; review T26, both rare):
+  - L1: a 3.4.3 .frag with no 2-point axis anywhere, every curve count a multiple of 6 and every third number 0
+    (3-point axes with x2 = y3 = 0, say) reads as triples. Revit writes 2-point axes, whose 4 numbers force pairs.
+  - L2: a 3D axis in a 3.4.3 .frag beside a 2D one reads as pairs (its 6 numbers as 3 wrong points, z 0 or not):
+    the 2D axis's 4 numbers mark the .frag as 3.4.3, and every even count is then pairs. A 3D axis breaks
+    IfcGridAxis WR1 (Dim = 2).
 - **Never "a grid" with nothing drawn:** an axis that does not come out as two points is refused, a grid with no axis
   drawn is refused and not counted; `gridReport()` counts drawn `grids` and `axes`. With nothing drawn the model gets
   no #, and the report and console say why (canary: a 3.4.3 .frag that stored 0 of its 2 grids).

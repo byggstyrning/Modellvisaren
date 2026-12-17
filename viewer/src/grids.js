@@ -770,7 +770,7 @@ export function strideOf(curve, layout) {
   return size && n >= 2 * size && n % size === 0 ? size : null;
 }
 
-/** What a .frag's writer, by its stamp, says about the axes it left out (`unsupportedAxes`): only 3.4.8 and later list them. */
+/** The note for an unstamped .frag: only 3.4.8 and later list the axes they left out (`unsupportedAxes`). */
 export const UNLISTED_AXES = "this writer does not list the axes it left out: curved, trimmed or offset axes may be missing";
 
 /**
@@ -787,7 +787,10 @@ export const UNLISTED_AXES = "this writer does not list the axes it left out: cu
  * writer (before 3.4.8), which lists none of the axes it left out (`note` says so). NOT
  * knowable from the stored data: a grid without an ObjectPlacement (fragments puts it at
  * the identity), which axes an unstamped writer skipped, and a 3.4.3 .frag whose every
- * count is a multiple of 3 with some z not 0 (refused, see pointLayout).
+ * count is a multiple of 3 with some z not 0 (refused, see pointLayout). Drawn WRONG,
+ * not refused (BESLUT 32): a 3.4.3 .frag with no 2-point axis, every count a multiple of
+ * 6 and every third number 0 (read as triples), and a 3.4.3 3D axis beside 2D ones (read
+ * as pairs).
  */
 export function gridsFromStored(items, gridCount = null, { version = null } = {}) {
   const out = {

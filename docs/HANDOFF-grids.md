@@ -96,11 +96,15 @@ Written 2026-12-16 on the machine `DATOR`, because the work moves to another PC.
 ## State of the review
 
 - **T22 (2026-12-16): "release after fixes".** Findings in
-  `Modellvisaren.orchestratorgridseviewindings-fallback-fix.md` (not in git). Must fix: an
+  `Modellvisaren/.orchestrator/grids/review/findings-fallback-fix.md` (not in git). Must fix: an
   unstamped `.frag` from fragments 3.4.5 to 3.4.7 (they write triples) was read as 3.4.3 pairs,
   every axis drawn wrong with nothing said. Should fix: an unstamped writer's list of dropped
   axes is not complete, and `UPGRADING.md` lacked the host change.
-- **T25 (2026-12-17): all three fixed** on this branch (see "Where it stands"). Not re-reviewed.
+- **T25 (2026-12-17): all three fixed** on this branch (see "Where it stands").
+- **T26 (2026-12-17): re-review of c9000fe, "MERGE"** (`findings-recheck-c9000fe.md` beside the
+  first). Two low doc findings, both added to BESLUT 32 *Limits*, the lib README and UPGRADING: an
+  unstamped 3.4.3 .frag with no 2-point axis, every count a multiple of 6 and every third number 0
+  reads as triples (L1); a 3.4.3 3D axis beside 2D ones reads as pairs (L2). Both drawn wrong.
 - **For `main`:** this note and `docs/grids-review/` are working material of this task (briefs,
   ledger, review scripts, findings), not documentation of the shipped code, and parts of them
   describe states that no longer hold; they should not be merged. Worth keeping elsewhere:

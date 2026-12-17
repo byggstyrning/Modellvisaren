@@ -166,7 +166,9 @@ layout of the quantity pipeline's own templates, which that pipeline's script re
 - **A new fragments version may write grids differently.** The bare-.frag fallback reads `ThatOpenGrid` curves by
   the writer (`grids.js` `pointLayout`): a stamp from 3.4.8 to 3.6.2 (`READ_WRITERS`) as triples; no stamp by the
   numbers (3.4.3 pairs, 3.4.5 to 3.4.7 triples); a newer stamp as triples only when its numbers look like 2D points
-  with z 0, else refused. After reading how the new version writes grid curves, widen `READ_WRITERS`. Canary
+  with z 0, else refused. Not decidable, and drawn wrong: a 3.4.3 .frag with no 2-point axis whose every count is a
+  multiple of 6 with every third number 0, and a 3.4.3 3D axis beside 2D ones (BESLUT 32, *Limits*). After reading how
+  the new version writes grid curves, widen `READ_WRITERS`. Canary
   `lib-grids-host-frag` and `test/grids.test.mjs` hold the 3.4.3, 3.4.7 and 3.4.8 fixtures
   (`grids-revit-ifc4-*.frag`, `grids-review/t2_*`/`t3_*-3.4.7.frag`) to the IFC path; bake one with the new version
   (`IfcImporter` defaults) and add it there.
