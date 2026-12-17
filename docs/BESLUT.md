@@ -1122,17 +1122,28 @@ the cache; with `gridsFromIfc`, converted.
 
 **What the fallback reads, per fragments version.** The `ThatOpenGrid` item's `curve` is flat numbers in the grid's
 own metres, `transform` takes them into the viewer's frame with the coordination shift. How the numbers make points
-depends on the writer, which the .frag's metadata names (`version`, stamped from 3.4.8; 3.4.3 stamps none):
-- **3.4.8**: always x, y, z (a 2D point gets z 0); its data also has `guid` and `unsupportedAxes`.
+depends on the writer (read from the packed npm builds of 3.4.3 to 3.6.2, review T22 M1). The .frag's metadata names it
+from 3.4.8 on (`version`); 3.4.3, 3.4.5, 3.4.6 and 3.4.7 stamp nothing (there is no 3.4.4):
+- **3.4.8 to 3.6.2** (stamped): always x, y, z (a 2D point gets z 0); the data also has `guid` and `unsupportedAxes`.
+- **3.4.5 to 3.4.7** (unstamped): also always x, y, z, with the same keys as 3.4.3 and no `unsupportedAxes`.
 - **3.4.3**: each point's coordinates as the file has them: x, y for a 2D point (IfcGridAxis WR1, Dim = 2, and what
   Revit writes: IfcIndexedPolyCurve over an IfcCartesianPointList2D), x, y, z for a 3D one. 1.0.74 read every curve
   as triples, so a Revit grid from the server came out as one point an axis and was dropped without a word, while the
-  # showed: the portals' bug (T21). `storedStride` reads 3.4.3 as pairs, by the schema, unless the count cannot be.
-- Both keep only IfcPolyline and IfcIndexedPolyCurve, through their points (Segments' arcs drawn straight). 3.4.3
-  records nothing of what it skipped, and a single untagged axis (or any trouble) makes it store no grid at all for
+  # showed: the portals' bug (T21).
+- **How the reader decides** (`grids.js` `pointLayout`, once per .frag, since one writer wrote every curve): a stamp
+  from 3.4.8 to 3.6.2 → triples. No stamp: a curve count that is not a multiple of 3 cannot come from a triple writer,
+  so it is 3.4.3, read curve by curve (even → pairs, else triples); every count a multiple of 3 with every third number
+  0 (the z of a 2D point) → triples (3.4.5 to 3.4.7; a 3.4.3 3D polyline at z 0 reads the same either way); every count
+  a multiple of 3 with some z not 0 → every grid refused, "cannot tell how fragments wrote its points", never drawn
+  wrong. A stamp newer than 3.6.2 is read as triples only when its numbers pass the same test, else refused. 1.0.75's
+  first cut (a281e1c) took every unstamped .frag as 3.4.3, which drew every axis of a 3.4.7 bake 190 to 390 m off.
+- All keep only IfcPolyline and IfcIndexedPolyCurve, through their points (Segments' arcs drawn straight). No writer
+  before 3.4.8 records what it skipped, so for an unstamped .frag `gridReport()` says `complete: false` (with a
+  `note`) and the console line ends "the list may be incomplete" (review T22 S1); 3.4.3 also and a single untagged axis (or any trouble) makes it store no grid at all for
   the model; 3.4.3 and 3.4.8 both take an inch written in millimetres as millimetres (the curve unscaled).
 - **Limits, not knowable from the stored data:** a grid without an ObjectPlacement (fragments puts it at the
-  identity), the axes a 3.4.3 writer skipped, and a 2-point 3D polyline in a 3.4.3 .frag (its 6 numbers read as 2D).
+  identity), the axes an unstamped writer skipped, and a 3.4.3 .frag whose every curve count is a multiple of 3 with
+  some z not 0 (refused, as above).
 - **Never "a grid" with nothing drawn:** an axis that does not come out as two points is refused, a grid with no axis
   drawn is refused and not counted; `gridReport()` counts drawn `grids` and `axes`. With nothing drawn the model gets
   no #, and the report and console say why (canary: a 3.4.3 .frag that stored 0 of its 2 grids).

@@ -46,7 +46,7 @@ after an upgrade, this table says where to look.
 | `spatial-zones-drawn` | `IfcImporter.classes.elements` is a Set the importer reads in `process()`; adding IFCSPATIALZONE draws zones, always shown (3.4.8 leaves it out; BESLUT 29) | `engine/convert.js` (`drawSpatialZones`) |
 | `annotations-from-dispose` | fragments drops IfcAnnotation (no triangles); web-ifc's `IfcAPI.Dispose` and `StreamMeshes` are wrapped to read them from the importer's own model before it goes (BESLUT 16) | `engine/convert.js` (`withAnnotations`) |
 | `grids-drawn` | the same Dispose hook reads IfcGrid (`grids.js` readGrids) with web-ifc's `GetWorldTransformMatrix` and `GetCoordinationMatrix`; fragments' own `GridReader` (3.4.8) is NOT used: it keeps only point-list axes, ignores SameSense and IfcIndexedPolyCurve arcs, throws on an IfcAxis2Placement2D and puts a grid without a placement at the origin (BESLUT 32). If a later fragments reads grids fully, compare before switching | `engine/convert.js` (`withAnnotations`), `grids.js` |
-| `lib-grids-host-frag` | a host's .frag is drawn from its `ThatOpenGrid` items (3.4.3 pairs, 3.4.8 triples, told by the metadata `version`), every point where the IFC path puts it, with no request for the IFC beside it; `gridsFromIfc` converts it (BESLUT 32) | `grids.js` (`storedStride`, `gridsFromStored`), `engine/model.js` (`storedGrids`), `viewer.js` (`gridsOfCached`) |
+| `lib-grids-host-frag` | a host's .frag is drawn from its `ThatOpenGrid` items (3.4.3 pairs, 3.4.5 on triples, told by the metadata `version` or, unstamped, by the numbers; refused when they cannot tell), every point where the IFC path puts it, with no request for the IFC beside it; `gridsFromIfc` converts it (BESLUT 32) | `grids.js` (`pointLayout`, `gridsFromStored`), `engine/model.js` (`storedGrids`), `viewer.js` (`gridsOfCached`) |
 | `lib-grids-cache-cases` | fragments' importer stores each grid as a `ThatOpenGrid` item (JSON `data`: `transform`, `uAxes`/`vAxes`/`wAxes` `{ tag, curve }`, `unsupportedAxes`) and the IfcGrid as an `IFCGRID` item; read with `getItemsOfCategories` / `getItemsData`, NOT `getGrids()` (its dispose throws in 3.4.8, #364). An old cache entry is reconverted only when they are there, and a bare .frag is drawn from them (BESLUT 32) | `engine/model.js` (`storedGrids`), `viewer.js` (`gridsOfCached`), `grids.js` (`gridsFromStored`) |
 | `camera-fits` | `fitToSphere` frames the model | `engine/index.js` (`fit`) |
 | `look-mode` | camera-controls turns in place when its orbit point is held a millimetre in front of the camera (distance limits at the camera, infinityDolly off, positive rotate speeds turn the way the mouse goes); `truck` pans; fragments' `raycast` takes any camera, so a narrow one at the camera finds what is straight ahead | `engine/index.js` (`enterLook`, `leaveLook`, `pan`, `step`), `engine/model.js` (`raycastAlong`) |
@@ -164,9 +164,16 @@ layout of the quantity pipeline's own templates, which that pipeline's script re
 ## After an upgrade
 
 - **A new fragments version may write grids differently.** The bare-.frag fallback reads `ThatOpenGrid` curves by
-  the writer's version (`grids.js` `storedStride`: 3.4.8 triples, before it the file's own 2D pairs). Canary
-  `lib-grids-host-frag` and `test/grids.test.mjs` hold the 3.4.3 and 3.4.8 fixtures (`grids-revit-ifc4-*.frag`) to
-  the IFC path; bake one with the new version (`IfcImporter` defaults) and add it there.
+  the writer (`grids.js` `pointLayout`): a stamp from 3.4.8 to 3.6.2 (`READ_WRITERS`) as triples; no stamp by the
+  numbers (3.4.3 pairs, 3.4.5 to 3.4.7 triples); a newer stamp as triples only when its numbers look like 2D points
+  with z 0, else refused. After reading how the new version writes grid curves, widen `READ_WRITERS`. Canary
+  `lib-grids-host-frag` and `test/grids.test.mjs` hold the 3.4.3, 3.4.7 and 3.4.8 fixtures
+  (`grids-revit-ifc4-*.frag`, `grids-review/t2_*`/`t3_*-3.4.7.frag`) to the IFC path; bake one with the new version
+  (`IfcImporter` defaults) and add it there.
+- **Hosts, after 1.0.74: a `.frag` you hand over no longer converts its IFC for grids.** 1.0.74 downloaded and
+  converted the IFC beside a host's `.frag` whenever the .frag held a grid; from 1.0.75 the grids are drawn from what
+  the `.frag` stores and the IFC is not fetched. A host that wants the IFC's reading passes `gridsFromIfc: true` to
+  `open` or `createViewer` (lib README, *Grids*; BESLUT 32). `gridReport()` gained `axes`, `complete` and `note`.
 
 - **A new fragments version converts every cached model once more.** The cache key carries the fragments
   version (`build.mjs` stamps it in), so an old `.frag` is never handed to a new reader (BESLUT 13).

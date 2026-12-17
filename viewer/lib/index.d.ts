@@ -122,8 +122,10 @@ export interface ViewerOptions {
    * (the #) is remembered per origin (localStorage "mv-grids") and wins over this default at the next start.
    * `setShowGrids` draws them or not whatever this says. Read from the IFC while it converts. A .frag the host
    * hands over (`fragments`, with or without an IFC beside it) draws the straight axes fragments stored in it, read
-   * as its writer wrote them (3.4.3 and 3.4.8 both), and says in the console and in `gridReport()` which axes and
-   * grids it could not draw; the IFC beside it is NOT fetched for grids unless `gridsFromIfc`. A cache entry of the
+   * as its writer wrote them (x, y from 3.4.3; x, y, z from 3.4.5 on, told by the version stamp or, for the unstamped
+   * 3.4.5 to 3.4.7, by the numbers; refused, not guessed, when they cannot tell), and says in the console and in
+   * `gridReport()` which axes and grids it could not draw (`complete: false` when the writer, being older than 3.4.8,
+   * does not list the axes it left out); the IFC beside it is NOT fetched for grids unless `gridsFromIfc`. A cache entry of the
    * viewer's own made before grids were read is converted again for them only once grids are on, and only if its
    * .frag holds a grid.
    */
@@ -254,6 +256,13 @@ export interface GridReport {
   refused: GridRefusal[];
   /** "fragments" when the grids are drawn from what a host's .frag stores (fragments' straight axes), not read from the IFC. */
   fallback: "fragments" | null;
+  /**
+   * False when `refused` may not name every axis left out: a .frag written before fragments 3.4.8 (no version stamp)
+   * does not list the axes it dropped (curved, trimmed, offset). True for grids read from the IFC and for a stamped .frag.
+   */
+  complete: boolean;
+  /** Why `complete` is false, in words; null when it is true. */
+  note: string | null;
 }
 
 export interface ViewerEvents {

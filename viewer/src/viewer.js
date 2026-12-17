@@ -911,8 +911,9 @@ export function createViewer(container, options = {}) {
     const grids = gridsFromStored(found.stored, found.items, { version: found.version });
     const axes = grids.grids.reduce((n, g) => n + g.axes.length, 0);
     console.warn(`Modellvisaren: ${source.name ?? "a model"}: its grids are drawn from what the .frag stores `
-      + `(fragments ${found.version ?? "before 3.4.8"}), straight point-list axes only: ${grids.grids.length} grid(s), ${axes} axis/axes`
-      + (grids.refused.length ? `; not drawn: ${grids.refused.map((r) => `${r.tag ? `"${r.tag}"` : r.grid ? `grid #${r.grid}` : "-"} (${r.reason})`).join(", ")}` : ""));
+      + `(fragments ${grids.writer}), straight point-list axes only: ${grids.grids.length} grid(s), ${axes} axis/axes`
+      + (grids.refused.length ? `; not drawn: ${grids.refused.map((r) => `${r.tag ? `"${r.tag}"` : r.grid ? `grid #${r.grid}` : "-"} (${r.reason})`).join(", ")}` : "")
+      + (grids.complete ? "" : `; the list may be incomplete: ${grids.note}`));
     return grids;
   }
 
@@ -1054,6 +1055,9 @@ export function createViewer(container, options = {}) {
       axes: data.grids.reduce((n, g) => n + g.axes.length, 0),
       refused: data.refused ?? [],
       fallback: data.fallback ?? null,
+      // False when the grids come from an unstamped .frag (before fragments 3.4.8): it lists none of the axes it left out.
+      complete: data.complete ?? true,
+      note: data.note ?? null,
     };
   }
 
@@ -3865,7 +3869,7 @@ export function createViewer(container, options = {}) {
       return [...models.values()].some((entry) => entry.grids);
     },
     /**
-     * Per open model with grids: `{ id, grids, refused, fallback }`, the axes not drawn
+     * Per open model with grids: `{ id, grids, axes, refused, fallback, complete, note }`, the axes not drawn
      * and why (also said in the console and by the "grids" event).
      */
     gridReport() {

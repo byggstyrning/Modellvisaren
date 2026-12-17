@@ -22,27 +22,26 @@ Written 2026-12-16 on the machine `DATOR`, because the work moves to another PC.
   2. Operan hands the viewer the server-built `.frag` with the IFC beside it; 1.0.74 then
      downloads and converts the whole IFC in the browser for the sake of grids (0.2 to 1.4 GB
      per model).
-- **The fix is on this branch, `fix/grids-bare-frag`** (commit a281e1c, plus this note):
-  the fallback reads pairs or triples by the fragments version that wrote the `.frag`;
+- **The fix is on this branch, `fix/grids-bare-frag`** (a281e1c, then the review fixes of
+  2026-12-17, T25): the fallback decides pairs or triples once per `.frag`, by the version
+  stamp (3.4.8 to 3.6.2) or, unstamped, by the numbers (3.4.3 pairs, 3.4.5 to 3.4.7 triples),
+  and refuses every grid when they cannot tell (`grids.js` `pointLayout`, BESLUT 32);
+  `gridReport()` has `complete: false` and a `note` for an unstamped writer, which lists
+  none of the axes it dropped;
   `gridReport()` and the `#` are honest when axes drop out; a `.frag` handed over by a host
   never fetches the IFC for grids; the new option `gridsFromIfc` (off by default) asks for
-  the IFC reading. Builder's checks: `npm test` 258/258 (re-run by the orchestrator),
-  typecheck clean, canary 88/88, `UK0040208.ifc` baked by 3.4.3 and opened bare: all 253 axes
-  within 7.5e-7 m of the IFC path.
-- **The review of the fix was still running when this note was written.** See "State of the
-  review" at the end; if that section still says "running", the review is not done.
+  the IFC reading; `viewer/UPGRADING.md` names the host change. Checks after T25: `npm test`
+  263/263, typecheck clean, build clean, canary 88/88 (`lib-grids-host-frag` now with a 3.4.7
+  bake); the reviewer's `bare-check.mjs` on the 3.4.3 / 3.4.7 / 3.4.8 / 3.6.2 bakes of
+  UK0040208, t1 to t4: 0 axes wrong anywhere, UK0040208 253/253 for every writer.
 
 ## What is next, in order
 
-1. **Review a281e1c** from a clean checkout, if "State of the review" below does not give a
-   verdict. The brief is `docs/grids-review/briefs/T22-grids-reviewer-fallback-fix.md`. The
-   point to look at hardest: pairs or triples are chosen by the writer's fragments version, so
-   what happens with a `.frag` from a version the code does not know (the server's converter
-   will be upgraded one day)?
+1. Reviewed (T22, verdict "release after fixes"); the fixes are in (T25). See "State of the review".
 2. **Merge `fix/grids-bare-frag` into `main`, push, release as 1.0.75**
    (`.\packaging\new_release.ps1 -DryRun`, then without the switch). The user approved this
-   release on 2026-12-16: *"Yes, it may release a fix."* Decide before merging whether
-   `docs/grids-review/` and this note go to `main` too (they are documentation only).
+   release on 2026-12-16: *"Yes, it may release a fix."* Before merging, drop this note and
+   `docs/grids-review/` from the branch (T25's recommendation, see the end).
 3. **Vendor 1.0.75 in both portals** (`node scripts/update-viewer.mjs 1.0.75` in each), test
    the server-built `.frag` path there, push to each portal's `main`. Approved in the same
    message. In operan-pulse-portal: never run `scripts/sync-ritning.mjs` or
@@ -96,4 +95,15 @@ Written 2026-12-16 on the machine `DATOR`, because the work moves to another PC.
 
 ## State of the review
 
-**Running** when this note was written (2026-12-16, evening). No verdict yet.
+- **T22 (2026-12-16): "release after fixes".** Findings in
+  `Modellvisaren.orchestratorgridseviewindings-fallback-fix.md` (not in git). Must fix: an
+  unstamped `.frag` from fragments 3.4.5 to 3.4.7 (they write triples) was read as 3.4.3 pairs,
+  every axis drawn wrong with nothing said. Should fix: an unstamped writer's list of dropped
+  axes is not complete, and `UPGRADING.md` lacked the host change.
+- **T25 (2026-12-17): all three fixed** on this branch (see "Where it stands"). Not re-reviewed.
+- **For `main`:** this note and `docs/grids-review/` are working material of this task (briefs,
+  ledger, review scripts, findings), not documentation of the shipped code, and parts of them
+  describe states that no longer hold; they should not be merged. Worth keeping elsewhere:
+  `docs/grids-review/checklist.md` (the grid rules per schema, with sources), e.g. as a
+  `docs/` page or in the claude-kit library. The review fixtures the tests use stay
+  (`viewer/test/fixtures/grids-review/`).

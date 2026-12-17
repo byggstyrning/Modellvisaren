@@ -489,7 +489,7 @@ export function wrapModel(model, engine) {
      * What fragments' importer stored about the model's grids: `{ items }` the
      * IFCGRID items, `{ stored }` the parsed `ThatOpenGrid` data (src/grids.js
      * gridsFromStored), `{ version }` the fragments version that wrote the .frag (null
-     * before 3.4.8, which stamped none). Read from the items, not through getGrids(), whose
+     * before 3.4.8, which stamped none; grids.js pointLayout then tells 3.4.3 from 3.4.5 to 3.4.7). Read from the items, not through getGrids(), whose
      * dispose throws in 3.4.8 (engine_fragment #364).
      */
     async storedGrids() {
@@ -507,7 +507,7 @@ export function wrapModel(model, engine) {
           }
         }
       }
-      // Which fragments wrote it: 3.4.8 and later stamp their version into the metadata; 3.4.3 nothing (grids.js storedStride).
+      // Which fragments wrote it: 3.4.8 and later stamp their version into the metadata; earlier ones nothing (grids.js pointLayout).
       let version = null;
       try {
         version = (await model.getMetadata())?.version ?? null;

@@ -1367,7 +1367,7 @@ try {
         await v.open({ url: ifc, name: "ifc" });
         out.ifc = { from: v.debug.from, points: points(v), report: v.gridReport()[0] };
         await v.destroy();
-        for (const version of ["3.4.3", "3.4.8"]) {
+        for (const version of ["3.4.3", "3.4.7", "3.4.8"]) {
           window.__mark = `host-${version}`;
           v = make();
           await v.open({ fragments: { url: `/fixtures/grids-revit-ifc4-${version}.frag` }, url: ifc, name: "host", cacheKey: `h${version}` });
@@ -1398,10 +1398,12 @@ try {
     // One for the IFC path, one for gridsFromIfc: none for the host's .frag, fresh or from the cache.
     expect(ifcAsked.length === 2, `the IFC was requested ${ifcAsked.length} times (expected 2: the IFC path and gridsFromIfc): ${JSON.stringify(asked.filter((p) => /grids-revit/.test(p)))}`);
     let worst = 0;
-    for (const version of ["3.4.3", "3.4.8"]) {
+    for (const version of ["3.4.3", "3.4.7", "3.4.8"]) {
       const got = seen[version];
       expect(got.from === "fragments" && got.report?.fallback === "fragments" && got.hasGrids, `${version}: ${JSON.stringify({ from: got.from, report: got.report, hasGrids: got.hasGrids })}`);
       expect(got.report.grids === 4 && got.report.axes === 20 && got.report.refused.length === 0, `${version} report: ${JSON.stringify(got.report)}`);
+      // Only a stamped writer (3.4.8 on) lists what it left out.
+      expect(got.report.complete === (version === "3.4.8") && (got.report.complete || /may be missing/.test(got.report.note)), `${version} complete: ${JSON.stringify(got.report)}`);
       expect(seen[`${version}-cached`].from === "cache" && seen[`${version}-cached`].fallback === "fragments", `${version} from the cache: ${JSON.stringify(seen[`${version}-cached`])}`);
       // Every point of every axis where the IFC path puts it, in the scene.
       const keys = Object.keys(seen.ifc.points);
@@ -1419,7 +1421,7 @@ try {
     expect(!seen.lost.hasGrids && !seen.lost.button && seen.lost.report?.grids === 0 && /stored 0 of the model's 2 grids/.test(seen.lost.report.refused[0]?.reason),
       `nothing to draw: ${JSON.stringify(seen.lost)}`);
     expect(seen.asked.from === "ifc" && seen.asked.fallback === null && seen.asked.grids === 4, `gridsFromIfc: ${JSON.stringify(seen.asked)}`);
-    return `3.4.3 and 3.4.8: 4 grids, 20 axes each, every point within ${worst.toExponential(1)} m of the IFC path, no IFC request (fresh or cached); none stored: said, no #; gridsFromIfc: converted, ours`;
+    return `3.4.3, 3.4.7 (unstamped, triples) and 3.4.8: 4 grids, 20 axes each, unstamped ones said to list no dropped axes, every point within ${worst.toExponential(1)} m of the IFC path, no IFC request (fresh or cached); none stored: said, no #; gridsFromIfc: converted, ours`;
   });
 
   await check("lib-select-stays-in-its-viewer", "two viewers on a page: a click in one selects there only", async () => {
