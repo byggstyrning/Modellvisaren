@@ -98,23 +98,6 @@ function drawSpatialZones(importer) {
   }
 }
 
-/**
- * IfcSpace is drawn SOLID, in the colour the IFC gives it (user, 2026-12-17:
- * "all the spaces ... solid objects, so I can cut through them and they stay
- * solid"; BESLUT 33). Fragments' importer otherwise writes every opaque space
- * at alpha 0.5 into the .frag (`forceTransparentSpaces`, on by default in
- * 3.4.8), and the section cap (./caps.js) leaves translucent materials alone,
- * so a cut room showed as an empty shell. A space the IFC itself styles as
- * translucent stays so. The flag is baked in at conversion: FORMAT carries
- * `+solid-spaces-1` so cached models are converted again.
- */
-export function solidSpaces(importer) {
-  if (!importer.geometryProcessSettings || !("forceTransparentSpaces" in importer.geometryProcessSettings)) {
-    throw new Error("solid spaces: fragments' importer has no geometryProcessSettings.forceTransparentSpaces");
-  }
-  importer.geometryProcessSettings.forceTransparentSpaces = false;
-}
-
 /** Runs `work` with web-ifc's geometry model read for annotations before it is disposed. */
 async function withAnnotations(work) {
   const api = WEBIFC.IfcAPI.prototype;
@@ -181,7 +164,6 @@ export function convertIfc({ read, wasmPath, webIfc, onProgress }) {
   importer.webIfcSettings = webIfc;
   takeEverything(importer);
   drawSpatialZones(importer);
-  solidSpaces(importer);
   return withAnnotations(() => importer.process({
     readFromCallback: true,
     readCallback: read,

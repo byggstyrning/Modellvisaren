@@ -857,26 +857,6 @@ try {
   });
   await zoned.page.close();
 
-  // ---------------------------------------------------------- solid spaces
-  const roomed = await newPage({ url: `${bench.url(NAME)}&spaces=1&nocache=1` });
-  await check("spaces-solid", "IfcImporter.geometryProcessSettings.forceTransparentSpaces = false keeps an unstyled IfcSpace opaque, so a cut caps it (BESLUT 33)", async () => {
-    await until(roomed.page, "opened");
-    await roomed.page.evaluate(() => window.bench.section.choose("plan"));
-    await settle(roomed.page, 500);
-    const seen = await roomed.page.evaluate(async () => {
-      const entry = window.bench.models()[0];
-      const spaces = entry.classes?.get("IFCSPACE")?.ids ?? [];
-      const shown = spaces.length ? await entry.model.visibleOf(spaces) : [];
-      return { spaces: spaces.length, shown: shown.filter(Boolean).length, translucent: window.bench.translucent(), capped: window.bench.capped() };
-    });
-    expect(seen.spaces === 1 && seen.shown === 1, `${seen.shown} of ${seen.spaces} spaces shown, expected the fixture's room`);
-    expect(seen.translucent === 0, `${seen.translucent} see-through materials: the room was written at alpha 0.5`);
-    expect(seen.capped > 0, "no material capped");
-    expect(roomed.record.errors.length === 0, roomed.record.errors.join("; "));
-    return `room shown, ${seen.capped} materials capped, none see-through`;
-  });
-  await roomed.page.close();
-
   // ----------------------------------------------------------------- grids
   const gridded = await newPage({ url: bench.url(GRIDS_NAME) });
   await check("grids-drawn", "IfcGrid read from the importer's model beside the annotations (Dispose wrapped, BESLUT 16 and 32), drawn and switched by the rail's #", async () => {
