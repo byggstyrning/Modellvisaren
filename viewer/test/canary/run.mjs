@@ -268,6 +268,65 @@ async function clickCentre(page, { eye, target }) {
   }), before);
 }
 
+/**
+ * Presses, drags (left and right), right-clicks and turns the wheel with the REAL
+ * mouse on each of `spots` - overlay UI over the 3D view - and returns what of
+ * that reached the view: a pick (the viewer's `lastHit` written), a camera move
+ * (the eye or its turn), the viewer's right-click menu. `debugOf` is the page's
+ * expression for the viewer's debug object (`window.bench`, a library viewer's
+ * `.debug`). A spot is `{ name, selector, actions? }`; the default is every action.
+ * Operan's room-compare page let a click on its Layers panel pick the element
+ * behind it and a drag there orbit (2026-12-18); this is the guard for ours.
+ */
+async function throughPanels(page, debugOf, spots) {
+  const UNTOUCHED = "untouched";
+  const state = () => page.evaluate(`(() => {
+    const d = ${debugOf};
+    return { eye: d.engine.camera.position.toArray(), turn: d.engine.camera.quaternion.toArray(),
+      picked: d.lastHit !== "${UNTOUCHED}", menu: Boolean(d.menu?.open) };
+  })()`);
+  const reached = [];
+  for (const { name, selector, actions = ["click", "drag", "rdrag", "right", "wheel"] } of spots) {
+    const box = await page.locator(selector).first().boundingBox();
+    expect(box && box.width > 0, `${name} (${selector}) is not on screen`);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const run = {
+      click: () => page.mouse.click(x, y),
+      right: () => page.mouse.click(x, y, { button: "right" }),
+      drag: async () => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 25, y + 8, { steps: 8 });
+        await page.mouse.up();
+      },
+      rdrag: async () => {
+        await page.mouse.move(x, y);
+        await page.mouse.down({ button: "right" });
+        await page.mouse.move(x + 25, y + 8, { steps: 8 });
+        await page.mouse.up({ button: "right" });
+      },
+      wheel: async () => {
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, 400);
+      },
+    };
+    for (const action of actions) {
+      await page.evaluate(`(${debugOf}).lastHit = "${UNTOUCHED}"`);
+      const before = await state();
+      await run[action]();
+      await settle(page, 500);
+      const after = await state();
+      const moved = Math.hypot(...after.eye.map((v, i) => v - before.eye[i])) + Math.hypot(...after.turn.map((v, i) => v - before.turn[i]));
+      const what = [after.picked && "pick", moved > 1e-6 && "camera", !before.menu && after.menu && "menu"].filter(Boolean);
+      if (what.length > 0) {
+        reached.push(`${name} ${action}: ${what.join("+")}`);
+      }
+    }
+  }
+  return reached;
+}
+
 try {
   // ----------------------------------------------------------- first open
   const { page, record } = await newPage();
@@ -1108,6 +1167,69 @@ try {
     return `listed ${listed.models[0]} and ${listed.clouds[0]}; hidden, fit on the scan alone, kept hidden by a filter reset, shown again`;
   });
 
+  await check("panels-swallow-pointer", "the viewer's panels are siblings of the stage and every window-level pointer handler asks stage.contains(target): a press, drag, right click or wheel on a panel picks nothing, moves no camera and opens no menu (Operan's Layers panel did, 2026-12-18)", async () => {
+    const p = cloudPage;
+    await clickCentre(p, WALL_A_FRONT);
+    await p.evaluate(() => window.bench.lookAt([5, 1.5, 10], [5, 1.5, 0]));
+    await settle(p);
+    const click = (selector) => p.evaluate((s) => document.querySelector(s).click(), selector);
+    const spots = [];
+    const probe = async (more) => {
+      spots.push(...more.map((spot) => spot.name));
+      return throughPanels(p, "window.bench", more);
+    };
+    const reached = [];
+    reached.push(...await probe([
+      { name: "info panel head", selector: "[data-mv='info'] .mv-panel-title" },
+      { name: "info panel body", selector: "[data-mv='info-body']" },
+      { name: "rail", selector: "[data-mv='rail']", actions: ["drag", "rdrag", "right", "wheel"] },
+      { name: "section toolbar", selector: "[data-mv='section-title']" },
+    ]));
+    await click("[data-mv='section'] [data-axis='plan']");
+    await settle(p);
+    reached.push(...await probe([{ name: "section slider", selector: "[data-mv='section-slider']" }]));
+    await p.evaluate(() => window.bench.section.off());
+    await click("[data-mv='cloud-toggle']");
+    await settle(p);
+    reached.push(...await probe([
+      { name: "layers panel head", selector: "[data-mv='cloud'] .mv-panel-title" },
+      { name: "layers checkbox", selector: "[data-mv='layer-model-list'] input" },
+      { name: "layers point size", selector: "[data-mv='cloud-size']" },
+    ]));
+    // The click unticked the IFC: tick it again.
+    await p.evaluate(() => {
+      const box = document.querySelector("[data-mv='layer-model-list'] input");
+      if (!box.checked) {
+        box.click();
+      }
+    });
+    await click("[data-mv='cloud-toggle']");
+    await click("[data-mv='filter-toggle']");
+    await settle(p);
+    reached.push(...await probe([
+      { name: "filter panel head", selector: "[data-mv='filter'] .mv-panel-title" },
+      { name: "filter class list", selector: "[data-mv='filter-classes'] label" },
+      { name: "filter scope", selector: "[data-mv='filter-scope']" },
+    ]));
+    await click("[data-mv='filter-reset']");
+    await click("[data-mv='filter-toggle']");
+    await settle(p);
+    // The right-click menu: open, a wheel or a drag on it moves nothing (a click there is its own).
+    const canvas = await p.locator(".mv-stage canvas").boundingBox();
+    await p.mouse.click(canvas.x + canvas.width / 2 - 90, canvas.y + canvas.height / 2 + 30, { button: "right" });
+    await p.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    reached.push(...await probe([{ name: "right-click menu", selector: "[data-mv='menu']", actions: ["drag", "wheel"] }]));
+    await p.keyboard.press("Escape");
+    expect(reached.length === 0, `reached the 3D view through a panel: ${reached.join("; ")}`);
+    // The same hands on the bare canvas DO reach it: the check can see a leak.
+    const control = await throughPanels(p, "window.bench", [{ name: "canvas", selector: ".mv-stage canvas" }]);
+    await p.keyboard.press("Escape");
+    for (const [action, what] of [["click", "pick"], ["drag", "camera"], ["wheel", "camera"], ["right", "menu"]]) {
+      expect(control.some((line) => line.startsWith(`canvas ${action}:`) && line.includes(what)), `on the bare canvas a ${action} gave no ${what}: ${control.join("; ")}`);
+    }
+    return `${spots.length} panels x click/drag/right/wheel: nothing reached the view; on the canvas: ${control.join("; ")}`;
+  });
+
   await check("cloud-close", "close() takes the clouds away with the models", async () => {
     await cloudPage.evaluate(() => window.bench.receive({ type: "close" }));
     await settle(cloudPage, 300);
@@ -1429,6 +1551,34 @@ try {
     expect(selected.length === 1 && selected[0].viewer === "a", `select events: ${JSON.stringify(selected.map((e) => e.viewer))}`);
     expect(selected[0].item?.name === "Wall A", `viewer a picked ${selected[0].item?.name}`);
     return "Wall A, in viewer a only";
+  });
+
+  await check("lib-host-panel-swallows-pointer", "a host's own panel laid over the viewer (Operan's Layers, top right) needs no stopPropagation: the viewer reacts only to presses inside its stage, and camera-controls listens on the canvas alone", async () => {
+    await libPage.evaluate(([e, t]) => window.lib.viewers.a.debug.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(libPage);
+    // As a host does it: a plain panel with a checkbox, absolutely placed in the viewer's container over the model.
+    await libPage.evaluate(() => {
+      const panel = document.createElement("div");
+      panel.id = "host-layers";
+      panel.style.cssText = "position:absolute;top:40px;left:35%;width:30%;height:45%;z-index:5;background:#fff;padding:8px";
+      panel.innerHTML = `<label><input type="checkbox" checked id="host-layer-box"> Layer</label><div style="height:200px">a list</div>`;
+      document.getElementById("a").appendChild(panel);
+      window.hostTicks = 0;
+      document.getElementById("host-layer-box").addEventListener("change", () => window.hostTicks++);
+    });
+    try {
+      const reached = await throughPanels(libPage, "window.lib.viewers.a.debug", [
+        { name: "host panel", selector: "#host-layers" },
+        { name: "host checkbox", selector: "#host-layer-box" },
+      ]);
+      expect(reached.length === 0, `reached the 3D view through the host's panel: ${reached.join("; ")}`);
+      const ticks = await libPage.evaluate(() => window.hostTicks);
+      expect(ticks > 0, "the real click did not reach the host's checkbox");
+    } finally {
+      await libPage.evaluate(() => document.getElementById("host-layers").remove());
+      await libPage.keyboard.press("Escape");
+    }
+    return "click, drag, right click and wheel on a host's panel and its checkbox: nothing reached viewer a";
   });
 
   await check("lib-info-panel", "the rail's i: a click shows the element's attributes and folded property sets top left", async () => {
