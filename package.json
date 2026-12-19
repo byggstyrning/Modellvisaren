@@ -1,0 +1,29 @@
+{
+  "name": "@byggstyrning/viewer",
+  "version": "1.0.76",
+  "description": "The IFC viewer every Byggstyrning app embeds: Modellvisaren's view, section tool, filter and properties, as a library.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    },
+    "./viewer.css": "./viewer.css",
+    "./assets/*": "./assets/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "dependencies": {
+    "@types/three": "0.184.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byggstyrning/Modellvisaren.git",
+    "directory": "viewer"
+  }
+}
