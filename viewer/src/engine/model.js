@@ -65,6 +65,14 @@ export function wrapModel(model, engine) {
 
   /** What setHidden has hidden, as local ids. */
   let hiddenNow = new Set();
+  /** What select has drawn as selected, as local ids. */
+  let selectedNow = new Set();
+  /**
+   * The textures drawn over this model's bodies (../texture-view.js), or null: they follow what is
+   * hidden, and step aside where the item is drawn in a colour (selected, painted, ghosted).
+   */
+  let textures = null;
+  const coverTextures = () => textures?.setCovered(new Set([...painted.keys(), ...selectedNow]));
   /** The host's colours (viewer.setGuidColours): localId -> { colour: THREE.Color, opacity }. */
   let painted = new Map();
   /** A solid colour over an item: a host's meaning, so its material's own transparency does not count. */
@@ -279,6 +287,8 @@ export function wrapModel(model, engine) {
       const ids = withParts([localId]);
       await clearHighlight(ids);
       await model.highlight(ids, solid(color));
+      selectedNow = new Set(ids);
+      coverTextures();
     },
 
     /**
@@ -291,6 +301,8 @@ export function wrapModel(model, engine) {
       await clearHighlight(ids);
       await applyTint(ids);
       await applyPainted(ids);
+      selectedNow = new Set([...selectedNow].filter((id) => !ids.includes(id)));
+      coverTextures();
     },
 
     /**
@@ -312,6 +324,7 @@ export function wrapModel(model, engine) {
       const same = (a, b) => a && a.opacity === b.opacity && a.colour.equals(b.colour);
       const changed = [...next.keys()].filter((id) => !same(painted.get(id), next.get(id)));
       painted = next;
+      coverTextures();
       if (left.length > 0 || changed.length > 0) {
         await engine.whole(async () => {
           if (left.length > 0) {
@@ -333,9 +346,17 @@ export function wrapModel(model, engine) {
      * coordinates is placed by (src/pointcloud/clouds.js).
      */
     async frame() {
-      const coordination = await model.getCoordinationMatrix();
+      const coordination = await this.coordination();
       model.object.updateMatrixWorld(true);
       return model.object.matrixWorld.clone().multiply(coordination);
+    },
+
+    /**
+     * web-ifc's coordination matrix, which fragments keeps with the model: the move to the origin
+     * its conversion made, IFC coordinates (metres, Y up) to the model's own (a THREE.Matrix4).
+     */
+    async coordination() {
+      return model.getCoordinationMatrix();
     },
 
     /** Shows the whole model, or hides it (and it is not picked while hidden). */
@@ -458,6 +479,7 @@ export function wrapModel(model, engine) {
       const show = [...hiddenNow].filter((id) => !hidden.has(id));
       const hide = [...hidden].filter((id) => !hiddenNow.has(id));
       hiddenNow = new Set(hidden);
+      textures?.setHidden(hiddenNow);
       if (show.length > 0 || hide.length > 0) {
         await engine.whole(async () => {
           if (show.length > 0) {
@@ -515,6 +537,21 @@ export function wrapModel(model, engine) {
         // No metadata: an older writer.
       }
       return { items, stored: stored.filter(Boolean), version };
+    },
+
+    /**
+     * Textures drawn over this model's bodies (../texture-view.js drawTextures), or null to let
+     * go of them: from now on they are hidden with their items and step aside for a colour.
+     */
+    attachTextures(view) {
+      textures?.dispose();
+      textures = view ?? null;
+      textures?.setHidden(hiddenNow);
+      coverTextures();
+    },
+    /** The textures drawn over this model, or null: for the bench. */
+    get textures() {
+      return textures;
     },
 
     /** The element a drawn item is: its curtain wall where it is a part of one, else itself. */

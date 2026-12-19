@@ -275,6 +275,19 @@ and no grid, so your page shows through: give the container the background you w
   model's grids read from its IFC instead (converted once in the browser, then cached), pass `gridsFromIfc: true` to
   `open` or to `createViewer`. **Changed after 1.0.74**: 1.0.74 converted the IFC for grids whenever one was beside a `.frag`;
   a host that wants that now says `gridsFromIfc: true`. What is read and what is refused: docs/BESLUT.md 32.
+- **Textures stored in the IFC.** An `IfcTriangulatedFaceSet` with an `IfcIndexedTriangleTextureMap` is drawn with
+  its image, repeating by its texture coordinates, the right way up: an `IfcBlobTexture` (PNG or JPEG, inside the
+  file), or an `IfcImageTexture` whose file is fetched beside the IFC (`base` on the open, else its `url`; with
+  neither, or a file that will not load, the style's colour). The item stays what it was: picked, selected, hidden,
+  isolated, coloured and cut as before; while it is drawn in another colour (selected, `setGuidColours`, a ghost)
+  that colour shows instead of the image. One image is decoded and uploaded once however many items use it, and all
+  its items are one draw call. Read from the IFC while it converts, like the grids: **a `.frag` you hand over has
+  none**. `FORMAT` is unchanged, so a cache entry made by an earlier version still opens from the cache; after it is
+  on screen the IFC is scanned in the background for a texture map's name (one slice at a time, no parse; 1.34 GB
+  took 5.2 s), only a model that has one has its textures read (web-ifc alone, no conversion), and the answer is
+  written into the entry, so it happens once. Not drawn,
+  in the colour and said once in the console: `IfcTextureMap` on `IfcFace` bodies, `IfcPixelTexture`, other raster
+  formats; a `TextureTransform` is not applied.
 
 ## Point clouds
 

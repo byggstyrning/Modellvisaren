@@ -42,6 +42,9 @@ const ZONES_NAME = "canary-zones.ifc";
 /** A radial IFC4 grid (test/fixtures/make-grids.mjs): grids-drawn. */
 const GRIDS = join(here, "..", "fixtures", "grids-ifc4.ifc");
 const GRIDS_NAME = "grids-ifc4.ifc";
+/** IFC4 with textures stored the standard way (test/fixtures/make-textures.py): textures-drawn. */
+const TEXTURES = join(here, "..", "fixtures", "textures-ifc4.ifc");
+const TEXTURES_NAME = "textures-ifc4.ifc";
 const headed = process.argv.includes("--headed");
 
 // The fixture in the viewer's frame (metres, Y up, IFC Y -> -Z): wall A runs
@@ -85,7 +88,7 @@ function expect(condition, message) {
 
 const LIB = join(here, "..", "..", "dist", "lib");
 const bench = await startBench({
-  models: [FIXTURE, SHEET, CLOUD, ZONES, GRIDS],
+  models: [FIXTURE, SHEET, CLOUD, ZONES, GRIDS, TEXTURES],
   port: 0,
   mounts: { "/lib/": LIB, "/fixtures/": join(here, "..", "fixtures"), "/lib-test/": here },
 });
@@ -108,7 +111,7 @@ async function newPage({ url = bench.url(NAME), before } = {}) {
   });
   page.on("console", (message) => {
     // A request the checks make fail on purpose (lib-fragments-fallback) is not an error.
-    if (message.type() === "error" && !/no-such\.frag/.test(message.location()?.url ?? "")) {
+    if (message.type() === "error" && !/no-such\.frag|no-such-image\.png/.test(message.location()?.url ?? "")) {
       record.errors.push(message.text());
     }
   });
@@ -942,6 +945,68 @@ try {
     return "1 grid, 9 axes, 1 refused; # hides it";
   });
   await gridded.page.close();
+
+  // ------------------------------------------------- textures stored in the IFC
+  const textured = await newPage({ url: bench.url(TEXTURES_NAME) });
+  await check("textures-drawn", "IfcIndexedTriangleTextureMap and IfcBlobTexture read from the importer's model beside the annotations (Dispose wrapped), the blob's bytes from the file (web-ifc cuts an IfcBinary short); fragments draws the colour, the viewer the image over it", async () => {
+    await until(textured.page, "opened");
+    await textured.page.evaluate(() => Promise.all(window.bench.models().map((e) => e.texturesReady)));
+    const stats = await textured.page.evaluate(() => window.bench.models()[0].model.textures?.stats() ?? null);
+    expect(stats, "no textures drawn");
+    // Arrow, Mixed and Mapped share the blob; Missing's IfcImageTexture is not beside the file: its colour.
+    expect(stats.images === 1 && stats.items === 3 && stats.triangles === 6, `drawn: ${JSON.stringify(stats)}`);
+    expect(Object.keys(stats.skipped).some((r) => /IfcImageTexture/.test(r)), `skipped: ${JSON.stringify(stats.skipped)}`);
+    // The Arrow seen from its front: the image's lower left blue, lower right white, upper left red, upper right
+    // green (IFC: T up, not mirrored), twice along. Points of its face set, projected as the engine draws them.
+    await textured.page.evaluate(() => {
+      const entry = window.bench.models()[0];
+      const arrow = window.bench.annotations.textures.meshes.find((m) => Math.max(...m.uvs) === 2);
+      // The page has no three.js of its own: its classes from the model's root.
+      const Vector3 = entry.model.object.position.constructor;
+      const world = entry.model.object.matrixWorld.clone().multiply(new (entry.model.object.matrixWorld.constructor)().fromArray(arrow.matrix));
+      const at = (x, y, z) => new Vector3(x, y, z).applyMatrix4(world);
+      const centre = at(1000, 0, 500);
+      // The front: the face set's local -Y.
+      const front = at(1000, -1000, 500).sub(centre).normalize();
+      window.bench.lookAt(centre.clone().addScaledVector(front, 3).toArray(), centre.toArray());
+      window.bench.probeAt = (x, z) => window.bench.onScreen(at(x, 0, z).toArray());
+    });
+    // Projected once the camera has moved and a frame has been drawn.
+    await settle(textured.page, 400);
+    const probes = await textured.page.evaluate(() => {
+      const points = { blue: [250, 250], white: [750, 250], red: [250, 750], green: [750, 750], blue2: [1250, 250], green2: [1750, 750] };
+      return Object.fromEntries(Object.entries(points).map(([name, [x, z]]) => [name, window.bench.probeAt(x, z)]));
+    });
+    const png = await textured.page.locator(".mv-stage canvas").screenshot();
+    const { width, height, channels, data } = decodePng(png);
+    const colourAt = ([x, y]) => {
+      const px = Math.round((x + 1) / 2 * width);
+      const py = Math.round((1 - y) / 2 * height);
+      const i = (py * width + px) * channels;
+      return [data[i], data[i + 1], data[i + 2]];
+    };
+    const kind = ([r, g, b]) => (b > 150 && r < 100 && g < 100 ? "blue" : r > 150 && g < 100 && b < 100 ? "red"
+      : g > 90 && r < 100 && b < 100 ? "green" : r > 170 && g > 170 && b > 170 ? "white" : `${r},${g},${b}`);
+    const seen = Object.fromEntries(Object.entries(probes).map(([name, p]) => [name, kind(colourAt(p))]));
+    for (const [name, got] of Object.entries(seen)) {
+      expect(got === name.replace(/2$/, ""), `${name} quarter is ${got}: ${JSON.stringify(seen)}`);
+    }
+    // Selected, the item is drawn in the selection colour: its texture steps aside.
+    const arrowId = await textured.page.evaluate(async () => {
+      const entry = window.bench.models()[0];
+      const guid = window.bench.annotations.textures.meshes.find((m) => Math.max(...m.uvs) === 2).guid;
+      const [id] = await entry.model.localIdsOf([guid]);
+      await window.bench.select(id);
+      return id;
+    });
+    const selected = await textured.page.evaluate(() => window.bench.models()[0].model.textures.stats().triangles);
+    expect(selected === 4, `selected #${arrowId}: ${selected} triangles drawn, expected 4`);
+    await textured.page.evaluate(() => window.bench.select(null));
+    const back = await textured.page.evaluate(() => window.bench.models()[0].model.textures.stats().triangles);
+    expect(back === 6, `let go: ${back} triangles, expected 6`);
+    return `1 image over 3 items; the right way up and not mirrored; steps aside while selected`;
+  });
+  await textured.page.close();
 
   // ------------------------------------------- the stage before viewer.css applied
   // components' renderer puts an inline `position: relative` on a stage it finds
