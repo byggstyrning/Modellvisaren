@@ -14,14 +14,34 @@
  *
  * page -> worker  {slices: Uint8Array[], slice, wasmPath, webIfc}
  * worker -> page  {type:"progress", share}  {type:"done", bytes, annotations}  {type:"error", message}
+ *
+ * And for a model cached before its textures were read (viewer.js texturesOfCached), two smaller
+ * tasks, so neither parse nor scan holds up the page:
+ * page -> worker  {task:"scan", bytes}  (one piece of the IFC, in file order)
+ * worker -> page  {type:"scanned", found}  (a texture map's name has gone by)
+ * page -> worker  {task:"textures", slices, slice, wasmPath, webIfc}
+ * worker -> page  {type:"textures", textures}  {type:"error", message}
  */
 
-import { convertIfc } from "./engine/convert.js";
+import { convertIfc, readTexturesOnly } from "./engine/convert.js";
 import { reader } from "./slices.js";
+import { textureMapScanner } from "./textures.js";
+
+let scanner = null;
 
 self.onmessage = async ({ data }) => {
   const { slices, slice, wasmPath, webIfc } = data;
   try {
+    if (data.task === "scan") {
+      scanner ??= textureMapScanner();
+      self.postMessage({ type: "scanned", found: scanner.push(data.bytes) });
+      return;
+    }
+    if (data.task === "textures") {
+      const textures = await readTexturesOnly({ read: reader(slices, slice), wasmPath, webIfc });
+      self.postMessage({ type: "textures", textures });
+      return;
+    }
     const { bytes, annotations } = await convertIfc({
       read: reader(slices, slice),
       wasmPath,

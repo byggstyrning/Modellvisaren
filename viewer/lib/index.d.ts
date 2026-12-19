@@ -41,6 +41,8 @@ export type ModelSource = (ModelData | { fragments: ModelData }) & {
   keepView?: boolean;
   /** False: this model's IfcSpace is not drawn, whatever the viewer's `showSpaces` says. */
   showSpaces?: boolean;
+  /** Where an IfcImageTexture's file is looked for (its URL resolved against this); `url` when omitted. */
+  base?: string;
 };
 
 /**

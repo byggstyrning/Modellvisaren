@@ -626,6 +626,8 @@ export function createEngine(container, { assets, origin = null, lighting = "def
 
     /** Takes a model off the screen and out of the fragments worker. */
     async dispose(model) {
+      // Its textures (src/texture-view.js) are three's, not fragments': let go of them here.
+      model.attachTextures?.(null);
       world.scene.three.remove(model.object);
       await fragments.core.disposeModel(model.modelId);
     },

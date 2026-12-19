@@ -120,6 +120,8 @@ export function sourceOf(message, offered) {
     name: message.name,
     cacheKey: message.cacheKey,
     slice: message.slice,
+    // Where the IFC is: an IfcImageTexture's file is looked for beside it (src/texture-view.js).
+    base: message.url,
     ...slicedUrl(message.url, message.size),
   };
 }

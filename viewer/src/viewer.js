@@ -46,13 +46,14 @@ import { createBoxHandles, createBoxOutline, createGizmo, createPivot } from "./
 import { createContextMenu } from "./context-menu.js";
 import { fromScene, parseView, toScene } from "./view.js";
 import { createUncut, mergeParts } from "./uncut.js";
-import { readSlices } from "./slices.js";
+import { plan, readSlices } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
 import { cssColour } from "./engine/colour.js";
 import { SCHEMA_NAMES, createFilterPanel } from "./filter-panel.js";
 import { createInfoPanel, rememberedInfo } from "./info-panel.js";
 import { apply, packCache, unpackCache, viewerFrame } from "./annotations.js";
+import { drawTextures } from "./texture-view.js";
 import { drawAnnotations } from "./annotation-view.js";
 import { gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, rememberGrids, rememberedGrids } from "./grids.js";
 import { MARKUP } from "./markup.js";
@@ -72,6 +73,11 @@ import { MOVE_KEYS, isTyping, keySpeed, lookDirection, moveDirection, orbitDista
  * The grids (src/grids.js) ride in the annotations' part without a bump of
  * their own: an entry made before them is converted again only if its .frag
  * holds a grid at all (gridsOfCached), so no model without one is converted twice.
+ * The textures (src/textures.js) ride there too, without a bump: a bump changes every cache key
+ * (the app's FragCache.KeyFor holds FORMAT), so every cached model would be converted again. An
+ * entry made since holds `textures` (null for none); for one made before, the IFC is scanned for a
+ * texture map's name after the model is on screen, and only a model that has one has its textures
+ * read, without a conversion (texturesOfCached).
  */
 // eslint-disable-next-line no-undef
 export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-3+every-kind-1+spatial-zones-1`;
@@ -444,6 +450,8 @@ export function createViewer(container, options = {}) {
   let serial = 0;
   /** Throws away the conversion worker that is running, if one is. */
   let stopConversion = null;
+  /** Stops a model's background read of its textures (texturesOfCached), if one runs. */
+  let stopTextures = null;
   let destroyed = false;
 
   /**
@@ -854,6 +862,12 @@ export function createViewer(container, options = {}) {
         }
       }
     }
+    if (from === "cache" && !hostFrag && annotations && !("textures" in annotations) && hasIfc(source) && loaded) {
+      const entry = models.get(loaded.modelId);
+      if (entry) {
+        entry.texturesReady = texturesOfCached(entry, source, key, slice, mine);
+      }
+    }
     debug.from = from;
     hideProgress();
     emit("opened", { id, name, from });
@@ -1129,6 +1143,7 @@ export function createViewer(container, options = {}) {
     }
     debug.annotations = annotations ?? null;
     attachGrids(entry, annotations?.grids, name, id);
+    attachTextures(entry, annotations?.textures, source);
     refreshGridToggle();
     filter.refresh();
     cloudPanel.refresh();
@@ -1162,6 +1177,160 @@ export function createViewer(container, options = {}) {
     }
     debug.stage = "opened";
     return true;
+  }
+
+  /**
+   * The textures of a model that came from a cache entry made before they were read (no
+   * `textures` in its annotations; the entry loaded and the model shows exactly as before). In
+   * the background: the IFC is scanned for a texture map's name, a piece at a time in a worker
+   * (no parse, one piece in memory); only when one is there is the IFC read for its textures alone
+   * (engine/convert.js readTexturesOnly: web-ifc's parse, no fragments conversion), in the opens'
+   * queue so it never runs beside a conversion, and they are drawn. Either way the answer is
+   * written into the cache entry (its .frag as it was), so the IFC is never scanned for it again.
+   * Resolves to the drawn textures or null.
+   */
+  async function texturesOfCached(entry, source, key, slice, mine) {
+    const still = () => mine === generation && models.get(entry.model.modelId) === entry;
+    let worker = null;
+    let cancel = null;
+    const stop = () => {
+      worker?.terminate();
+      worker = null;
+      cancel?.(new Error("closed"));
+      cancel = null;
+      stopTextures = null;
+    };
+    const start = () => {
+      worker = new Worker(new URL("convert-worker.js", assets));
+      stopTextures = stop;
+    };
+    const ask = (message, transfer) => new Promise((resolve, reject) => {
+      cancel = reject;
+      worker.onmessage = ({ data }) => (data.type === "error" ? reject(new Error(data.message)) : resolve(data));
+      worker.onerror = (event) => reject(new Error(event.message || "the worker stopped"));
+      worker.postMessage(message, transfer);
+    });
+    try {
+      const started = performance.now();
+      const reader = await toReader(source);
+      start();
+      let found = false;
+      for (const { offset, length } of plan(reader.size, slice)) {
+        if (!still()) {
+          return null;
+        }
+        const bytes = await reader.read(offset, length);
+        ({ found } = await ask({ task: "scan", bytes }, [bytes.buffer]));
+        if (found) {
+          break;
+        }
+      }
+      stop();
+      const scanned = performance.now() - started;
+      let data = null;
+      if (found) {
+        const task = queue.then(async () => {
+          if (!still()) {
+            return undefined;
+          }
+          const slices = await readSlices(reader, slice);
+          start();
+          const { textures } = await ask({ task: "textures", slices, slice, wasmPath: assets, webIfc: engine.webIfcSettings() },
+            slices.map((part) => part.buffer));
+          stop();
+          return textures;
+        });
+        queue = task.catch(() => {});
+        data = await task;
+        if (data === undefined) {
+          return null;
+        }
+        if (data?.coordinated === false) {
+          // Into the converted model's frame: its coordination matrix times the IFC's placement.
+          const coordination = await entry.model.coordination();
+          const m = new THREE.Matrix4();
+          for (const mesh of data.meshes) {
+            mesh.matrix = coordination.clone().multiply(m.fromArray(mesh.matrix)).toArray();
+          }
+          delete data.coordinated;
+        }
+      }
+      console.info(`Modellvisaren: ${entry.name}: cached before textures were read; its IFC `
+        + (found ? `names a texture map (scanned in ${scanned.toFixed(0)} ms) and was read for its textures alone, `
+          + `${(performance.now() - started).toFixed(0)} ms in all` : `names no texture map (scanned in ${scanned.toFixed(0)} ms)`)
+        + "; no conversion.");
+      if (!still()) {
+        return null;
+      }
+      if (key && cache) {
+        try {
+          const cached = await cache.get(key);
+          const parts = cached ? await readSlices(await toReader(cached), slice) : [];
+          const bytes = new Uint8Array(parts.reduce((n, part) => n + part.byteLength, 0));
+          let at = 0;
+          for (const part of parts) {
+            bytes.set(part, at);
+            at += part.byteLength;
+          }
+          const stored = unpackCache(bytes);
+          if (stored.annotations && !("textures" in stored.annotations)) {
+            stored.annotations.textures = data;
+            const packed = packCache(stored.frag, stored.annotations);
+            await cache.put(key, packed);
+            emit("cached", { key, bytes: packed.byteLength });
+          }
+        } catch (error) {
+          console.warn("could not cache the model's textures", error);
+        }
+      }
+      if (!data || !still()) {
+        return null;
+      }
+      attachTextures(entry, data, source);
+      return entry.texturesReady;
+    } catch (error) {
+      if (still()) {
+        console.warn(`Modellvisaren: ${entry.name}: its textures could not be read`, error);
+      }
+      return null;
+    } finally {
+      stop();
+    }
+  }
+
+  /**
+   * The textures the IFC holds (src/textures.js), drawn over the model's bodies when their images
+   * are decoded (src/texture-view.js): the model is on screen in its colours before that, and a
+   * model without any does nothing here. `entry.texturesReady` settles when they are drawn.
+   */
+  function attachTextures(entry, data, source) {
+    if (!data) {
+      entry.texturesReady = Promise.resolve(null);
+      return;
+    }
+    let base = null;
+    try {
+      const at = source.base ?? source.url;
+      base = at ? new URL(at, location.href).href : null;
+    } catch {
+      base = null;
+    }
+    const { model } = entry;
+    entry.texturesReady = drawTextures(data, model, { renderer: engine.renderer, base, name: entry.name, onChange: () => engine.requestRender() })
+      .then((view) => {
+        if (models.get(model.modelId) !== entry) {
+          // Closed while the images were decoded.
+          view?.dispose();
+          return null;
+        }
+        model.attachTextures(view);
+        engine.requestRender();
+        return view;
+      })
+      .catch((error) => {
+        console.warn("textures", error);
+        return null;
+      });
   }
 
   /**
@@ -3381,6 +3550,7 @@ export function createViewer(container, options = {}) {
       hideProgress();
       generation++;
       stopConversion?.();
+      stopTextures?.();
       section.hide();
       await clearModels();
       await engine.update();
@@ -4070,6 +4240,7 @@ export function createViewer(container, options = {}) {
       destroyed = true;
       generation++;
       stopConversion?.();
+      stopTextures?.();
       lifetime.abort();
       menu.destroy();
       await clearModels().catch(() => {});
