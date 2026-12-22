@@ -161,6 +161,7 @@ app.innerHTML = `
       <span class="sp-saved" hidden><span class="sp-saved-text"></span><button type="button" class="sp-reveal" hidden>${t("Visa i mappen", "Show in folder")}</button></span>
       <span class="sp-mall-note" hidden></span>
       <span class="sp-note" hidden></span>
+      <button type="button" class="sp-mall-save tb-primary" hidden title="${t("Spara mallen som tabellen är uppställd nu - filtret, kolumnerna, grupperingen och formaten", "Save the template as the table is set up now - its filter, columns, grouping and formats")}">${t("Spara mall", "Save template")}</button>
       <button type="button" class="sp-mall-remove" hidden title="${t("Ta bort mallen ur listan", "Remove the template from the list")}">${t("Ta bort mall", "Remove template")}</button>
       <button type="button" class="sp-lookup-open" title="${t("Uppslagstabeller: slå upp ett värde i modellen (t.ex. BIP · BSABe) i bipkoder.se eller en egen tabell (BSAB …) och få kolumner med vad det betyder, först i tabellen", "Lookup tables: look a value of the model (e.g. BIP · BSABe) up in bipkoder.se or a table of your own (BSAB …) and get columns with what it means, first in the table")}">${t("Uppslag", "Lookups")}</button>
       <input type="file" class="sp-lookup-file" accept=".xlsx" hidden />
@@ -1126,7 +1127,7 @@ async function openMall(file, select = true) {
       ));
     }
     const key = `${MALL}${mall.name}`;
-    kept.malls = { ...kept.malls, [key]: { name: mall.name, query: mall.query, columns: mall.columns } };
+    kept.malls = { ...kept.malls, [key]: { name: mall.name, query: mall.query, columns: mall.columns, ...(kept.malls[key]?.discipline ? { discipline: kept.malls[key].discipline } : newMallDiscipline()) } };
     delete kept.layouts[key];
     const detail = mall.query;
     const left = "";
@@ -1213,9 +1214,58 @@ function renderTabs() {
     + `<span class="sp-tab-name">${escapeHtml(label)}</span>`
     + (removable ? `<button type="button" class="sp-tab-close" data-tab-close="${escapeHtml(key)}" title="${t("Ta bort mallen", "Remove the template")}">×</button>` : "")
     + "</span>";
-  bar.innerHTML = tab("", t("Klasser", "Classes"), t("Tabellen som den väljs i listan: en klass, eller hela byggnaden", "The table as chosen in the list: a class, or the whole building"), !onMall, false)
-    + malls.map(([key, mall]) => tab(key, mall.name, `${mall.name}\n${mall.query}`, (current.key ?? kept.class) === key, true)).join("")
+  // Malls by discipline (user, 2026-12-22: "välja A1-modellen så bara mallar till den"): the chosen discipline's malls,
+  // all of them under "Alla"; the tab on screen stays whatever its discipline.
+  const disc = kept.discipline ?? "";
+  const shownMalls = malls.filter(([key, mall]) => !disc || mall.discipline === disc || key === (current.key ?? kept.class));
+  const picker = `<select class="sp-disc" title="${t("Visa mallarna för en disciplin. Nya mallar får den disciplin som är vald.", "Show the templates of one discipline. New templates get the discipline chosen.")}">`
+    + `<option value=""${disc ? "" : " selected"}>${t("Alla discipliner", "All disciplines")}</option>`
+    + mallDisciplines().map((code) => `<option value="${escapeHtml(code)}"${code === disc ? " selected" : ""}>${escapeHtml(code)}</option>`).join("")
+    + `<option value="+">${t("Ny disciplin…", "New discipline…")}</option></select>`;
+  bar.innerHTML = picker + tab("", t("Klasser", "Classes"), t("Tabellen som den väljs i listan: en klass, eller hela byggnaden", "The table as chosen in the list: a class, or the whole building"), !onMall, false)
+    + shownMalls.map(([key, mall]) => tab(key, mall.discipline && !disc ? `${mall.discipline} · ${mall.name}` : mall.name, `${mall.name}${mall.discipline ? ` (${mall.discipline})` : ""}\n${mall.query}`, (current.key ?? kept.class) === key, true)).join("")
     + `<button type="button" class="sp-tab-add" title="${t("Mallar: standardmallarna, en mallfil (.xlsx), eller spara tabellen som den är uppställd som en mall", "Templates: the standard ones, a template file (.xlsx), or save the table as it is set up as a template")}">+${malls.length === 0 ? ` ${t("Mall", "Template")}` : ""}</button>`;
+}
+
+/** A model's discipline code: the start of its name ("A1-400-WL-…" → "A1"), or null. */
+const disciplineOfName = (name) => /^([A-Za-z]{1,2}\d{1,2})(?=[-_ .]|$)/.exec(String(name ?? ""))?.[1].toUpperCase() ?? null;
+
+/** The disciplines to choose from: the malls' own, the open models', and the one chosen; sorted. */
+function mallDisciplines() {
+  const out = new Set();
+  for (const mall of Object.values(kept.malls ?? {})) {
+    if (mall.discipline) {
+      out.add(mall.discipline);
+    }
+  }
+  for (const model of viewer.getModels?.() ?? []) {
+    const code = disciplineOfName(model.name);
+    if (code) {
+      out.add(code);
+    }
+  }
+  if (kept.discipline) {
+    out.add(kept.discipline);
+  }
+  return [...out].sort((a, b) => a.localeCompare(b, "sv", { numeric: true }));
+}
+
+/** The discipline a new mall gets: the one chosen, none under "Alla". */
+const newMallDiscipline = () => (kept.discipline ? { discipline: kept.discipline } : {});
+
+/** Sets the mall `key`'s discipline ("" none). */
+function setMallDiscipline(key, code) {
+  const mall = kept.malls?.[key];
+  if (!mall) {
+    return;
+  }
+  const { discipline, ...rest } = mall;
+  kept.malls = { ...kept.malls, [key]: code ? { ...rest, discipline: code } : rest };
+  save();
+  renderTabs();
+  say(code
+    ? t(`Mallen ${mall.name} hör till ${code}`, `The template ${mall.name} belongs to ${code}`)
+    : t(`Mallen ${mall.name} hör inte till någon disciplin`, `The template ${mall.name} belongs to no discipline`));
 }
 
 /** What a comparison of the query says, in words. */
@@ -1501,7 +1551,21 @@ function conditionFor(key, given) {
     };
   }
   const picked = given !== undefined && given !== null && given !== "" ? given : pickedValue(key);
+  // A boolean in the model is TRUE / FALSE bare: IfcOpenShell never finds a bool equal to the text "TRUE"
+  // (user, 2026-12-22: "skuggobjekt = true syns ju ändå").
+  if ((picked === "TRUE" || picked === "FALSE") && isBoolColumn(key)) {
+    return { facet: { ...field, cmp: "=", value: { special: picked === "TRUE" } }, said: null };
+  }
   return { facet: { ...field, cmp: "=", value: { str: picked === undefined || picked === null ? "" : String(picked) } }, said: null };
+}
+
+/** Whether the model holds the column `key` as a boolean: the picked element's, else any row's (rows.js `bools`). */
+function isBoolColumn(key) {
+  const row = pick?.guid ? current.byGuid?.get(pick.guid) : undefined;
+  if (row?.bools?.has(key)) {
+    return true;
+  }
+  return (current.rows ?? []).some((r) => r.bools?.has(key));
 }
 
 /**
@@ -2483,6 +2547,7 @@ function describe() {
         `${rows.length} of ${current.rows.length} ${current.unit} · ${columns} columns${left}`);
   $(".sp-export").disabled = !current.key;
   $(".sp-mall-remove").hidden = !current.mall;
+  $(".sp-mall-save").hidden = !current.mall;
   $(".sp-filter-open").hidden = !current.key || Boolean(current.check);
   const globalOn = Boolean(String(kept.globalFilter ?? "").trim());
   $(".sp-global-open").classList.toggle("tb-on", globalOn);
@@ -2664,6 +2729,7 @@ $(".sp-mall-file").addEventListener("change", (event) => {
   }
 });
 $(".sp-mall-remove").addEventListener("click", () => removeMall());
+$(".sp-mall-save").addEventListener("click", () => void saveMall());
 $(".sp-lookup-open").addEventListener("click", openLookups);
 $(".sp-filter-open").addEventListener("click", () => {
   const panel = $(".sp-filter");
@@ -3070,7 +3136,7 @@ async function addStandardMall(name) {
   }
   const key = `${MALL}${mall.name}`;
   if (!kept.malls[key]) {
-    kept.malls = { ...kept.malls, [key]: structuredClone(mall) };
+    kept.malls = { ...kept.malls, [key]: { ...structuredClone(mall), ...newMallDiscipline() } };
     save();
   }
   chooseTab(key);
@@ -3125,7 +3191,7 @@ function newFromBase() {
   if (kept.malls[key] && !confirm(t(`Det finns redan en mall ${name}. Ersätt den?`, `There is a template ${name} already. Replace it?`))) {
     return;
   }
-  kept.malls = { ...kept.malls, [key]: { name, query: base.query, columns: structuredClone(base.columns) } };
+  kept.malls = { ...kept.malls, [key]: { name, query: base.query, columns: structuredClone(base.columns), ...newMallDiscipline() } };
   delete kept.layouts[key];
   save();
   renderTabs();
@@ -3139,6 +3205,24 @@ function newFromBase() {
  * mall is the same one an export would give - the query (the class's own
  * filter, or the mall's), the columns shown, the grouping and the formats.
  */
+/** Spara mall (user, 2026-12-22): the open mall takes the table as it is set up now; its name and discipline stay. */
+async function saveMall() {
+  const key = current.key;
+  const was = key ? kept.malls?.[key] : null;
+  if (!was || current.check) {
+    return;
+  }
+  try {
+    const mall = await mallOfTable(was.name);
+    kept.malls = { ...kept.malls, [key]: { ...was, query: mall.query, columns: mall.columns } };
+    save();
+    say(t(`Mallen ${was.name} är sparad`, `The template ${was.name} is saved`), mall.query);
+  } catch (error) {
+    say(t("Kunde inte spara mallen", "Could not save the template"), String(error?.message ?? error));
+    report(error);
+  }
+}
+
 async function saveAsMall() {
   if (!current.key || current.check) {
     return;
@@ -3154,7 +3238,7 @@ async function saveAsMall() {
   }
   try {
     const mall = await mallOfTable(name);
-    kept.malls = { ...kept.malls, [key]: { name, query: mall.query, columns: mall.columns } };
+    kept.malls = { ...kept.malls, [key]: { name, query: mall.query, columns: mall.columns, ...newMallDiscipline() } };
     delete kept.layouts[key];
     save();
     renderTabs();
@@ -3180,6 +3264,43 @@ $(".sp-tabs").addEventListener("click", (event) => {
   const tab = target?.closest("[data-tab]");
   if (tab && !tab.classList.contains("sp-tab-on")) {
     chooseTab(tab.dataset.tab);
+  }
+});
+// The discipline picker: the malls shown; "Ny disciplin…" asks for a code (A1, K1, E1…).
+$(".sp-tabs").addEventListener("change", (event) => {
+  const select = event.target instanceof HTMLSelectElement && event.target.classList.contains("sp-disc") ? event.target : null;
+  if (!select) {
+    return;
+  }
+  let code = select.value;
+  if (code === "+") {
+    code = (prompt(t("Disciplinkod (t.ex. A1, K1, E1):", "Discipline code (e.g. A1, K1, E1):"), "") ?? "").trim().toUpperCase();
+    if (!code) {
+      renderTabs();
+      return;
+    }
+  }
+  kept.discipline = code || null;
+  save();
+  renderTabs();
+  say(code
+    ? t(`Mallarna för ${code}. Nya mallar hör till ${code}. Högerklicka en flik för att byta dess disciplin.`, `The templates of ${code}. New templates belong to ${code}. Right-click a tab to change its discipline.`)
+    : t("Alla mallar", "All templates"));
+});
+// A mall tab right-clicked: its discipline.
+$(".sp-tabs").addEventListener("contextmenu", (event) => {
+  const tab = event.target instanceof Element ? event.target.closest("[data-tab]") : null;
+  const key = tab?.dataset.tab;
+  if (!key || !kept.malls?.[key]) {
+    return;
+  }
+  event.preventDefault();
+  const mall = kept.malls[key];
+  const answer = prompt(
+    t(`Disciplin för mallen ${mall.name} (t.ex. A1, K1; tomt = ingen):`, `Discipline of the template ${mall.name} (e.g. A1, K1; empty = none):`),
+    mall.discipline ?? kept.discipline ?? "");
+  if (answer !== null) {
+    setMallDiscipline(key, answer.trim().toUpperCase());
   }
 });
 // The mode switch: the model check, or back to the QTO tab last used (a class's, or a mall's still there).

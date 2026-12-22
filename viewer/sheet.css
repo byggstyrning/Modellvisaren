@@ -140,6 +140,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-root .sp-tab-close { min-height: 0; padding: 0 4px; border: 0; background: none; line-height: 16px; font-size: 14px; color: var(--sp-muted); visibility: hidden; }
 .sp-tab:hover .sp-tab-close, .sp-tab.sp-tab-on .sp-tab-close { visibility: visible; }
 .sp-root .sp-tab-close:hover { color: var(--sp-accent); background: none; }
+.sp-root .sp-disc { flex: 0 0 auto; align-self: center; height: 22px; margin: 0 6px 2px 0; padding: 0 4px; border: 1px solid var(--sp-border); border-radius: 4px; background: var(--sp-bg, #fff); color: var(--sp-text); font: inherit; font-size: 12px; }
 .sp-root .sp-tab-add { flex: 0 0 auto; align-self: center; min-height: 0; height: 22px; margin: 0 0 2px 4px; padding: 0 8px; border: 1px dashed var(--sp-border); background: none; color: var(--sp-muted); }
 .sp-root .sp-tab-add:hover { color: var(--sp-text); border-color: var(--sp-accent); }
 
@@ -200,7 +201,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 /* What was last written out, and the way to write the table out: at the bar's right end. */
 .sp-saved { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--sp-muted); }
 .sp-saved-text { overflow: hidden; text-overflow: ellipsis; }
-.sp-export, .sp-reveal, .sp-mall-open, .sp-mall-remove { flex: 0 0 auto; }
+.sp-export, .sp-reveal, .sp-mall-open, .sp-mall-remove, .sp-mall-save { flex: 0 0 auto; }
 .sp-mall-note { color: var(--sp-accent); overflow: hidden; text-overflow: ellipsis; }
 .sp-table.sp-dropping { outline: 2px dashed var(--sp-accent); outline-offset: -4px; }
 .sp-only { display: inline-flex; align-items: center; gap: 4px; }
@@ -467,6 +468,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .sp-mode-check .sp-table .sp-table-tools,
 .sp-mode-check .sp-table .sp-mall-note,
 .sp-mode-check .sp-table .sp-mall-remove,
+.sp-mode-check .sp-table .sp-mall-save,
 .sp-mode-check .sp-table .sp-lookup-open,
 .sp-mode-check .sp-table .sp-mall-open,
 .sp-mode-check .sp-table .sp-export,
