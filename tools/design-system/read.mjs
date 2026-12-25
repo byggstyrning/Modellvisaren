@@ -1,4 +1,11 @@
-/** Reads CSS, JavaScript and XAML just far enough to count what is in them. No dependencies. */
+/**
+ * Reads CSS, JavaScript and XAML just far enough to count what is in them. JavaScript goes through TypeScript's
+ * parser, which the viewer already has (viewer/node_modules); nothing is added to its package.json.
+ */
+
+import { createRequire } from "node:module";
+
+export const ts = createRequire(new URL("../../viewer/package.json", import.meta.url))("typescript");
 
 const lineAt = (text) => {
   const starts = [0];
@@ -95,63 +102,43 @@ export function readCss(source) {
   return rules;
 }
 
-/** JavaScript without its comments, and its string pieces: `{ code, strings: [{ text, line }] }`. */
+/**
+ * JavaScript without its comments, its string pieces and its markup:
+ * `{ code, strings: [{ text, line }], templates: [{ text, line }], tree, line }`. A template's text has `${}` where a value goes in.
+ */
 export function readJs(source) {
+  const tree = ts.createSourceFile("a.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const line = lineAt(source);
   const strings = [];
-  let code = "";
-  /** Template literals we are inside of, by the brace depth their `${` opened at. */
   const templates = [];
-  let depth = 0;
-  let i = 0;
-  const takeString = (end) => {
-    const from = i;
-    i++;
-    while (i < source.length && source[i] !== end && !(end === "`" && source.startsWith("${", i))) {
-      i += source[i] === "\\" ? 2 : 1;
+  let code = "";
+  const visit = (node) => {
+    // A doc comment is a node of its own, and the comment before its owner too: read once, as the latter.
+    if (ts.isJSDoc(node)) {
+      return;
     }
-    strings.push({ text: source.slice(from + 1, i), line: line(from) });
-    if (end === "`" && source.startsWith("${", i)) {
-      templates.push(depth++);
-      i += 2;
-    } else {
-      i++;
+    if (ts.isTemplateExpression(node)) {
+      const text = [node.head, ...node.templateSpans.map((s) => s.literal)].map((p) => source.slice(p.getStart() + 1, p.end - (p.kind === ts.SyntaxKind.TemplateTail ? 1 : 2)));
+      templates.push({ text: text.join("${}"), line: line(node.getStart()) });
     }
-    code += source.slice(from, i);
-  };
-  while (i < source.length) {
-    const c = source[i];
-    if (source.startsWith("//", i) || source.startsWith("/*", i)) {
-      const end = source[i + 1] === "/" ? source.indexOf("\n", i) : source.indexOf("*/", i) + 2;
-      const to = end < i ? source.length : end;
-      code += blank(source.slice(i, to));
-      i = to;
-    } else if (c === '"' || c === "'" || c === "`") {
-      takeString(c);
-    } else if (c === "/" && /(?:^|[(,=:[!&|?{};+\n]|=>|\breturn)\s*$/.test(code.slice(-12))) {
-      // A regular expression: skipped whole, so a quote in it opens no string.
-      const from = i++;
-      for (let set = false; i < source.length && (set || source[i] !== "/"); i++) {
-        if (source[i] === "\\") {
-          i++;
-        } else if (source[i] === "[") {
-          set = true;
-        } else if (source[i] === "]") {
-          set = false;
-        }
+    const children = node.getChildren();
+    if (children.length > 0) {
+      children.forEach(visit);
+      return;
+    }
+    const from = node.getStart();
+    code += blank(source.slice(node.pos, from)) + source.slice(from, node.end);
+    const k = ts.SyntaxKind;
+    if ([k.StringLiteral, k.NoSubstitutionTemplateLiteral, k.TemplateHead, k.TemplateMiddle, k.TemplateTail].includes(node.kind)) {
+      const cut = node.kind === k.TemplateHead || node.kind === k.TemplateMiddle ? 2 : 1;
+      strings.push({ text: source.slice(from + 1, node.end - cut), line: line(from) });
+      if (node.kind === k.StringLiteral || node.kind === k.NoSubstitutionTemplateLiteral) {
+        templates.push({ text: source.slice(from + 1, node.end - 1), line: line(from) });
       }
-      code += source.slice(from, ++i);
-    } else if (c === "}" && templates.at(-1) === depth - 1) {
-      templates.pop();
-      depth--;
-      takeString("`");
-    } else {
-      depth += c === "{" ? 1 : c === "}" ? -1 : 0;
-      code += c;
-      i++;
     }
-  }
-  return { code, strings, line };
+  };
+  visit(tree);
+  return { code, strings, templates, tree, line };
 }
 
 /** The attributes of a XAML file, comments left out: `[{ name, value, line }]`. */
