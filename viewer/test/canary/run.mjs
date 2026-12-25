@@ -186,6 +186,39 @@ function decodePng(png) {
   return { width, height, channels, data };
 }
 
+/**
+ * Waits until the point clouds have nothing left to load for the view as it is: a frame drawn
+ * AFTER this was asked wants no node, holds none waiting to be attached and has no read on its
+ * way. A scan streams in coarse to fine and its coarse points are drawn larger, so a picture
+ * taken on the way is another one: the canary scan's wall is 84 654 red pixels with 1 of its 15
+ * nodes, 79 070 with 3 and 53 589 with all. A fixed wait measured the second now and then
+ * (cloud-alone-cut, 2026-12-25). Throws after 30 s, saying what is still missing.
+ */
+async function cloudsLoaded(page) {
+  const left = await page.evaluate(async () => {
+    const { engine, pointClouds } = window.bench;
+    const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
+    const until = performance.now() + 30000;
+    for (;;) {
+      // The stats are the last drawn frame's, and frames are drawn on demand: ask for one of our own.
+      const drawn = engine.renderStats().frames;
+      engine.requestRender();
+      while (engine.renderStats().frames === drawn && performance.now() < until) {
+        await nextFrame();
+      }
+      const { wanted, arrived, inFlight, resting, shown } = pointClouds.stats;
+      if (engine.renderStats().frames !== drawn && resting && wanted === 0 && arrived === 0 && inFlight === 0) {
+        return null;
+      }
+      if (performance.now() >= until) {
+        return `${shown} nodes shown, ${wanted} wanted, ${inFlight} reads on their way, ${arrived} not attached, resting ${resting}`;
+      }
+      await nextFrame();
+    }
+  });
+  expect(left === null, `the point cloud was not loaded in 30 s: ${left}`);
+}
+
 /** How many pixels of the view are the canary scan's wall red (make-cloud.mjs: 230, 30, 30), as drawn on screen. */
 async function redPixels(page) {
   // The cut's gizmo is drawn in the accent, a red too: the overlay is left out of the count (the
@@ -194,6 +227,7 @@ async function redPixels(page) {
     window.bench.engine.overlay.visible = false;
     window.bench.engine.requestRender();
   });
+  await cloudsLoaded(page);
   await settle(page, 400);
   const png = await page.locator(".mv-stage canvas").screenshot();
   await page.evaluate(() => {
@@ -1058,6 +1092,7 @@ try {
   await check("cloud-opens", "an MVPC opens beside the model: its header and hierarchy read, its nodes fetched and drawn as raw-shader points (src/pointcloud/)", async () => {
     await until(cloudPage, "opened");
     await openCloud();
+    await cloudsLoaded(cloudPage);
     await settle(cloudPage, 800);
     const state = await cloudPage.evaluate(() => ({
       models: window.bench.models().length,
@@ -1180,6 +1215,7 @@ try {
     const id = await cloudPage.evaluate(() => [...window.bench.pointClouds.clouds.keys()][0]);
     await cloudPage.evaluate((same) => window.bench.add("/model/canary-cloud.mvpc", { id: same, keepView: true }), id);
     await cloudPage.waitForFunction(() => window.bench.sent.filter((m) => m.type === "opened" && m.from === "pointcloud").length >= 2, null, { timeout: 30000 });
+    await cloudsLoaded(cloudPage);
     await settle(cloudPage, 600);
     const state = await cloudPage.evaluate(() => ({ size: window.bench.pointClouds.clouds.size, points: window.bench.pointClouds.stats.points }));
     expect(state.size === 1, `${state.size} clouds after the replacement`);
