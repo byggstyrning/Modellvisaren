@@ -84,9 +84,9 @@ useEffect(() => {
 
 ## Models already converted (.frag)
 
-When the server has the model baked to fragments already (`@thatopen/fragments`' IfcImporter, 3.4.x), give it as
+When the server has the model baked to fragments already (`@thatopen/fragments`' IfcImporter, 3.4.3 or later), give it as
 `fragments`: it is loaded as it is, with no IFC read at all, and the IFC beside it is read only when the .frag
-will not load. A .frag baked with fragments 3.4.3 loads in this library (checked):
+will not load. A .frag baked with fragments 3.4.3 or 3.4.8 loads in this library (checked, fragments 3.6.2):
 
 ```js
 await viewer.open({

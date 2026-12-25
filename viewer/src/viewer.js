@@ -3422,7 +3422,7 @@ export function createViewer(container, options = {}) {
     /**
      * @thatopen/fragments' own FragmentsModel of the open `id`, for queries this API does
      * not make (getItemsData and the like), or null. Advanced: it is the library's
-     * fragments version (3.4.x), and changing what it draws bypasses the viewer.
+     * fragments version (3.6.x), and changing what it draws bypasses the viewer.
      */
     getFragmentsModel(id) {
       for (const entry of models.values()) {

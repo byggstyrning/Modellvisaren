@@ -42,8 +42,8 @@ disagrees with that file about those four, the file is right and this table is s
 | Component | Version | Licence | Read from | Source |
 |---|---|---|---|---|
 | **three** (three.js) | 0.184.0 | MIT | `license` in `package.json`; `LICENSE` ships and is copied to `Assets\viewer\three.LICENSE.txt` | <https://github.com/mrdoob/three.js> |
-| **@thatopen/components** | 3.4.9 | MIT | `license` in `package.json`; **no licence text file ships with the package** | <https://github.com/ThatOpen/engine_components> |
-| **@thatopen/fragments** | 3.4.8 | MIT | `license` in `package.json`; **no licence text file ships with the package** | <https://github.com/ThatOpen/engine_fragment> |
+| **@thatopen/components** | 3.6.1 | MIT | `license` in `package.json`; **no licence text file ships with the package** | <https://github.com/ThatOpen/engine_components> |
+| **@thatopen/fragments** | 3.6.2 | MIT | `license` in `package.json`; **no licence text file ships with the package** | <https://github.com/ThatOpen/engine_fragment> |
 | **web-ifc** (`web-ifc.wasm` and its JavaScript API) | 0.0.77 | **MPL-2.0** | `license` in `package.json`; `LICENSE.md` ships and is copied to `Assets\viewer\web-ifc.LICENSE.txt` | <https://github.com/ThatOpen/engine_web-ifc> |
 | **pdfjs-dist** (PDF.js: the Ritning page's `sheet.js`, and its worker, character maps, standard fonts, image decoders and colour profiles under `Assets\viewer\pdfjs\`) | 6.3.289 | Apache-2.0 | `license` in `package.json`; `LICENSE` ships and is copied to `Assets\viewer\pdfjs-dist.LICENSE.txt` | <https://github.com/mozilla/pdf.js> |
 
@@ -71,9 +71,12 @@ packages ship pre-bundled `dist` files, so the libraries below were read off the
 
 The worker also carries its own copies of three and web-ifc's JavaScript API (same versions as above).
 
-**Installed but not shipped.** `@thatopen/components` lists `fast-xml-parser` and `jszip` (with their own
-dependencies) in `package.json`, and they are in `viewer/node_modules`, but its `dist` does not import them and
-the esbuild metafile does not contain them. `esbuild` 0.28.2 (MIT) is a build tool and is not in the package.
+**Inlined in `@thatopen/components`.** Its `dist` ships without source maps and carries, already bundled, `jszip`
+3.10.1 (MIT OR GPL-3.0-or-later; used here under MIT, <https://github.com/Stuk/jszip>) and `fast-xml-parser` 5.12.1
+(MIT, <https://github.com/NaturalIntelligence/fast-xml-parser>), the versions its `package.json` pins, with their own
+dependencies (MIT, and pako: MIT AND Zlib). An esbuild metafile shows them only as part of `@thatopen/components`.
+
+**Installed but not shipped.** `esbuild` 0.28.2 (MIT) is a build tool and is not in the package.
 
 ### 2.3 Points worth stating
 

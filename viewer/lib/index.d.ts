@@ -22,7 +22,7 @@ export type ModelData =
 
 /**
  * An open: the IFC as ModelData, and/or `fragments`, the same model already converted to a .frag
- * (baked by @thatopen/fragments' IfcImporter, 3.4.x), which is loaded instead and the IFC read only
+ * (baked by @thatopen/fragments' IfcImporter, 3.4.3 or later), which is loaded instead and the IFC read only
  * when it will not load.
  */
 export type ModelSource = (ModelData | { fragments: ModelData }) & {

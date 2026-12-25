@@ -84,7 +84,7 @@ function takeEverything(importer) {
  * IfcSpatialZone (IFC4 and later) is DRAWN, like IfcSpace. Fragments' list of
  * the classes it draws has IFCSPACE but not IFCSPATIALZONE, so a zone - a takt
  * zone, a fire compartment - was dropped with its geometry and all (3.4.8,
- * verified 2026-12-03: 9 zones in, 0 out). Zones are always shown, with no
+ * verified 2026-12-03: 9 zones in, 0 out; 3.6.2's list lacks it too). Zones are always shown, with no
  * setting (BESLUT 29); the filter can hide the class.
  */
 function drawSpatialZones(importer) {

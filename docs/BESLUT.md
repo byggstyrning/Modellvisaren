@@ -209,6 +209,13 @@ it, and exactly the three and web-ifc that components is built with (its devDepe
 ranges (`>=0.182.0`) name no version anyone tested. That took three from 0.185.1, the newest when the repo
 began, to That Open's 0.184.0.
 
+**Upgraded 2026-12-25: components 3.4.9 -> 3.6.1, fragments 3.4.8 -> 3.6.2**, three 0.184.0 and web-ifc 0.0.77
+unchanged (what 3.6.1 is built with; newer ones exist and were not taken). `src/engine/` needed no change. Two looks
+changed, both upstream faults fixed in fragments 3.5.0: a see-through colour (`setGuidColours` with `opacity`,
+`isolate` with `ghost`) is now see-through, where 3.4.8 drew the opaque original under it, so opacities a host chose
+by eye look lighter; and `setModelTint` starts from each item's own colour, where `getItemsMaterialDefinition` could
+answer with another item's.
+
 The first check written found a bug: a fit while the view had no size (the page opening in a pane not yet
 laid out, or a minimised window) left the camera at NaN, an empty view until F. The fit now waits for a
 size, and runs only after the camera has its new aspect.
@@ -321,7 +328,7 @@ from .frag files the portal bakes on its server (fragments 3.4.3), with the IFC 
 so they are the library's, each with a canary check:
 
 - `open({ fragments, ...ifc })`: the .frag is loaded as it is (the cache's own format already took a plain .frag),
-  the IFC read only when it fails; what was downloaded goes to the cache. A 3.4.3 .frag loads in our 3.4.8
+  the IFC read only when it fails; what was downloaded goes to the cache. A 3.4.3 .frag loads in our 3.4.8 and 3.6.2
   (`test/fixtures/canary-fragments-3.4.3.frag`, baked from the canary IFC with the portal's installed fragments and
   its settings, `distanceThreshold` 100000).
 - `setModelVisible(id, on)`: the model's object hidden, and skipped when picking - the fragments worker's
