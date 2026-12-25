@@ -1,0 +1,3320 @@
+{
+ "figures": {
+  "colours.fixed.css": 29,
+  "colours.fixed.css.different": 15,
+  "colours.fixed.js": 65,
+  "colours.fixed.js.different": 43,
+  "colours.fixed.xaml": 0,
+  "colours.byVariable.css": 279,
+  "looks.button": 31,
+  "looks.field": 12,
+  "looks.menu": 3,
+  "looks.panel": 9,
+  "scale.fontSize": 11,
+  "scale.radius": 14,
+  "scale.shadow": 11,
+  "scale.spacing": 20,
+  "scale.height": 12,
+  "scale.zIndex": 7,
+  "css.important": 5,
+  "targets.under24": 21,
+  "contrast.weak": 13,
+  "variables.defined": 30,
+  "variables.unused": 0
+ },
+ "surfaces": {
+  "3D: frame": {
+   "rules": 11,
+   "variableColours": 0,
+   "fixedColours": 0,
+   "sizes": [],
+   "radii": [],
+   "shadows": [],
+   "spacing": [],
+   "heights": [],
+   "z": [],
+   "hover": 0,
+   "focus": 0,
+   "disabled": 0
+  },
+  "3D: section tool": {
+   "rules": 27,
+   "variableColours": 15,
+   "fixedColours": 1,
+   "sizes": [
+    "13px",
+    "15px"
+   ],
+   "radii": [
+    "var(--_mv-radius)",
+    "6px"
+   ],
+   "shadows": [
+    "var(--_mv-shadow)"
+   ],
+   "spacing": [
+    "4px",
+    "6px",
+    "8px",
+    "2px",
+    "9px",
+    "10px"
+   ],
+   "heights": [
+    "30px"
+   ],
+   "z": [],
+   "hover": 1,
+   "focus": 0,
+   "disabled": 1
+  },
+  "3D: rail": {
+   "rules": 7,
+   "variableColours": 9,
+   "fixedColours": 0,
+   "sizes": [],
+   "radii": [
+    "var(--_mv-radius)",
+    "6px",
+    "50%"
+   ],
+   "shadows": [
+    "var(--_mv-shadow)"
+   ],
+   "spacing": [
+    "2px",
+    "3px"
+   ],
+   "heights": [
+    "32px"
+   ],
+   "z": [],
+   "hover": 1,
+   "focus": 1,
+   "disabled": 0
+  },
+  "3D: filter panel": {
+   "rules": 20,
+   "variableColours": 16,
+   "fixedColours": 0,
+   "sizes": [
+    "13px"
+   ],
+   "radii": [
+    "var(--_mv-radius)",
+    "4px"
+   ],
+   "shadows": [
+    "var(--_mv-shadow)"
+   ],
+   "spacing": [
+    "10px",
+    "12px",
+    "8px",
+    "6px",
+    "4px",
+    "2px"
+   ],
+   "heights": [
+    "26px",
+    "28px"
+   ],
+   "z": [],
+   "hover": 2,
+   "focus": 0,
+   "disabled": 0
+  },
+  "3D: layers panel": {
+   "rules": 2,
+   "variableColours": 1,
+   "fixedColours": 0,
+   "sizes": [],
+   "radii": [],
+   "shadows": [],
+   "spacing": [],
+   "heights": [],
+   "z": [],
+   "hover": 0,
+   "focus": 0,
+   "disabled": 0
+  },
+  "3D: progress": {
+   "rules": 4,
+   "variableColours": 5,
+   "fixedColours": 0,
+   "sizes": [
+    "12px"
+   ],
+   "radii": [
+    "999px",
+    "2px"
+   ],
+   "shadows": [
+    "var(--_mv-shadow)"
+   ],
+   "spacing": [
+    "10px",
+    "8px",
+    "12px"
+   ],
+   "heights": [],
+   "z": [],
+   "hover": 0,
+   "focus": 0,
+   "disabled": 0
+  },
+  "3D: right-click menu": {
+   "rules": 6,
+   "variableColours": 6,
+   "fixedColours": 0,
+   "sizes": [
+    "13px"
+   ],
+   "radii": [
+    "var(--_mv-radius)",
+    "4px"
+   ],
+   "shadows": [
+    "var(--_mv-shadow)"
+   ],
+   "spacing": [
+    "4px",
+    "10px",
+    "6px"
+   ],
+   "heights": [
+    "28px"
+   ],
+   "z": [
+    "30"
+   ],
+   "hover": 1,
+   "focus": 1,
+   "disabled": 1
+  },
+  "3D: measured length": {
+   "rules": 1,
+   "variableColours": 3,
+   "fixedColours": 0,
+   "sizes": [
+    "12px"
+   ],
+   "radii": [
+    "4px"
+   ],
+   "shadows": [],
+   "spacing": [
+    "1px",
+    "6px"
+   ],
+   "heights": [],
+   "z": [
+    "4"
+   ],
+   "hover": 0,
+   "focus": 0,
+   "disabled": 0
+  },
+  "3D: info panel": {
+   "rules": 19,
+   "variableColours": 6,
+   "fixedColours": 0,
+   "sizes": [
+    "14px",
+    "12px"
+   ],
+   "radii": [
+    "4px"
+   ],
+   "shadows": [],
+   "spacing": [
+    "8px",
+    "2px",
+    "4px",
+    "6px",
+    "7px",
+    "3px",
+    "10px",
+    "13px"
+   ],
+   "heights": [
+    "24px"
+   ],
+   "z": [],
+   "hover": 1,
+   "focus": 0,
+   "disabled": 0
+  },
+  "3D: scrollbars": {
+   "rules": 7,
+   "variableColours": 3,
+   "fixedColours": 0,
+   "sizes": [],
+   "radii": [
+    "999px"
+   ],
+   "shadows": [],
+   "spacing": [],
+   "heights": [
+    "24px"
+   ],
+   "z": [],
+   "hover": 1,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: frame and bars": {
+   "rules": 46,
+   "variableColours": 14,
+   "fixedColours": 2,
+   "sizes": [
+    "13px"
+   ],
+   "radii": [
+    "4px"
+   ],
+   "shadows": [],
+   "spacing": [
+    "8px",
+    "6px",
+    "4px",
+    "2px",
+    "24px",
+    "3px"
+   ],
+   "heights": [
+    "26px"
+   ],
+   "z": [],
+   "hover": 3,
+   "focus": 0,
+   "disabled": 1
+  },
+  "Ritning: properties": {
+   "rules": 24,
+   "variableColours": 14,
+   "fixedColours": 0,
+   "sizes": [
+    "11px"
+   ],
+   "radii": [],
+   "shadows": [],
+   "spacing": [
+    "8px",
+    "10px",
+    "12px",
+    "16px",
+    "6px",
+    "5px",
+    "3px"
+   ],
+   "heights": [],
+   "z": [
+    "1"
+   ],
+   "hover": 2,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: Mät yta": {
+   "rules": 22,
+   "variableColours": 8,
+   "fixedColours": 9,
+   "sizes": [
+    "12px",
+    "18px"
+   ],
+   "radii": [
+    "6px",
+    "4px"
+   ],
+   "shadows": [
+    "0 2px 8px rgba(0, 0, 0, 0.3)",
+    "0 6px 20px rgba(0, 0, 0, 0.35)"
+   ],
+   "spacing": [
+    "6px",
+    "8px",
+    "10px",
+    "4px",
+    "2px",
+    "3px"
+   ],
+   "heights": [
+    "22px"
+   ],
+   "z": [
+    "4"
+   ],
+   "hover": 1,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: table": {
+   "rules": 85,
+   "variableColours": 47,
+   "fixedColours": 1,
+   "sizes": [
+    "14px",
+    "10.5px",
+    "9px",
+    "11px"
+   ],
+   "radii": [
+    "4px",
+    "2px",
+    "3px",
+    "1px",
+    "8px"
+   ],
+   "shadows": [
+    "0 0 0 1px var(--sp-border)",
+    "inset 3px 0 0 var(--sp-accent)",
+    "inset -3px 0 0 var(--sp-accent)",
+    "inset 3px 0 0 #d97706"
+   ],
+   "spacing": [
+    "8px",
+    "4px",
+    "2px",
+    "1px",
+    "5px",
+    "3px",
+    "6px",
+    "12px",
+    "18px",
+    "26px",
+    "28px",
+    "20px"
+   ],
+   "heights": [
+    "28px",
+    "38px",
+    "15px"
+   ],
+   "z": [
+    "3",
+    "2",
+    "1"
+   ],
+   "hover": 10,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: template tabs": {
+   "rules": 12,
+   "variableColours": 16,
+   "fixedColours": 1,
+   "sizes": [
+    "14px",
+    "10px"
+   ],
+   "radii": [
+    "5px 5px 0 0",
+    "7px"
+   ],
+   "shadows": [
+    "inset 0 2px 0 var(--sp-accent)"
+   ],
+   "spacing": [
+    "2px",
+    "6px",
+    "8px",
+    "4px",
+    "10px",
+    "1px"
+   ],
+   "heights": [
+    "26px",
+    "27px",
+    "22px",
+    "14px"
+   ],
+   "z": [],
+   "hover": 4,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: filter builder": {
+   "rules": 44,
+   "variableColours": 40,
+   "fixedColours": 0,
+   "sizes": [
+    "16px",
+    "11px",
+    "12px",
+    "15px",
+    "14px"
+   ],
+   "radii": [
+    "5px",
+    "4px",
+    "6px",
+    "12px",
+    "10px"
+   ],
+   "shadows": [],
+   "spacing": [
+    "8px",
+    "10px",
+    "6px",
+    "16px",
+    "4px",
+    "2px",
+    "18px",
+    "3px",
+    "12px",
+    "1px",
+    "5px",
+    "58px"
+   ],
+   "heights": [
+    "56px",
+    "24px",
+    "22px",
+    "20px"
+   ],
+   "z": [],
+   "hover": 3,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: sheet view": {
+   "rules": 17,
+   "variableColours": 1,
+   "fixedColours": 8,
+   "sizes": [],
+   "radii": [],
+   "shadows": [
+    "0 1px 6px rgba(0, 0, 0, 0.35)"
+   ],
+   "spacing": [],
+   "heights": [],
+   "z": [],
+   "hover": 2,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: columns panel": {
+   "rules": 16,
+   "variableColours": 11,
+   "fixedColours": 0,
+   "sizes": [
+    "11.5px",
+    "11px"
+   ],
+   "radii": [
+    "4px"
+   ],
+   "shadows": [],
+   "spacing": [
+    "6px",
+    "8px",
+    "10px",
+    "4px",
+    "2px",
+    "1px"
+   ],
+   "heights": [],
+   "z": [
+    "1"
+   ],
+   "hover": 1,
+   "focus": 1,
+   "disabled": 0
+  },
+  "Ritning: column menu": {
+   "rules": 4,
+   "variableColours": 5,
+   "fixedColours": 1,
+   "sizes": [
+    "11px"
+   ],
+   "radii": [
+    "6px",
+    "4px"
+   ],
+   "shadows": [
+    "0 6px 20px rgba(0, 0, 0, 0.35)"
+   ],
+   "spacing": [
+    "4px",
+    "8px",
+    "6px"
+   ],
+   "heights": [],
+   "z": [
+    "50"
+   ],
+   "hover": 1,
+   "focus": 1,
+   "disabled": 0
+  },
+  "Ritning: dialogs": {
+   "rules": 34,
+   "variableColours": 18,
+   "fixedColours": 2,
+   "sizes": [
+    "14px",
+    "11.5px",
+    "12px",
+    "11px"
+   ],
+   "radii": [
+    "8px",
+    "4px",
+    "6px"
+   ],
+   "shadows": [
+    "0 12px 40px rgba(0, 0, 0, 0.45)"
+   ],
+   "spacing": [
+    "16px",
+    "12px",
+    "14px",
+    "4px",
+    "8px",
+    "6px",
+    "3px",
+    "10px",
+    "2px"
+   ],
+   "heights": [
+    "26px",
+    "22px"
+   ],
+   "z": [
+    "60",
+    "1"
+   ],
+   "hover": 0,
+   "focus": 0,
+   "disabled": 0
+  },
+  "Ritning: Modellkontroll": {
+   "rules": 23,
+   "variableColours": 19,
+   "fixedColours": 2,
+   "sizes": [
+    "12px",
+    "15px"
+   ],
+   "radii": [
+    "10px",
+    "6px",
+    "4px"
+   ],
+   "shadows": [
+    "inset 3px 0 0 var(--sp-accent)"
+   ],
+   "spacing": [
+    "8px",
+    "10px",
+    "6px",
+    "1px",
+    "4px",
+    "3px"
+   ],
+   "heights": [
+    "24px",
+    "22px"
+   ],
+   "z": [],
+   "hover": 3,
+   "focus": 1,
+   "disabled": 0
+  },
+  "Ritning: template menu": {
+   "rules": 7,
+   "variableColours": 5,
+   "fixedColours": 2,
+   "sizes": [
+    "11px"
+   ],
+   "radii": [
+    "8px",
+    "4px"
+   ],
+   "shadows": [
+    "0 8px 24px rgba(0, 0, 0, 0.35)"
+   ],
+   "spacing": [
+    "4px",
+    "8px",
+    "6px",
+    "2px"
+   ],
+   "heights": [
+    "26px"
+   ],
+   "z": [
+    "50"
+   ],
+   "hover": 1,
+   "focus": 0,
+   "disabled": 1
+  },
+  "DWG: frame": {
+   "rules": 6,
+   "variableColours": 2,
+   "fixedColours": 0,
+   "sizes": [
+    "13px"
+   ],
+   "radii": [],
+   "shadows": [],
+   "spacing": [],
+   "heights": [],
+   "z": [],
+   "hover": 0,
+   "focus": 0,
+   "disabled": 0
+  },
+  "DWG: moon button": {
+   "rules": 3,
+   "variableColours": 6,
+   "fixedColours": 0,
+   "sizes": [],
+   "radii": [
+    "8px"
+   ],
+   "shadows": [],
+   "spacing": [],
+   "heights": [
+    "32px"
+   ],
+   "z": [],
+   "hover": 1,
+   "focus": 0,
+   "disabled": 0
+  },
+  "DWG: layers panel": {
+   "rules": 14,
+   "variableColours": 9,
+   "fixedColours": 0,
+   "sizes": [
+    "11px"
+   ],
+   "radii": [
+    "8px",
+    "4px"
+   ],
+   "shadows": [],
+   "spacing": [
+    "6px",
+    "10px",
+    "1px",
+    "8px",
+    "4px",
+    "2px"
+   ],
+   "heights": [],
+   "z": [],
+   "hover": 1,
+   "focus": 0,
+   "disabled": 0
+  }
+ },
+ "scales": {
+  "font size": {
+   "11px": [
+    "viewer/sheet.css:124",
+    "viewer/sheet.css:153",
+    "viewer/sheet.css:155",
+    "viewer/sheet.css:158",
+    "viewer/sheet.css:170",
+    "viewer/sheet.css:172",
+    "viewer/sheet.css:182",
+    "viewer/sheet.css:184",
+    "viewer/sheet.css:271",
+    "viewer/sheet.css:323",
+    "viewer/sheet.css:338",
+    "viewer/sheet.css:374",
+    "viewer/sheet.css:382",
+    "viewer/sheet.css:422",
+    "viewer/sheet.css:429",
+    "viewer/drawing.css:125",
+    "viewer/drawing.css:139"
+   ],
+   "12px": [
+    "viewer/viewer.css:508",
+    "viewer/viewer.css:598",
+    "viewer/viewer.css:703",
+    "viewer/sheet.css:92",
+    "viewer/sheet.css:97",
+    "viewer/sheet.css:104",
+    "viewer/sheet.css:159",
+    "viewer/sheet.css:334",
+    "viewer/sheet.css:343",
+    "viewer/sheet.css:356",
+    "viewer/sheet.css:409"
+   ],
+   "13px": [
+    "viewer/viewer.css:92",
+    "viewer/viewer.css:343",
+    "viewer/viewer.css:551",
+    "viewer/sheet.css:25",
+    "viewer/drawing.css:25"
+   ],
+   "14px": [
+    "viewer/viewer.css:638",
+    "viewer/sheet.css:140",
+    "viewer/sheet.css:175",
+    "viewer/sheet.css:240",
+    "viewer/sheet.css:328"
+   ],
+   "11.5px": [
+    "viewer/sheet.css:257",
+    "viewer/sheet.css:329",
+    "viewer/sheet.css:350",
+    "viewer/sheet.css:354"
+   ],
+   "15px": [
+    "viewer/viewer.css:162",
+    "viewer/sheet.css:167",
+    "viewer/sheet.css:416"
+   ],
+   "10.5px": [
+    "viewer/sheet.css:297"
+   ],
+   "10px": [
+    "viewer/sheet.css:145"
+   ],
+   "16px": [
+    "viewer/sheet.css:150"
+   ],
+   "18px": [
+    "viewer/sheet.css:95"
+   ],
+   "9px": [
+    "viewer/sheet.css:367"
+   ]
+  },
+  "font weight": {
+   "400": [
+    "viewer/viewer.css:701",
+    "viewer/sheet.css:120",
+    "viewer/sheet.css:378",
+    "viewer/sheet.css:390",
+    "viewer/sheet.css:414"
+   ],
+   "500": [
+    "viewer/sheet.css:179",
+    "viewer/sheet.css:287"
+   ],
+   "600": [
+    "viewer/viewer.css:208",
+    "viewer/viewer.css:370",
+    "viewer/viewer.css:598",
+    "viewer/viewer.css:637",
+    "viewer/viewer.css:665",
+    "viewer/sheet.css:93",
+    "viewer/sheet.css:113",
+    "viewer/sheet.css:117",
+    "viewer/sheet.css:149",
+    "viewer/sheet.css:167",
+    "viewer/sheet.css:170",
+    "viewer/sheet.css:173",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:279",
+    "viewer/sheet.css:298",
+    "viewer/sheet.css:319",
+    "viewer/sheet.css:352",
+    "viewer/sheet.css:369",
+    "viewer/sheet.css:384",
+    "viewer/sheet.css:407",
+    "viewer/sheet.css:410",
+    "viewer/sheet.css:422",
+    "viewer/sheet.css:429",
+    "viewer/drawing.css:87"
+   ],
+   "700": [
+    "viewer/sheet.css:145",
+    "viewer/sheet.css:367",
+    "viewer/sheet.css:418",
+    "viewer/sheet.css:434"
+   ]
+  },
+  "font family": {
+   "var(--_mv-font)": [
+    "viewer/viewer.css:92",
+    "viewer/viewer.css:343",
+    "viewer/viewer.css:508",
+    "viewer/viewer.css:551",
+    "viewer/viewer.css:598"
+   ],
+   "Consolas, monospace": [
+    "viewer/sheet.css:159",
+    "viewer/sheet.css:271",
+    "viewer/sheet.css:331",
+    "viewer/sheet.css:334"
+   ],
+   "\"Segoe UI Variable Text\", \"Segoe UI\", sans-serif": [
+    "viewer/drawing.css:25"
+   ],
+   "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif": [
+    "viewer/sheet.css:25"
+   ]
+  },
+  "radius": {
+   "4px": [
+    "viewer/viewer.css:350",
+    "viewer/viewer.css:401",
+    "viewer/viewer.css:433",
+    "viewer/viewer.css:563",
+    "viewer/viewer.css:594",
+    "viewer/viewer.css:691",
+    "viewer/sheet.css:100",
+    "viewer/sheet.css:101",
+    "viewer/sheet.css:159",
+    "viewer/sheet.css:180",
+    "viewer/sheet.css:198",
+    "viewer/sheet.css:203",
+    "viewer/sheet.css:239",
+    "viewer/sheet.css:260",
+    "viewer/sheet.css:304",
+    "viewer/sheet.css:324",
+    "viewer/sheet.css:333",
+    "viewer/sheet.css:407",
+    "viewer/sheet.css:431",
+    "viewer/drawing.css:94",
+    "viewer/drawing.css:103"
+   ],
+   "6px": [
+    "viewer/viewer.css:111",
+    "viewer/viewer.css:299",
+    "viewer/sheet.css:91",
+    "viewer/sheet.css:167",
+    "viewer/sheet.css:168",
+    "viewer/sheet.css:322",
+    "viewer/sheet.css:347",
+    "viewer/sheet.css:403"
+   ],
+   "8px": [
+    "viewer/sheet.css:327",
+    "viewer/sheet.css:382",
+    "viewer/sheet.css:428",
+    "viewer/drawing.css:52",
+    "viewer/drawing.css:74"
+   ],
+   "var(--_mv-radius)": [
+    "viewer/viewer.css:87",
+    "viewer/viewer.css:284",
+    "viewer/viewer.css:338",
+    "viewer/viewer.css:546"
+   ],
+   "10px": [
+    "viewer/sheet.css:398",
+    "viewer/sheet.css:422",
+    "viewer/sheet.css:424"
+   ],
+   "2px": [
+    "viewer/viewer.css:523",
+    "viewer/viewer.css:532",
+    "viewer/sheet.css:247"
+   ],
+   "999px": [
+    "viewer/viewer.css:503",
+    "viewer/viewer.css:760"
+   ],
+   "12px": [
+    "viewer/sheet.css:173"
+   ],
+   "1px": [
+    "viewer/sheet.css:314"
+   ],
+   "3px": [
+    "viewer/sheet.css:306"
+   ],
+   "50%": [
+    "viewer/viewer.css:481"
+   ],
+   "5px": [
+    "viewer/sheet.css:152"
+   ],
+   "5px 5px 0 0": [
+    "viewer/sheet.css:136"
+   ],
+   "7px": [
+    "viewer/sheet.css:145"
+   ]
+  },
+  "shadow": {
+   "var(--_mv-shadow)": [
+    "viewer/viewer.css:90",
+    "viewer/viewer.css:287",
+    "viewer/viewer.css:341",
+    "viewer/viewer.css:506",
+    "viewer/viewer.css:549"
+   ],
+   "0 2px 8px rgba(0, 0, 0, 0.3)": [
+    "viewer/sheet.css:88",
+    "viewer/sheet.css:89"
+   ],
+   "0 6px 20px rgba(0, 0, 0, 0.35)": [
+    "viewer/sheet.css:91",
+    "viewer/sheet.css:322"
+   ],
+   "inset 3px 0 0 var(--sp-accent)": [
+    "viewer/sheet.css:266",
+    "viewer/sheet.css:405"
+   ],
+   "0 0 0 1px var(--sp-border)": [
+    "viewer/sheet.css:247"
+   ],
+   "0 12px 40px rgba(0, 0, 0, 0.45)": [
+    "viewer/sheet.css:327"
+   ],
+   "0 1px 6px rgba(0, 0, 0, 0.35)": [
+    "viewer/sheet.css:216"
+   ],
+   "0 8px 24px rgba(0, 0, 0, 0.35)": [
+    "viewer/sheet.css:428"
+   ],
+   "inset -3px 0 0 var(--sp-accent)": [
+    "viewer/sheet.css:267"
+   ],
+   "inset 0 2px 0 var(--sp-accent)": [
+    "viewer/sheet.css:138"
+   ],
+   "inset 3px 0 0 #d97706": [
+    "viewer/sheet.css:285"
+   ]
+  },
+  "z-index": {
+   "1": [
+    "viewer/sheet.css:117",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:338",
+    "viewer/sheet.css:385"
+   ],
+   "2": [
+    "viewer/sheet.css:313"
+   ],
+   "3": [
+    "viewer/sheet.css:278",
+    "viewer/sheet.css:279"
+   ],
+   "4": [
+    "viewer/viewer.css:591",
+    "viewer/sheet.css:85"
+   ],
+   "30": [
+    "viewer/viewer.css:540"
+   ],
+   "50": [
+    "viewer/sheet.css:322",
+    "viewer/sheet.css:428"
+   ],
+   "60": [
+    "viewer/sheet.css:326"
+   ]
+  },
+  "spacing": {
+   "6px": [
+    "viewer/viewer.css:86",
+    "viewer/viewer.css:97",
+    "viewer/viewer.css:104",
+    "viewer/viewer.css:142",
+    "viewer/viewer.css:238",
+    "viewer/viewer.css:366",
+    "viewer/viewer.css:381",
+    "viewer/viewer.css:431",
+    "viewer/viewer.css:584",
+    "viewer/viewer.css:593",
+    "viewer/viewer.css:662",
+    "viewer/sheet.css:85",
+    "viewer/sheet.css:87",
+    "viewer/sheet.css:94",
+    "viewer/sheet.css:96",
+    "viewer/sheet.css:97",
+    "viewer/sheet.css:98",
+    "viewer/sheet.css:100",
+    "viewer/sheet.css:101",
+    "viewer/sheet.css:101",
+    "viewer/sheet.css:105",
+    "viewer/sheet.css:117",
+    "viewer/sheet.css:121",
+    "viewer/sheet.css:121",
+    "viewer/sheet.css:135",
+    "viewer/sheet.css:136",
+    "viewer/sheet.css:149",
+    "viewer/sheet.css:150",
+    "viewer/sheet.css:151",
+    "viewer/sheet.css:159",
+    "viewer/sheet.css:160",
+    "viewer/sheet.css:168",
+    "viewer/sheet.css:178",
+    "viewer/sheet.css:180",
+    "viewer/sheet.css:184",
+    "viewer/sheet.css:192",
+    "viewer/sheet.css:244",
+    "viewer/sheet.css:247",
+    "viewer/sheet.css:255",
+    "viewer/sheet.css:257",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:260",
+    "viewer/sheet.css:323",
+    "viewer/sheet.css:330",
+    "viewer/sheet.css:333",
+    "viewer/sheet.css:338",
+    "viewer/sheet.css:342",
+    "viewer/sheet.css:349",
+    "viewer/sheet.css:375",
+    "viewer/sheet.css:382",
+    "viewer/sheet.css:382",
+    "viewer/sheet.css:385",
+    "viewer/sheet.css:397",
+    "viewer/sheet.css:422",
+    "viewer/sheet.css:431",
+    "viewer/drawing.css:70",
+    "viewer/drawing.css:83",
+    "viewer/drawing.css:104",
+    "viewer/drawing.css:113",
+    "viewer/drawing.css:132"
+   ],
+   "8px": [
+    "viewer/viewer.css:86",
+    "viewer/viewer.css:141",
+    "viewer/viewer.css:348",
+    "viewer/viewer.css:383",
+    "viewer/viewer.css:502",
+    "viewer/viewer.css:614",
+    "viewer/viewer.css:710",
+    "viewer/sheet.css:91",
+    "viewer/sheet.css:105",
+    "viewer/sheet.css:112",
+    "viewer/sheet.css:117",
+    "viewer/sheet.css:121",
+    "viewer/sheet.css:135",
+    "viewer/sheet.css:143",
+    "viewer/sheet.css:148",
+    "viewer/sheet.css:149",
+    "viewer/sheet.css:152",
+    "viewer/sheet.css:154",
+    "viewer/sheet.css:156",
+    "viewer/sheet.css:156",
+    "viewer/sheet.css:158",
+    "viewer/sheet.css:160",
+    "viewer/sheet.css:167",
+    "viewer/sheet.css:168",
+    "viewer/sheet.css:170",
+    "viewer/sheet.css:173",
+    "viewer/sheet.css:181",
+    "viewer/sheet.css:183",
+    "viewer/sheet.css:187",
+    "viewer/sheet.css:187",
+    "viewer/sheet.css:198",
+    "viewer/sheet.css:203",
+    "viewer/sheet.css:235",
+    "viewer/sheet.css:235",
+    "viewer/sheet.css:239",
+    "viewer/sheet.css:255",
+    "viewer/sheet.css:258",
+    "viewer/sheet.css:258",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:288",
+    "viewer/sheet.css:323",
+    "viewer/sheet.css:324",
+    "viewer/sheet.css:329",
+    "viewer/sheet.css:330",
+    "viewer/sheet.css:346",
+    "viewer/sheet.css:347",
+    "viewer/sheet.css:349",
+    "viewer/sheet.css:351",
+    "viewer/sheet.css:353",
+    "viewer/sheet.css:385",
+    "viewer/sheet.css:395",
+    "viewer/sheet.css:398",
+    "viewer/sheet.css:403",
+    "viewer/sheet.css:403",
+    "viewer/sheet.css:415",
+    "viewer/sheet.css:429",
+    "viewer/sheet.css:431",
+    "viewer/drawing.css:95"
+   ],
+   "4px": [
+    "viewer/viewer.css:85",
+    "viewer/viewer.css:179",
+    "viewer/viewer.css:184",
+    "viewer/viewer.css:375",
+    "viewer/viewer.css:542",
+    "viewer/viewer.css:584",
+    "viewer/viewer.css:651",
+    "viewer/viewer.css:652",
+    "viewer/sheet.css:94",
+    "viewer/sheet.css:96",
+    "viewer/sheet.css:98",
+    "viewer/sheet.css:136",
+    "viewer/sheet.css:139",
+    "viewer/sheet.css:140",
+    "viewer/sheet.css:143",
+    "viewer/sheet.css:152",
+    "viewer/sheet.css:156",
+    "viewer/sheet.css:159",
+    "viewer/sheet.css:165",
+    "viewer/sheet.css:171",
+    "viewer/sheet.css:171",
+    "viewer/sheet.css:177",
+    "viewer/sheet.css:181",
+    "viewer/sheet.css:185",
+    "viewer/sheet.css:197",
+    "viewer/sheet.css:238",
+    "viewer/sheet.css:258",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:260",
+    "viewer/sheet.css:271",
+    "viewer/sheet.css:319",
+    "viewer/sheet.css:322",
+    "viewer/sheet.css:323",
+    "viewer/sheet.css:323",
+    "viewer/sheet.css:324",
+    "viewer/sheet.css:328",
+    "viewer/sheet.css:335",
+    "viewer/sheet.css:338",
+    "viewer/sheet.css:369",
+    "viewer/sheet.css:383",
+    "viewer/sheet.css:400",
+    "viewer/sheet.css:401",
+    "viewer/sheet.css:407",
+    "viewer/sheet.css:416",
+    "viewer/sheet.css:418",
+    "viewer/sheet.css:428",
+    "viewer/sheet.css:429",
+    "viewer/sheet.css:430",
+    "viewer/drawing.css:104"
+   ],
+   "2px": [
+    "viewer/viewer.css:97",
+    "viewer/viewer.css:196",
+    "viewer/viewer.css:197",
+    "viewer/viewer.css:282",
+    "viewer/viewer.css:432",
+    "viewer/viewer.css:432",
+    "viewer/viewer.css:629",
+    "viewer/viewer.css:663",
+    "viewer/sheet.css:100",
+    "viewer/sheet.css:104",
+    "viewer/sheet.css:135",
+    "viewer/sheet.css:143",
+    "viewer/sheet.css:153",
+    "viewer/sheet.css:157",
+    "viewer/sheet.css:173",
+    "viewer/sheet.css:173",
+    "viewer/sheet.css:178",
+    "viewer/sheet.css:178",
+    "viewer/sheet.css:180",
+    "viewer/sheet.css:198",
+    "viewer/sheet.css:239",
+    "viewer/sheet.css:239",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:263",
+    "viewer/sheet.css:306",
+    "viewer/sheet.css:336",
+    "viewer/sheet.css:353",
+    "viewer/sheet.css:358",
+    "viewer/sheet.css:379",
+    "viewer/sheet.css:388",
+    "viewer/sheet.css:431",
+    "viewer/drawing.css:114",
+    "viewer/drawing.css:137"
+   ],
+   "10px": [
+    "viewer/viewer.css:143",
+    "viewer/viewer.css:334",
+    "viewer/viewer.css:335",
+    "viewer/viewer.css:500",
+    "viewer/viewer.css:561",
+    "viewer/viewer.css:709",
+    "viewer/sheet.css:91",
+    "viewer/sheet.css:112",
+    "viewer/sheet.css:136",
+    "viewer/sheet.css:148",
+    "viewer/sheet.css:148",
+    "viewer/sheet.css:166",
+    "viewer/sheet.css:257",
+    "viewer/sheet.css:336",
+    "viewer/sheet.css:342",
+    "viewer/sheet.css:346",
+    "viewer/sheet.css:347",
+    "viewer/sheet.css:395",
+    "viewer/sheet.css:397",
+    "viewer/drawing.css:71"
+   ],
+   "1px": [
+    "viewer/viewer.css:593",
+    "viewer/sheet.css:138",
+    "viewer/sheet.css:173",
+    "viewer/sheet.css:173",
+    "viewer/sheet.css:177",
+    "viewer/sheet.css:239",
+    "viewer/sheet.css:239",
+    "viewer/sheet.css:260",
+    "viewer/sheet.css:260",
+    "viewer/sheet.css:271",
+    "viewer/sheet.css:304",
+    "viewer/sheet.css:306",
+    "viewer/sheet.css:398",
+    "viewer/sheet.css:401",
+    "viewer/sheet.css:407",
+    "viewer/sheet.css:422",
+    "viewer/drawing.css:95"
+   ],
+   "3px": [
+    "viewer/viewer.css:283",
+    "viewer/viewer.css:709",
+    "viewer/sheet.css:101",
+    "viewer/sheet.css:105",
+    "viewer/sheet.css:121",
+    "viewer/sheet.css:121",
+    "viewer/sheet.css:158",
+    "viewer/sheet.css:203",
+    "viewer/sheet.css:244",
+    "viewer/sheet.css:274",
+    "viewer/sheet.css:333",
+    "viewer/sheet.css:402",
+    "viewer/sheet.css:403"
+   ],
+   "12px": [
+    "viewer/viewer.css:335",
+    "viewer/viewer.css:502",
+    "viewer/sheet.css:115",
+    "viewer/sheet.css:116",
+    "viewer/sheet.css:170",
+    "viewer/sheet.css:292",
+    "viewer/sheet.css:328"
+   ],
+   "14px": [
+    "viewer/sheet.css:328",
+    "viewer/sheet.css:329",
+    "viewer/sheet.css:330",
+    "viewer/sheet.css:335",
+    "viewer/sheet.css:342",
+    "viewer/sheet.css:346",
+    "viewer/sheet.css:358"
+   ],
+   "16px": [
+    "viewer/sheet.css:116",
+    "viewer/sheet.css:151",
+    "viewer/sheet.css:326"
+   ],
+   "18px": [
+    "viewer/sheet.css:157",
+    "viewer/sheet.css:167",
+    "viewer/sheet.css:365"
+   ],
+   "5px": [
+    "viewer/sheet.css:117",
+    "viewer/sheet.css:175",
+    "viewer/sheet.css:240"
+   ],
+   "58px": [
+    "viewer/sheet.css:178",
+    "viewer/sheet.css:181"
+   ],
+   "13px": [
+    "viewer/viewer.css:710"
+   ],
+   "20px": [
+    "viewer/sheet.css:392"
+   ],
+   "24px": [
+    "viewer/sheet.css:199"
+   ],
+   "26px": [
+    "viewer/sheet.css:366"
+   ],
+   "28px": [
+    "viewer/sheet.css:392"
+   ],
+   "7px": [
+    "viewer/viewer.css:663"
+   ],
+   "9px": [
+    "viewer/viewer.css:109"
+   ]
+  },
+  "height": {
+   "22px": [
+    "viewer/sheet.css:97",
+    "viewer/sheet.css:143",
+    "viewer/sheet.css:183",
+    "viewer/sheet.css:351",
+    "viewer/sheet.css:415"
+   ],
+   "24px": [
+    "viewer/viewer.css:619",
+    "viewer/viewer.css:763",
+    "viewer/sheet.css:177",
+    "viewer/sheet.css:180",
+    "viewer/sheet.css:401"
+   ],
+   "26px": [
+    "viewer/viewer.css:347",
+    "viewer/sheet.css:136",
+    "viewer/sheet.css:203",
+    "viewer/sheet.css:333",
+    "viewer/sheet.css:431"
+   ],
+   "28px": [
+    "viewer/viewer.css:399",
+    "viewer/viewer.css:560",
+    "viewer/sheet.css:277"
+   ],
+   "32px": [
+    "viewer/viewer.css:293",
+    "viewer/drawing.css:45"
+   ],
+   "14px": [
+    "viewer/sheet.css:145"
+   ],
+   "15px": [
+    "viewer/sheet.css:306"
+   ],
+   "20px": [
+    "viewer/sheet.css:184"
+   ],
+   "27px": [
+    "viewer/sheet.css:138"
+   ],
+   "30px": [
+    "viewer/viewer.css:108"
+   ],
+   "38px": [
+    "viewer/sheet.css:278"
+   ],
+   "56px": [
+    "viewer/sheet.css:167"
+   ]
+  },
+  "border": {
+   "1px solid colour": [
+    "viewer/viewer.css:89",
+    "viewer/viewer.css:144",
+    "viewer/viewer.css:286",
+    "viewer/viewer.css:340",
+    "viewer/viewer.css:349",
+    "viewer/viewer.css:384",
+    "viewer/viewer.css:400",
+    "viewer/viewer.css:505",
+    "viewer/viewer.css:548",
+    "viewer/viewer.css:596",
+    "viewer/viewer.css:656",
+    "viewer/sheet.css:91",
+    "viewer/sheet.css:100",
+    "viewer/sheet.css:109",
+    "viewer/sheet.css:112",
+    "viewer/sheet.css:117",
+    "viewer/sheet.css:135",
+    "viewer/sheet.css:148",
+    "viewer/sheet.css:152",
+    "viewer/sheet.css:159",
+    "viewer/sheet.css:168",
+    "viewer/sheet.css:173",
+    "viewer/sheet.css:180",
+    "viewer/sheet.css:187",
+    "viewer/sheet.css:203",
+    "viewer/sheet.css:235",
+    "viewer/sheet.css:239",
+    "viewer/sheet.css:252",
+    "viewer/sheet.css:255",
+    "viewer/sheet.css:257",
+    "viewer/sheet.css:259",
+    "viewer/sheet.css:278",
+    "viewer/sheet.css:279",
+    "viewer/sheet.css:282",
+    "viewer/sheet.css:288",
+    "viewer/sheet.css:322",
+    "viewer/sheet.css:323",
+    "viewer/sheet.css:327",
+    "viewer/sheet.css:330",
+    "viewer/sheet.css:333",
+    "viewer/sheet.css:338",
+    "viewer/sheet.css:342",
+    "viewer/sheet.css:347",
+    "viewer/sheet.css:385",
+    "viewer/sheet.css:395",
+    "viewer/sheet.css:403",
+    "viewer/sheet.css:422",
+    "viewer/sheet.css:428",
+    "viewer/sheet.css:430",
+    "viewer/drawing.css:51",
+    "viewer/drawing.css:73",
+    "viewer/drawing.css:93",
+    "viewer/drawing.css:102",
+    "viewer/drawing.css:133"
+   ],
+   "1px solid transparent": [
+    "viewer/viewer.css:110",
+    "viewer/sheet.css:121",
+    "viewer/sheet.css:136",
+    "viewer/sheet.css:407",
+    "viewer/sheet.css:424"
+   ],
+   "4px solid transparent": [
+    "viewer/viewer.css:679",
+    "viewer/viewer.css:680"
+   ],
+   "1px dashed colour": [
+    "viewer/sheet.css:143"
+   ],
+   "2px": [
+    "viewer/viewer.css:768"
+   ],
+   "3.5px solid transparent": [
+    "viewer/viewer.css:759"
+   ],
+   "3px solid colour": [
+    "viewer/sheet.css:156"
+   ],
+   "5px solid currentColor": [
+    "viewer/viewer.css:678"
+   ]
+  },
+  "transition": {
+   "background-color 120ms ease, color 120ms ease": [
+    "viewer/viewer.css:116",
+    "viewer/viewer.css:303"
+   ],
+   "mv-armed 1.1s ease-in-out infinite": [
+    "viewer/viewer.css:246",
+    "viewer/viewer.css:250"
+   ],
+   "transform 120ms ease": [
+    "viewer/viewer.css:681"
+   ],
+   "width 200ms ease": [
+    "viewer/viewer.css:534"
+   ]
+  }
+ },
+ "fixedColours": {
+  "#000000/35%": [
+   "viewer/sheet.css:91",
+   "viewer/sheet.css:216",
+   "viewer/sheet.css:322",
+   "viewer/sheet.css:428"
+  ],
+  "#06b6d4": [
+   "viewer/sheet.css:90",
+   "viewer/sheet.css:90",
+   "viewer/sheet.css:95",
+   "viewer/sheet.css:106"
+  ],
+  "#16a34a": [
+   "viewer/sheet.css:226",
+   "viewer/sheet.css:412",
+   "viewer/sheet.css:418",
+   "viewer/sheet.css:434"
+  ],
+  "#ffffff": [
+   "viewer/viewer.css:231",
+   "viewer/sheet.css:205",
+   "viewer/sheet.css:216"
+  ],
+  "#000000/30%": [
+   "viewer/sheet.css:88",
+   "viewer/sheet.css:89"
+  ],
+  "#000000/45%": [
+   "viewer/sheet.css:326",
+   "viewer/sheet.css:327"
+  ],
+  "#d97706": [
+   "viewer/sheet.css:227",
+   "viewer/sheet.css:285"
+  ],
+  "#16a34a/18%": [
+   "viewer/sheet.css:102"
+  ],
+  "#16a34a/30%": [
+   "viewer/sheet.css:226"
+  ],
+  "#1a1a1a": [
+   "viewer/sheet.css:205"
+  ],
+  "#2f80ff/16%": [
+   "viewer/sheet.css:219"
+  ],
+  "#2f80ff/85%": [
+   "viewer/sheet.css:219"
+  ],
+  "#dc2626": [
+   "viewer/sheet.css:411"
+  ],
+  "#f59e0b/20%": [
+   "viewer/sheet.css:103"
+  ],
+  "#f59e0b/45%": [
+   "viewer/sheet.css:227"
+  ]
+ },
+ "variables": {
+  "--_mv-surface": [
+   {
+    "where": "viewer/viewer.css:21",
+    "selector": ".mv-root",
+    "value": "var(--mv-surface, rgba(44, 44, 44, 0.92))"
+   },
+   {
+    "where": "viewer/viewer.css:43",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-surface, rgba(251, 251, 251, 0.94))"
+   }
+  ],
+  "--_mv-border": [
+   {
+    "where": "viewer/viewer.css:22",
+    "selector": ".mv-root",
+    "value": "var(--mv-border, rgba(255, 255, 255, 0.08))"
+   },
+   {
+    "where": "viewer/viewer.css:44",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-border, rgba(0, 0, 0, 0.1))"
+   }
+  ],
+  "--_mv-text": [
+   {
+    "where": "viewer/viewer.css:23",
+    "selector": ".mv-root",
+    "value": "var(--mv-text, #ffffff)"
+   },
+   {
+    "where": "viewer/viewer.css:45",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-text, #1a1a1a)"
+   }
+  ],
+  "--_mv-muted": [
+   {
+    "where": "viewer/viewer.css:24",
+    "selector": ".mv-root",
+    "value": "var(--mv-muted, rgba(255, 255, 255, 0.62))"
+   },
+   {
+    "where": "viewer/viewer.css:46",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-muted, rgba(0, 0, 0, 0.6))"
+   }
+  ],
+  "--_mv-hover": [
+   {
+    "where": "viewer/viewer.css:25",
+    "selector": ".mv-root",
+    "value": "var(--mv-hover, rgba(255, 255, 255, 0.08))"
+   },
+   {
+    "where": "viewer/viewer.css:47",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-hover, rgba(0, 0, 0, 0.05))"
+   }
+  ],
+  "--_mv-scroll": [
+   {
+    "where": "viewer/viewer.css:26",
+    "selector": ".mv-root",
+    "value": "var(--mv-scroll, rgba(255, 255, 255, 0.4))"
+   },
+   {
+    "where": "viewer/viewer.css:48",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-scroll, rgba(0, 0, 0, 0.36))"
+   }
+  ],
+  "--_mv-accent": [
+   {
+    "where": "viewer/viewer.css:27",
+    "selector": ".mv-root",
+    "value": "var(--mv-accent, #e8735a)"
+   },
+   {
+    "where": "viewer/viewer.css:49",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-accent, #c24e35)"
+   }
+  ],
+  "--_mv-on-accent": [
+   {
+    "where": "viewer/viewer.css:28",
+    "selector": ".mv-root",
+    "value": "var(--mv-on-accent, #000000)"
+   },
+   {
+    "where": "viewer/viewer.css:50",
+    "selector": ".mv-root[data-theme=\"light\"]",
+    "value": "var(--mv-on-accent, #ffffff)"
+   }
+  ],
+  "--_mv-selection": [
+   {
+    "where": "viewer/viewer.css:29",
+    "selector": ".mv-root",
+    "value": "var(--mv-selection, #2f80ff)"
+   }
+  ],
+  "--_mv-shadow": [
+   {
+    "where": "viewer/viewer.css:30",
+    "selector": ".mv-root",
+    "value": "var(--mv-shadow, 0 4px 16px rgba(0, 0, 0, 0.22))"
+   }
+  ],
+  "--_mv-radius": [
+   {
+    "where": "viewer/viewer.css:31",
+    "selector": ".mv-root",
+    "value": "var(--mv-radius, 8px)"
+   }
+  ],
+  "--_mv-font": [
+   {
+    "where": "viewer/viewer.css:32",
+    "selector": ".mv-root",
+    "value": "var(--mv-font, \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif)"
+   }
+  ],
+  "--mv-axis": [
+   {
+    "where": "viewer/viewer.css:213",
+    "selector": ".mv-tool-boxaxes button[data-box-axis=\"0\"]",
+    "value": "#d9302c"
+   },
+   {
+    "where": "viewer/viewer.css:217",
+    "selector": ".mv-tool-boxaxes button[data-box-axis=\"2\"]",
+    "value": "#2a9d4b"
+   },
+   {
+    "where": "viewer/viewer.css:221",
+    "selector": ".mv-tool-boxaxes button[data-box-axis=\"1\"]",
+    "value": "#2f6fdb"
+   }
+  ],
+  "--sp-text": [
+   {
+    "where": "viewer/sheet.css:11",
+    "selector": ".sp-root",
+    "value": "#ffffff"
+   },
+   {
+    "where": "viewer/sheet.css:29",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "#1a1a1a"
+   }
+  ],
+  "--sp-muted": [
+   {
+    "where": "viewer/sheet.css:12",
+    "selector": ".sp-root",
+    "value": "rgba(255, 255, 255, 0.62)"
+   },
+   {
+    "where": "viewer/sheet.css:30",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "rgba(0, 0, 0, 0.6)"
+   }
+  ],
+  "--sp-surface": [
+   {
+    "where": "viewer/sheet.css:13",
+    "selector": ".sp-root",
+    "value": "rgba(255, 255, 255, 0.05)"
+   },
+   {
+    "where": "viewer/sheet.css:31",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "rgba(255, 255, 255, 0.7)"
+   }
+  ],
+  "--sp-solid": [
+   {
+    "where": "viewer/sheet.css:14",
+    "selector": ".sp-root",
+    "value": "#2b2b2b"
+   },
+   {
+    "where": "viewer/sheet.css:32",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "#fbfbfb"
+   }
+  ],
+  "--sp-border": [
+   {
+    "where": "viewer/sheet.css:15",
+    "selector": ".sp-root",
+    "value": "rgba(255, 255, 255, 0.1)"
+   },
+   {
+    "where": "viewer/sheet.css:33",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "rgba(0, 0, 0, 0.12)"
+   }
+  ],
+  "--sp-hover": [
+   {
+    "where": "viewer/sheet.css:16",
+    "selector": ".sp-root",
+    "value": "rgba(255, 255, 255, 0.07)"
+   },
+   {
+    "where": "viewer/sheet.css:34",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "rgba(0, 0, 0, 0.05)"
+   }
+  ],
+  "--sp-head": [
+   {
+    "where": "viewer/sheet.css:17",
+    "selector": ".sp-root",
+    "value": "#323232"
+   },
+   {
+    "where": "viewer/sheet.css:35",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "#f3f3f3"
+   }
+  ],
+  "--sp-lit": [
+   {
+    "where": "viewer/sheet.css:18",
+    "selector": ".sp-root",
+    "value": "rgba(245, 158, 11, 0.28)"
+   },
+   {
+    "where": "viewer/sheet.css:36",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "rgba(245, 158, 11, 0.22)"
+   }
+  ],
+  "--sp-lit-solid": [
+   {
+    "where": "viewer/sheet.css:19",
+    "selector": ".sp-root",
+    "value": "#5a4418"
+   },
+   {
+    "where": "viewer/sheet.css:37",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "#fdf0d2"
+   }
+  ],
+  "--sp-accent": [
+   {
+    "where": "viewer/sheet.css:20",
+    "selector": ".sp-root",
+    "value": "#e8735a"
+   },
+   {
+    "where": "viewer/sheet.css:38",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "#c24e35"
+   }
+  ],
+  "--sp-paper": [
+   {
+    "where": "viewer/sheet.css:21",
+    "selector": ".sp-root",
+    "value": "#6f6f6f"
+   },
+   {
+    "where": "viewer/sheet.css:39",
+    "selector": ".sp-root[data-theme=\"light\"]",
+    "value": "#e6e6e6"
+   }
+  ],
+  "--dw-bg": [
+   {
+    "where": "viewer/drawing.css:3",
+    "selector": ":root",
+    "value": "#1b1b1b"
+   },
+   {
+    "where": "viewer/drawing.css:12",
+    "selector": ":root[data-theme=\"light\"]",
+    "value": "#ffffff"
+   }
+  ],
+  "--dw-panel": [
+   {
+    "where": "viewer/drawing.css:4",
+    "selector": ":root",
+    "value": "rgba(32, 32, 32, 0.94)"
+   },
+   {
+    "where": "viewer/drawing.css:13",
+    "selector": ":root[data-theme=\"light\"]",
+    "value": "rgba(250, 250, 250, 0.96)"
+   }
+  ],
+  "--dw-text": [
+   {
+    "where": "viewer/drawing.css:5",
+    "selector": ":root",
+    "value": "#e8e8e8"
+   },
+   {
+    "where": "viewer/drawing.css:14",
+    "selector": ":root[data-theme=\"light\"]",
+    "value": "#1b1b1b"
+   }
+  ],
+  "--dw-muted": [
+   {
+    "where": "viewer/drawing.css:6",
+    "selector": ":root",
+    "value": "#9a9a9a"
+   },
+   {
+    "where": "viewer/drawing.css:15",
+    "selector": ":root[data-theme=\"light\"]",
+    "value": "#666666"
+   }
+  ],
+  "--dw-line": [
+   {
+    "where": "viewer/drawing.css:7",
+    "selector": ":root",
+    "value": "rgba(255, 255, 255, 0.1)"
+   },
+   {
+    "where": "viewer/drawing.css:16",
+    "selector": ":root[data-theme=\"light\"]",
+    "value": "rgba(0, 0, 0, 0.12)"
+   }
+  ],
+  "--dw-selection": [
+   {
+    "where": "viewer/drawing.css:8",
+    "selector": ":root",
+    "value": "#2f80ff"
+   }
+  ]
+ },
+ "uses": {
+  "--sp-muted": [
+   "viewer/sheet.css:92",
+   "viewer/sheet.css:114",
+   "viewer/sheet.css:116",
+   "viewer/sheet.css:119",
+   "viewer/sheet.css:120",
+   "viewer/sheet.css:124",
+   "viewer/sheet.css:125",
+   "viewer/sheet.css:136",
+   "viewer/sheet.css:140",
+   "viewer/sheet.css:143",
+   "viewer/sheet.css:150",
+   "viewer/sheet.css:153",
+   "viewer/sheet.css:155",
+   "viewer/sheet.css:157",
+   "viewer/sheet.css:158",
+   "viewer/sheet.css:172",
+   "viewer/sheet.css:174",
+   "viewer/sheet.css:175",
+   "viewer/sheet.css:182",
+   "viewer/sheet.css:183",
+   "viewer/sheet.css:184",
+   "viewer/sheet.css:185",
+   "viewer/sheet.css:189",
+   "viewer/sheet.css:192",
+   "viewer/sheet.css:199",
+   "viewer/sheet.css:237",
+   "viewer/sheet.css:257",
+   "viewer/sheet.css:263",
+   "viewer/sheet.css:297",
+   "viewer/sheet.css:306",
+   "viewer/sheet.css:323",
+   "viewer/sheet.css:329",
+   "viewer/sheet.css:338",
+   "viewer/sheet.css:340",
+   "viewer/sheet.css:343",
+   "viewer/sheet.css:354",
+   "viewer/sheet.css:356",
+   "viewer/sheet.css:382",
+   "viewer/sheet.css:388",
+   "viewer/sheet.css:390",
+   "viewer/sheet.css:391",
+   "viewer/sheet.css:392",
+   "viewer/sheet.css:398",
+   "viewer/sheet.css:400",
+   "viewer/sheet.css:404",
+   "viewer/sheet.css:409",
+   "viewer/sheet.css:414",
+   "viewer/sheet.css:416",
+   "viewer/sheet.css:422",
+   "viewer/sheet.css:429"
+  ],
+  "--sp-border": [
+   "viewer/sheet.css:48",
+   "viewer/sheet.css:91",
+   "viewer/sheet.css:100",
+   "viewer/sheet.css:109",
+   "viewer/sheet.css:112",
+   "viewer/sheet.css:117",
+   "viewer/sheet.css:135",
+   "viewer/sheet.css:138",
+   "viewer/sheet.css:143",
+   "viewer/sheet.css:148",
+   "viewer/sheet.css:152",
+   "viewer/sheet.css:159",
+   "viewer/sheet.css:168",
+   "viewer/sheet.css:173",
+   "viewer/sheet.css:180",
+   "viewer/sheet.css:187",
+   "viewer/sheet.css:203",
+   "viewer/sheet.css:235",
+   "viewer/sheet.css:239",
+   "viewer/sheet.css:247",
+   "viewer/sheet.css:252",
+   "viewer/sheet.css:255",
+   "viewer/sheet.css:257",
+   "viewer/sheet.css:259",
+   "viewer/sheet.css:278",
+   "viewer/sheet.css:279",
+   "viewer/sheet.css:282",
+   "viewer/sheet.css:288",
+   "viewer/sheet.css:315",
+   "viewer/sheet.css:322",
+   "viewer/sheet.css:323",
+   "viewer/sheet.css:327",
+   "viewer/sheet.css:330",
+   "viewer/sheet.css:333",
+   "viewer/sheet.css:338",
+   "viewer/sheet.css:342",
+   "viewer/sheet.css:347",
+   "viewer/sheet.css:385",
+   "viewer/sheet.css:395",
+   "viewer/sheet.css:399",
+   "viewer/sheet.css:403",
+   "viewer/sheet.css:408",
+   "viewer/sheet.css:422",
+   "viewer/sheet.css:428",
+   "viewer/sheet.css:430"
+  ],
+  "--sp-accent": [
+   "viewer/sheet.css:49",
+   "viewer/sheet.css:128",
+   "viewer/sheet.css:131",
+   "viewer/sheet.css:132",
+   "viewer/sheet.css:138",
+   "viewer/sheet.css:142",
+   "viewer/sheet.css:144",
+   "viewer/sheet.css:145",
+   "viewer/sheet.css:156",
+   "viewer/sheet.css:161",
+   "viewer/sheet.css:163",
+   "viewer/sheet.css:163",
+   "viewer/sheet.css:169",
+   "viewer/sheet.css:170",
+   "viewer/sheet.css:176",
+   "viewer/sheet.css:195",
+   "viewer/sheet.css:196",
+   "viewer/sheet.css:245",
+   "viewer/sheet.css:245",
+   "viewer/sheet.css:254",
+   "viewer/sheet.css:266",
+   "viewer/sheet.css:267",
+   "viewer/sheet.css:268",
+   "viewer/sheet.css:269",
+   "viewer/sheet.css:273",
+   "viewer/sheet.css:274",
+   "viewer/sheet.css:316",
+   "viewer/sheet.css:319",
+   "viewer/sheet.css:360",
+   "viewer/sheet.css:360",
+   "viewer/sheet.css:362",
+   "viewer/sheet.css:363",
+   "viewer/sheet.css:369",
+   "viewer/sheet.css:396",
+   "viewer/sheet.css:405",
+   "viewer/sheet.css:405",
+   "viewer/sheet.css:413",
+   "viewer/sheet.css:417",
+   "viewer/sheet.css:419",
+   "viewer/sheet.css:419",
+   "viewer/sheet.css:423",
+   "viewer/sheet.css:423",
+   "viewer/sheet.css:425",
+   "viewer/sheet.css:426"
+  ],
+  "--sp-solid": [
+   "viewer/sheet.css:88",
+   "viewer/sheet.css:89",
+   "viewer/sheet.css:91",
+   "viewer/sheet.css:109",
+   "viewer/sheet.css:138",
+   "viewer/sheet.css:145",
+   "viewer/sheet.css:148",
+   "viewer/sheet.css:173",
+   "viewer/sheet.css:180",
+   "viewer/sheet.css:252",
+   "viewer/sheet.css:259",
+   "viewer/sheet.css:322",
+   "viewer/sheet.css:327",
+   "viewer/sheet.css:338",
+   "viewer/sheet.css:385",
+   "viewer/sheet.css:395",
+   "viewer/sheet.css:408",
+   "viewer/sheet.css:422",
+   "viewer/sheet.css:428"
+  ],
+  "--_mv-border": [
+   "viewer/viewer.css:89",
+   "viewer/viewer.css:144",
+   "viewer/viewer.css:175",
+   "viewer/viewer.css:183",
+   "viewer/viewer.css:205",
+   "viewer/viewer.css:286",
+   "viewer/viewer.css:340",
+   "viewer/viewer.css:349",
+   "viewer/viewer.css:384",
+   "viewer/viewer.css:400",
+   "viewer/viewer.css:505",
+   "viewer/viewer.css:548",
+   "viewer/viewer.css:585",
+   "viewer/viewer.css:596",
+   "viewer/viewer.css:656"
+  ],
+  "--sp-hover": [
+   "viewer/sheet.css:118",
+   "viewer/sheet.css:122",
+   "viewer/sheet.css:137",
+   "viewer/sheet.css:207",
+   "viewer/sheet.css:261",
+   "viewer/sheet.css:283",
+   "viewer/sheet.css:296",
+   "viewer/sheet.css:305",
+   "viewer/sheet.css:305",
+   "viewer/sheet.css:325",
+   "viewer/sheet.css:361",
+   "viewer/sheet.css:382"
+  ],
+  "--sp-surface": [
+   "viewer/sheet.css:100",
+   "viewer/sheet.css:105",
+   "viewer/sheet.css:152",
+   "viewer/sheet.css:159",
+   "viewer/sheet.css:168",
+   "viewer/sheet.css:203",
+   "viewer/sheet.css:239",
+   "viewer/sheet.css:333",
+   "viewer/sheet.css:347",
+   "viewer/sheet.css:399",
+   "viewer/sheet.css:403",
+   "viewer/sheet.css:432"
+  ],
+  "--_mv-accent": [
+   "viewer/viewer.css:133",
+   "viewer/viewer.css:153",
+   "viewer/viewer.css:315",
+   "viewer/viewer.css:321",
+   "viewer/viewer.css:420",
+   "viewer/viewer.css:443",
+   "viewer/viewer.css:482",
+   "viewer/viewer.css:533",
+   "viewer/src/viewer.js:1630",
+   "viewer/src/viewer.js:3049",
+   "viewer/src/viewer.js:3139"
+  ],
+  "--_mv-muted": [
+   "viewer/viewer.css:96",
+   "viewer/viewer.css:374",
+   "viewer/viewer.css:455",
+   "viewer/viewer.css:459",
+   "viewer/viewer.css:464",
+   "viewer/viewer.css:578",
+   "viewer/viewer.css:623",
+   "viewer/viewer.css:644",
+   "viewer/viewer.css:702",
+   "viewer/viewer.css:714",
+   "viewer/viewer.css:769"
+  ],
+  "--_mv-surface": [
+   "viewer/viewer.css:88",
+   "viewer/viewer.css:285",
+   "viewer/viewer.css:339",
+   "viewer/viewer.css:402",
+   "viewer/viewer.css:409",
+   "viewer/viewer.css:504",
+   "viewer/viewer.css:547",
+   "viewer/viewer.css:595"
+  ],
+  "--_mv-hover": [
+   "viewer/viewer.css:129",
+   "viewer/viewer.css:307",
+   "viewer/viewer.css:358",
+   "viewer/viewer.css:438",
+   "viewer/viewer.css:524",
+   "viewer/viewer.css:573",
+   "viewer/viewer.css:690"
+  ],
+  "--_mv-text": [
+   "viewer/viewer.css:91",
+   "viewer/viewer.css:301",
+   "viewer/viewer.css:342",
+   "viewer/viewer.css:410",
+   "viewer/viewer.css:507",
+   "viewer/viewer.css:550",
+   "viewer/viewer.css:597"
+  ],
+  "--sp-head": [
+   "viewer/sheet.css:117",
+   "viewer/sheet.css:278",
+   "viewer/sheet.css:279",
+   "viewer/sheet.css:304",
+   "viewer/sheet.css:305",
+   "viewer/sheet.css:386"
+  ],
+  "--sp-text": [
+   "viewer/sheet.css:24",
+   "viewer/sheet.css:137",
+   "viewer/sheet.css:138",
+   "viewer/sheet.css:144",
+   "viewer/sheet.css:361",
+   "viewer/sheet.css:389"
+  ],
+  "--_mv-font": [
+   "viewer/viewer.css:92",
+   "viewer/viewer.css:343",
+   "viewer/viewer.css:508",
+   "viewer/viewer.css:551",
+   "viewer/viewer.css:598"
+  ],
+  "--_mv-shadow": [
+   "viewer/viewer.css:90",
+   "viewer/viewer.css:287",
+   "viewer/viewer.css:341",
+   "viewer/viewer.css:506",
+   "viewer/viewer.css:549"
+  ],
+  "--dw-line": [
+   "viewer/drawing.css:51",
+   "viewer/drawing.css:73",
+   "viewer/drawing.css:93",
+   "viewer/drawing.css:102",
+   "viewer/drawing.css:133"
+  ],
+  "--_mv-radius": [
+   "viewer/viewer.css:87",
+   "viewer/viewer.css:284",
+   "viewer/viewer.css:338",
+   "viewer/viewer.css:546"
+  ],
+  "--dw-muted": [
+   "viewer/drawing.css:56",
+   "viewer/drawing.css:124",
+   "viewer/drawing.css:138",
+   "viewer/drawing.css:146"
+  ],
+  "--dw-text": [
+   "viewer/drawing.css:24",
+   "viewer/drawing.css:49",
+   "viewer/drawing.css:59",
+   "viewer/drawing.css:143"
+  ],
+  "--_mv-on-accent": [
+   "viewer/viewer.css:134",
+   "viewer/viewer.css:316",
+   "viewer/viewer.css:486"
+  ],
+  "--mv-axis": [
+   "viewer/viewer.css:225",
+   "viewer/viewer.css:229",
+   "viewer/viewer.css:230"
+  ],
+  "--sp-table-h": [
+   "viewer/sheet.css:59",
+   "viewer/sheet.css:77",
+   "viewer/src/sheet/sheet-page.js:2852"
+  ],
+  "--_mv-scroll": [
+   "viewer/viewer.css:762",
+   "viewer/viewer.css:775"
+  ],
+  "--dw-bg": [
+   "viewer/drawing.css:23",
+   "viewer/drawing.css:60"
+  ],
+  "--dw-panel": [
+   "viewer/drawing.css:50",
+   "viewer/drawing.css:72"
+  ],
+  "--mv-accent": [
+   "viewer/viewer.css:27",
+   "viewer/viewer.css:49"
+  ],
+  "--mv-border": [
+   "viewer/viewer.css:22",
+   "viewer/viewer.css:44"
+  ],
+  "--mv-hover": [
+   "viewer/viewer.css:25",
+   "viewer/viewer.css:47"
+  ],
+  "--mv-muted": [
+   "viewer/viewer.css:24",
+   "viewer/viewer.css:46"
+  ],
+  "--mv-on-accent": [
+   "viewer/viewer.css:28",
+   "viewer/viewer.css:50"
+  ],
+  "--mv-scroll": [
+   "viewer/viewer.css:26",
+   "viewer/viewer.css:48"
+  ],
+  "--mv-surface": [
+   "viewer/viewer.css:21",
+   "viewer/viewer.css:43"
+  ],
+  "--mv-text": [
+   "viewer/viewer.css:23",
+   "viewer/viewer.css:45"
+  ],
+  "--sp-lit": [
+   "viewer/sheet.css:198",
+   "viewer/sheet.css:284"
+  ],
+  "--sp-model-fr": [
+   "viewer/sheet.css:62",
+   "viewer/src/sheet/sheet-page.js:2856"
+  ],
+  "--sp-sheet-fr": [
+   "viewer/sheet.css:62",
+   "viewer/src/sheet/sheet-page.js:2855"
+  ],
+  "--_mv-selection": [
+   "viewer/src/viewer.js:248"
+  ],
+  "--dw-selection": [
+   "viewer/src/drawing-page.js:272"
+  ],
+  "--mv-font": [
+   "viewer/viewer.css:32"
+  ],
+  "--mv-radius": [
+   "viewer/viewer.css:31"
+  ],
+  "--mv-selection": [
+   "viewer/viewer.css:29"
+  ],
+  "--mv-shadow": [
+   "viewer/viewer.css:30"
+  ],
+  "--sp-lit-solid": [
+   "viewer/sheet.css:387"
+  ],
+  "--sp-paper": [
+   "viewer/sheet.css:213"
+  ]
+ },
+ "important": [
+  "viewer/viewer.css:54",
+  "viewer/viewer.css:63",
+  "viewer/viewer.css:167",
+  "viewer/sheet.css:41",
+  "viewer/sheet.css:317"
+ ],
+ "scripts": {
+  "viewer/src/annotation-view.js": {
+   "colours": [
+    {
+     "value": "#ff7a1a",
+     "where": "viewer/src/annotation-view.js:45"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/annotation-view.js:272"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/annotation-view.js:432"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/annotation-view.js:631"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/annotation-view.js:663"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/annotation-view.js:680"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/annotation-view.js:710"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/annotation-view.js:644"
+    }
+   ],
+   "reads": [],
+   "inline": []
+  },
+  "viewer/src/context-menu.js": {
+   "colours": [],
+   "reads": [],
+   "inline": [
+    "viewer/src/context-menu.js:61",
+    "viewer/src/context-menu.js:62"
+   ]
+  },
+  "viewer/src/drawing-page.js": {
+   "colours": [
+    {
+     "value": "#2f80ff",
+     "where": "viewer/src/drawing-page.js:272"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/drawing-page.js:96"
+    },
+    {
+     "value": "#1b1b1b",
+     "where": "viewer/src/drawing-page.js:96"
+    }
+   ],
+   "reads": [
+    "--dw-selection"
+   ],
+   "inline": [
+    "viewer/src/drawing-page.js:137",
+    "viewer/src/drawing-page.js:138"
+   ]
+  },
+  "viewer/src/engine/colour.js": {
+   "colours": [
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/engine/colour.js:12"
+    },
+    {
+     "value": "#000000",
+     "where": "viewer/src/engine/colour.js:18"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/engine/colour.js:21"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/engine/colour.js:24"
+    }
+   ],
+   "reads": [],
+   "inline": []
+  },
+  "viewer/src/engine/index.js": {
+   "colours": [
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/engine/index.js:213"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/engine/index.js:215"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/engine/index.js:217"
+    },
+    {
+     "value": "#8c8c8c",
+     "where": "viewer/src/engine/index.js:217"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/engine/index.js:218"
+    }
+   ],
+   "reads": [],
+   "inline": []
+  },
+  "viewer/src/gizmo.js": {
+   "colours": [
+    {
+     "value": "#d9302c",
+     "where": "viewer/src/gizmo.js:83"
+    },
+    {
+     "value": "#2f6fdb",
+     "where": "viewer/src/gizmo.js:83"
+    },
+    {
+     "value": "#2a9d4b",
+     "where": "viewer/src/gizmo.js:83"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/gizmo.js:166"
+    },
+    {
+     "value": "#e8735a",
+     "where": "viewer/src/gizmo.js:174"
+    },
+    {
+     "value": "#e8735a",
+     "where": "viewer/src/gizmo.js:201"
+    },
+    {
+     "value": "#ffffff",
+     "where": "viewer/src/gizmo.js:338"
+    },
+    {
+     "value": "#e8735a",
+     "where": "viewer/src/gizmo.js:356"
+    }
+   ],
+   "reads": [],
+   "inline": []
+  },
+  "viewer/src/sheet/sheet-page.js": {
+   "colours": [
+    {
+     "value": "#f59e0b",
+     "where": "viewer/src/sheet/sheet-page.js:92"
+    },
+    {
+     "value": "#16a34a",
+     "where": "viewer/src/sheet/sheet-page.js:93"
+    },
+    {
+     "value": "#dc2626",
+     "where": "viewer/src/sheet/sheet-page.js:103"
+    },
+    {
+     "value": "#9ca3af",
+     "where": "viewer/src/sheet/sheet-page.js:1891"
+    },
+    {
+     "value": "#f3f3f3",
+     "where": "viewer/src/sheet/sheet-page.js:3019"
+    },
+    {
+     "value": "#202020",
+     "where": "viewer/src/sheet/sheet-page.js:3019"
+    }
+   ],
+   "reads": [
+    "--sp-table-h",
+    "--sp-sheet-fr",
+    "--sp-model-fr"
+   ],
+   "inline": [
+    "viewer/src/sheet/sheet-page.js:118",
+    "viewer/src/sheet/sheet-page.js:121",
+    "viewer/src/sheet/sheet-page.js:140",
+    "viewer/src/sheet/sheet-page.js:286",
+    "viewer/src/sheet/sheet-page.js:2627",
+    "viewer/src/sheet/sheet-page.js:2628",
+    "viewer/src/sheet/sheet-page.js:2852",
+    "viewer/src/sheet/sheet-page.js:2855",
+    "viewer/src/sheet/sheet-page.js:2856",
+    "viewer/src/sheet/sheet-page.js:2910",
+    "viewer/src/sheet/sheet-page.js:2911",
+    "viewer/src/sheet/sheet-page.js:3019"
+   ]
+  },
+  "viewer/src/sheet/sheet-view.js": {
+   "colours": [],
+   "reads": [],
+   "inline": [
+    "viewer/src/sheet/sheet-view.js:97",
+    "viewer/src/sheet/sheet-view.js:218",
+    "viewer/src/sheet/sheet-view.js:219",
+    "viewer/src/sheet/sheet-view.js:251",
+    "viewer/src/sheet/sheet-view.js:252",
+    "viewer/src/sheet/sheet-view.js:253",
+    "viewer/src/sheet/sheet-view.js:254"
+   ]
+  },
+  "viewer/src/sheet/table.js": {
+   "colours": [
+    {
+     "value": "#4e79a7",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#e15759",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#76b7b2",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#b07aa1",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#9c755f",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#ff9da7",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#17becf",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#d62728",
+     "where": "viewer/src/sheet/table.js:38"
+    },
+    {
+     "value": "#9467bd",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#e377c2",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#1f3b73",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#bcbd22",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#8c564b",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#aec7e8",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#ff9896",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#c5b0d5",
+     "where": "viewer/src/sheet/table.js:39"
+    },
+    {
+     "value": "#7f7f7f",
+     "where": "viewer/src/sheet/table.js:40"
+    },
+    {
+     "value": "#9edae5",
+     "where": "viewer/src/sheet/table.js:40"
+    },
+    {
+     "value": "#843c39",
+     "where": "viewer/src/sheet/table.js:40"
+    },
+    {
+     "value": "#7b4173",
+     "where": "viewer/src/sheet/table.js:40"
+    },
+    {
+     "value": "#5254a3",
+     "where": "viewer/src/sheet/table.js:40"
+    },
+    {
+     "value": "#bd9e39",
+     "where": "viewer/src/sheet/table.js:40"
+    },
+    {
+     "value": "#ad494a",
+     "where": "viewer/src/sheet/table.js:40"
+    },
+    {
+     "value": "#6b6ecf",
+     "where": "viewer/src/sheet/table.js:40"
+    }
+   ],
+   "reads": [],
+   "inline": [
+    "viewer/src/sheet/table.js:400",
+    "viewer/src/sheet/table.js:407",
+    "viewer/src/sheet/table.js:461",
+    "viewer/src/sheet/table.js:469",
+    "viewer/src/sheet/table.js:483",
+    "viewer/src/sheet/table.js:495",
+    "viewer/src/sheet/table.js:495",
+    "viewer/src/sheet/table.js:507",
+    "viewer/src/sheet/table.js:507",
+    "viewer/src/sheet/table.js:435",
+    "viewer/src/sheet/table.js:466",
+    "viewer/src/sheet/table.js:513",
+    "viewer/src/sheet/table.js:704",
+    "viewer/src/sheet/table.js:705",
+    "viewer/src/sheet/table.js:879",
+    "viewer/src/sheet/table.js:880",
+    "viewer/src/sheet/table.js:934",
+    "viewer/src/sheet/table.js:1031"
+   ]
+  },
+  "viewer/src/sheet/xlsx.js": {
+   "colours": [],
+   "reads": [],
+   "inline": [
+    "viewer/src/sheet/xlsx.js:170",
+    "viewer/src/sheet/xlsx.js:171",
+    "viewer/src/sheet/xlsx.js:171",
+    "viewer/src/sheet/xlsx.js:172",
+    "viewer/src/sheet/xlsx.js:172"
+   ]
+  },
+  "viewer/src/viewer.js": {
+   "colours": [
+    {
+     "value": "#2f80ff",
+     "where": "viewer/src/viewer.js:248"
+    },
+    {
+     "value": "#2563eb",
+     "where": "viewer/src/viewer.js:1409"
+    },
+    {
+     "value": "#06b6d4",
+     "where": "viewer/src/viewer.js:1423"
+    },
+    {
+     "value": "#b4b9c2",
+     "where": "viewer/src/viewer.js:1463"
+    },
+    {
+     "value": "#e8735a",
+     "where": "viewer/src/viewer.js:1630"
+    },
+    {
+     "value": "#e8735a",
+     "where": "viewer/src/viewer.js:3049"
+    },
+    {
+     "value": "#e8735a",
+     "where": "viewer/src/viewer.js:3139"
+    }
+   ],
+   "reads": [
+    "--_mv-selection",
+    "--_mv-accent",
+    "--_mv-accent",
+    "--_mv-accent"
+   ],
+   "inline": [
+    "viewer/src/viewer.js:397",
+    "viewer/src/viewer.js:3062",
+    "viewer/src/viewer.js:3064",
+    "viewer/src/viewer.js:3065"
+   ]
+  }
+ },
+ "xaml": {
+  "app/App.xaml": {
+   "theme": {
+    "CardBackgroundFillColorDefaultBrush": [
+     "app/App.xaml:18"
+    ],
+    "CardStrokeColorDefaultBrush": [
+     "app/App.xaml:19"
+    ]
+   },
+   "styles": {},
+   "fixedColours": [],
+   "fontSize": {},
+   "radius": {},
+   "spacing": {},
+   "glyphs": {}
+  },
+  "app/MainWindow.xaml": {
+   "theme": {
+    "SystemAccentColor": [
+     "app/MainWindow.xaml:94"
+    ],
+    "TextOnAccentFillColorPrimaryBrush": [
+     "app/MainWindow.xaml:98",
+     "app/MainWindow.xaml:101",
+     "app/MainWindow.xaml:106"
+    ]
+   },
+   "styles": {},
+   "fixedColours": [],
+   "fontSize": {
+    "12": [
+     "app/MainWindow.xaml:105"
+    ],
+    "16": [
+     "app/MainWindow.xaml:97"
+    ]
+   },
+   "radius": {
+    "8": [
+     "app/MainWindow.xaml:87"
+    ]
+   },
+   "spacing": {
+    "0": [
+     "app/MainWindow.xaml:86"
+    ],
+    "6": [
+     "app/MainWindow.xaml:104"
+    ],
+    "10": [
+     "app/MainWindow.xaml:88"
+    ],
+    "14": [
+     "app/MainWindow.xaml:86",
+     "app/MainWindow.xaml:96"
+    ],
+    "16": [
+     "app/MainWindow.xaml:88"
+    ],
+    "24": [
+     "app/MainWindow.xaml:86",
+     "app/MainWindow.xaml:86"
+    ]
+   },
+   "glyphs": {
+    "&#xF158;": [
+     "app/MainWindow.xaml:45"
+    ],
+    "&#xE81E;": [
+     "app/MainWindow.xaml:51"
+    ],
+    "&#xE8A5;": [
+     "app/MainWindow.xaml:57"
+    ],
+    "&#xE946;": [
+     "app/MainWindow.xaml:66"
+    ],
+    "&#xE777;": [
+     "app/MainWindow.xaml:97"
+    ],
+    "&#xE711;": [
+     "app/MainWindow.xaml:105"
+    ]
+   }
+  },
+  "app/Views/AboutPage.xaml": {
+   "theme": {
+    "TextFillColorSecondaryBrush": [
+     "app/Views/AboutPage.xaml:19"
+    ]
+   },
+   "styles": {
+    "TitleTextBlockStyle": [
+     "app/Views/AboutPage.xaml:11"
+    ]
+   },
+   "fixedColours": [],
+   "fontSize": {},
+   "radius": {},
+   "spacing": {
+    "14": [
+     "app/Views/AboutPage.xaml:10"
+    ],
+    "16": [
+     "app/Views/AboutPage.xaml:9"
+    ],
+    "20": [
+     "app/Views/AboutPage.xaml:9"
+    ],
+    "28": [
+     "app/Views/AboutPage.xaml:9",
+     "app/Views/AboutPage.xaml:9"
+    ]
+   },
+   "glyphs": {
+    "&#xE8EC;": [
+     "app/Views/AboutPage.xaml:17"
+    ],
+    "&#xE774;": [
+     "app/Views/AboutPage.xaml:25"
+    ],
+    "&#xE8A5;": [
+     "app/Views/AboutPage.xaml:32"
+    ]
+   }
+  },
+  "app/Views/DwgPage.xaml": {
+   "theme": {
+    "TextFillColorSecondaryBrush": [
+     "app/Views/DwgPage.xaml:53",
+     "app/Views/DwgPage.xaml:71",
+     "app/Views/DwgPage.xaml:90"
+    ],
+    "CardStrokeColorDefaultBrush": [
+     "app/Views/DwgPage.xaml:60"
+    ],
+    "LayerFillColorDefaultBrush": [
+     "app/Views/DwgPage.xaml:61"
+    ],
+    "TextFillColorTertiaryBrush": [
+     "app/Views/DwgPage.xaml:67"
+    ]
+   },
+   "styles": {
+    "AccentButtonStyle": [
+     "app/Views/DwgPage.xaml:30"
+    ],
+    "SubtitleTextBlockStyle": [
+     "app/Views/DwgPage.xaml:68",
+     "app/Views/DwgPage.xaml:88"
+    ],
+    "CardBorderStyle": [
+     "app/Views/DwgPage.xaml:78"
+    ],
+    "BodyStrongTextBlockStyle": [
+     "app/Views/DwgPage.xaml:86"
+    ]
+   },
+   "fixedColours": [],
+   "fontSize": {
+    "14": [
+     "app/Views/DwgPage.xaml:33",
+     "app/Views/DwgPage.xaml:40",
+     "app/Views/DwgPage.xaml:47"
+    ],
+    "40": [
+     "app/Views/DwgPage.xaml:66"
+    ]
+   },
+   "radius": {
+    "8": [
+     "app/Views/DwgPage.xaml:59"
+    ]
+   },
+   "spacing": {
+    "0": [
+     "app/Views/DwgPage.xaml:77",
+     "app/Views/DwgPage.xaml:77",
+     "app/Views/DwgPage.xaml:77",
+     "app/Views/DwgPage.xaml:78",
+     "app/Views/DwgPage.xaml:92"
+    ],
+    "2": [
+     "app/Views/DwgPage.xaml:84"
+    ],
+    "4": [
+     "app/Views/DwgPage.xaml:51",
+     "app/Views/DwgPage.xaml:93"
+    ],
+    "8": [
+     "app/Views/DwgPage.xaml:13",
+     "app/Views/DwgPage.xaml:13",
+     "app/Views/DwgPage.xaml:32",
+     "app/Views/DwgPage.xaml:39",
+     "app/Views/DwgPage.xaml:46",
+     "app/Views/DwgPage.xaml:65",
+     "app/Views/DwgPage.xaml:77",
+     "app/Views/DwgPage.xaml:92",
+     "app/Views/DwgPage.xaml:92"
+    ],
+    "10": [
+     "app/Views/DwgPage.xaml:84"
+    ],
+    "12": [
+     "app/Views/DwgPage.xaml:23",
+     "app/Views/DwgPage.xaml:92"
+    ],
+    "14": [
+     "app/Views/DwgPage.xaml:84"
+    ],
+    "16": [
+     "app/Views/DwgPage.xaml:13",
+     "app/Views/DwgPage.xaml:13",
+     "app/Views/DwgPage.xaml:13",
+     "app/Views/DwgPage.xaml:84",
+     "app/Views/DwgPage.xaml:84"
+    ]
+   },
+   "glyphs": {
+    "&#xE8E5;": [
+     "app/Views/DwgPage.xaml:33"
+    ],
+    "&#xE9A6;": [
+     "app/Views/DwgPage.xaml:40"
+    ],
+    "&#xE711;": [
+     "app/Views/DwgPage.xaml:47"
+    ],
+    "&#xE81E;": [
+     "app/Views/DwgPage.xaml:66"
+    ]
+   }
+  },
+  "app/Views/ModelPage.xaml": {
+   "theme": {
+    "TextFillColorSecondaryBrush": [
+     "app/Views/ModelPage.xaml:51",
+     "app/Views/ModelPage.xaml:71"
+    ],
+    "CardStrokeColorDefaultBrush": [
+     "app/Views/ModelPage.xaml:60"
+    ],
+    "LayerFillColorDefaultBrush": [
+     "app/Views/ModelPage.xaml:61"
+    ],
+    "TextFillColorTertiaryBrush": [
+     "app/Views/ModelPage.xaml:67"
+    ]
+   },
+   "styles": {
+    "AccentButtonStyle": [
+     "app/Views/ModelPage.xaml:26"
+    ],
+    "SubtitleTextBlockStyle": [
+     "app/Views/ModelPage.xaml:68"
+    ]
+   },
+   "fixedColours": [],
+   "fontSize": {
+    "14": [
+     "app/Views/ModelPage.xaml:29",
+     "app/Views/ModelPage.xaml:37",
+     "app/Views/ModelPage.xaml:45"
+    ],
+    "40": [
+     "app/Views/ModelPage.xaml:66"
+    ]
+   },
+   "radius": {
+    "8": [
+     "app/Views/ModelPage.xaml:59"
+    ]
+   },
+   "spacing": {
+    "4": [
+     "app/Views/ModelPage.xaml:49"
+    ],
+    "8": [
+     "app/Views/ModelPage.xaml:12",
+     "app/Views/ModelPage.xaml:12",
+     "app/Views/ModelPage.xaml:28",
+     "app/Views/ModelPage.xaml:36",
+     "app/Views/ModelPage.xaml:44",
+     "app/Views/ModelPage.xaml:65"
+    ],
+    "12": [
+     "app/Views/ModelPage.xaml:19"
+    ],
+    "16": [
+     "app/Views/ModelPage.xaml:12",
+     "app/Views/ModelPage.xaml:12",
+     "app/Views/ModelPage.xaml:12"
+    ]
+   },
+   "glyphs": {
+    "&#xE8E5;": [
+     "app/Views/ModelPage.xaml:29"
+    ],
+    "&#xE9A6;": [
+     "app/Views/ModelPage.xaml:37"
+    ],
+    "&#xE711;": [
+     "app/Views/ModelPage.xaml:45"
+    ],
+    "&#xF158;": [
+     "app/Views/ModelPage.xaml:66"
+    ]
+   }
+  },
+  "app/Views/ModelViewer.xaml": {
+   "theme": {
+    "TextFillColorSecondaryBrush": [
+     "app/Views/ModelViewer.xaml:23"
+    ]
+   },
+   "styles": {},
+   "fixedColours": [],
+   "fontSize": {},
+   "radius": {},
+   "spacing": {
+    "24": [
+     "app/Views/ModelViewer.xaml:17"
+    ]
+   },
+   "glyphs": {}
+  },
+  "app/Views/SettingsPage.xaml": {
+   "theme": {
+    "TextFillColorSecondaryBrush": [
+     "app/Views/SettingsPage.xaml:70"
+    ]
+   },
+   "styles": {
+    "TitleTextBlockStyle": [
+     "app/Views/SettingsPage.xaml:11"
+    ]
+   },
+   "fixedColours": [],
+   "fontSize": {},
+   "radius": {},
+   "spacing": {
+    "12": [
+     "app/Views/SettingsPage.xaml:53",
+     "app/Views/SettingsPage.xaml:68"
+    ],
+    "14": [
+     "app/Views/SettingsPage.xaml:10"
+    ],
+    "16": [
+     "app/Views/SettingsPage.xaml:9"
+    ],
+    "20": [
+     "app/Views/SettingsPage.xaml:9"
+    ],
+    "28": [
+     "app/Views/SettingsPage.xaml:9",
+     "app/Views/SettingsPage.xaml:9"
+    ]
+   },
+   "glyphs": {
+    "&#xE774;": [
+     "app/Views/SettingsPage.xaml:16"
+    ],
+    "&#xE790;": [
+     "app/Views/SettingsPage.xaml:28"
+    ],
+    "&#xE80F;": [
+     "app/Views/SettingsPage.xaml:41"
+    ],
+    "&#xE81E;": [
+     "app/Views/SettingsPage.xaml:51"
+    ],
+    "&#xE777;": [
+     "app/Views/SettingsPage.xaml:66"
+    ],
+    "&#xE9D9;": [
+     "app/Views/SettingsPage.xaml:81"
+    ]
+   }
+  },
+  "app/Views/SheetPage.xaml": {
+   "theme": {
+    "TextFillColorSecondaryBrush": [
+     "app/Views/SheetPage.xaml:63",
+     "app/Views/SheetPage.xaml:109"
+    ],
+    "CardStrokeColorDefaultBrush": [
+     "app/Views/SheetPage.xaml:98"
+    ],
+    "LayerFillColorDefaultBrush": [
+     "app/Views/SheetPage.xaml:99"
+    ],
+    "TextFillColorTertiaryBrush": [
+     "app/Views/SheetPage.xaml:105"
+    ]
+   },
+   "styles": {
+    "AccentButtonStyle": [
+     "app/Views/SheetPage.xaml:29"
+    ],
+    "SubtitleTextBlockStyle": [
+     "app/Views/SheetPage.xaml:106"
+    ]
+   },
+   "fixedColours": [],
+   "fontSize": {
+    "14": [
+     "app/Views/SheetPage.xaml:33",
+     "app/Views/SheetPage.xaml:41",
+     "app/Views/SheetPage.xaml:49",
+     "app/Views/SheetPage.xaml:75",
+     "app/Views/SheetPage.xaml:82",
+     "app/Views/SheetPage.xaml:89"
+    ],
+    "40": [
+     "app/Views/SheetPage.xaml:104"
+    ]
+   },
+   "radius": {
+    "8": [
+     "app/Views/SheetPage.xaml:97"
+    ]
+   },
+   "spacing": {
+    "4": [
+     "app/Views/SheetPage.xaml:61",
+     "app/Views/SheetPage.xaml:71"
+    ],
+    "6": [
+     "app/Views/SheetPage.xaml:74",
+     "app/Views/SheetPage.xaml:81",
+     "app/Views/SheetPage.xaml:88"
+    ],
+    "8": [
+     "app/Views/SheetPage.xaml:12",
+     "app/Views/SheetPage.xaml:12",
+     "app/Views/SheetPage.xaml:32",
+     "app/Views/SheetPage.xaml:40",
+     "app/Views/SheetPage.xaml:48",
+     "app/Views/SheetPage.xaml:103"
+    ],
+    "12": [
+     "app/Views/SheetPage.xaml:20"
+    ],
+    "16": [
+     "app/Views/SheetPage.xaml:12",
+     "app/Views/SheetPage.xaml:12",
+     "app/Views/SheetPage.xaml:12"
+    ]
+   },
+   "glyphs": {
+    "&#xE8A5;": [
+     "app/Views/SheetPage.xaml:33",
+     "app/Views/SheetPage.xaml:75",
+     "app/Views/SheetPage.xaml:104"
+    ],
+    "&#xF158;": [
+     "app/Views/SheetPage.xaml:41",
+     "app/Views/SheetPage.xaml:82"
+    ],
+    "&#xE711;": [
+     "app/Views/SheetPage.xaml:49"
+    ],
+    "&#xE8FD;": [
+     "app/Views/SheetPage.xaml:89"
+    ]
+   }
+  }
+ },
+ "codeBrushes": [
+  "app/Views/DwgPage.xaml.cs:244"
+ ],
+ "icons": [
+  {
+   "where": "viewer/src/drawing-page.js:43",
+   "grid": "0 0 24 24",
+   "size": 16,
+   "stroke": "1.8"
+  },
+  {
+   "where": "viewer/src/markup.js:8",
+   "grid": "0 0 24 24",
+   "size": 18,
+   "stroke": "filled"
+  },
+  {
+   "where": "viewer/src/markup.js:11",
+   "grid": "0 0 24 24",
+   "size": 18,
+   "stroke": "1.6"
+  },
+  {
+   "where": "viewer/src/markup.js:37",
+   "grid": "0 0 16 16",
+   "size": 16,
+   "stroke": "1.3"
+  },
+  {
+   "where": "viewer/src/markup.js:39",
+   "grid": "0 0 16 16",
+   "size": 16,
+   "stroke": "1.3"
+  },
+  {
+   "where": "viewer/src/markup.js:40",
+   "grid": "0 0 16 16",
+   "size": 16,
+   "stroke": "1.3"
+  },
+  {
+   "where": "viewer/src/sheet/table.js:173",
+   "grid": "0 0 16 16",
+   "size": 14,
+   "stroke": "1.2"
+  },
+  {
+   "where": "viewer/src/sheet/table.js:174",
+   "grid": "0 0 16 16",
+   "size": 14,
+   "stroke": "1.2/1.4"
+  },
+  {
+   "where": "viewer/src/sheet/table.js:176",
+   "grid": "0 0 16 16",
+   "size": 11,
+   "stroke": "1.3"
+  },
+  {
+   "where": "viewer/src/sheet/table.js:178",
+   "grid": "0 0 16 16",
+   "size": 10,
+   "stroke": "1.6"
+  },
+  {
+   "where": "viewer/src/sheet/table.js:182",
+   "grid": "0 0 16 16",
+   "size": 11,
+   "stroke": "filled"
+  },
+  {
+   "where": "viewer/src/sheet/table.js:185",
+   "grid": "0 0 16 16",
+   "size": 15,
+   "stroke": "filled"
+  }
+ ],
+ "glyphs": {
+  "✕ close": [
+   "viewer/src/drawing-page.js:341"
+  ],
+  "&#x2715; close": [
+   "viewer/src/markup.js:69"
+  ],
+  "▾ open": [
+   "viewer/src/sheet/props-panel.js:77"
+  ],
+  "▸ closed": [
+   "viewer/src/sheet/props-panel.js:77"
+  ],
+  "⠿ drag grip": [
+   "viewer/src/sheet/props-panel.js:83",
+   "viewer/src/sheet/table.js:573"
+  ],
+  "× close": [
+   "viewer/src/sheet/sheet-page.js:176",
+   "viewer/src/sheet/sheet-page.js:1148",
+   "viewer/src/sheet/sheet-page.js:1312",
+   "viewer/src/sheet/sheet-page.js:1343",
+   "viewer/src/sheet/sheet-page.js:1728"
+  ],
+  "✓ done": [
+   "viewer/src/sheet/sheet-page.js:1155",
+   "viewer/src/sheet/sheet-page.js:1720",
+   "viewer/src/sheet/sheet-page.js:2620",
+   "viewer/src/sheet/table.js:462"
+  ],
+  "✗ failed": [
+   "viewer/src/sheet/sheet-page.js:1718"
+  ],
+  "↑ move": [
+   "viewer/src/sheet/sheet-page.js:2129"
+  ],
+  "↓ move": [
+   "viewer/src/sheet/sheet-page.js:2130"
+  ],
+  "Σ sum": [
+   "viewer/src/sheet/table.js:180"
+  ],
+  "▼ sorted": [
+   "viewer/src/sheet/table.js:437"
+  ],
+  "▲ sorted": [
+   "viewer/src/sheet/table.js:437"
+  ],
+  "ƒ format": [
+   "viewer/src/sheet/table.js:438"
+  ],
+  "⇄ classified": [
+   "viewer/src/sheet/table.js:453"
+  ],
+  "⌄ open": [
+   "viewer/src/sheet/table.js:484"
+  ],
+  "› closed": [
+   "viewer/src/sheet/table.js:484"
+  ]
+ }
+}
