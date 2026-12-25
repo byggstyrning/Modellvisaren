@@ -6,6 +6,7 @@ Nothing here is built yet. Numbers come from [INVENTORY.md](INVENTORY.md)
 
 Three pictures, today beside proposed, in `.orchestrator/design-system/pictures/trial/` in the main checkout:
 `viewer-filter-dark.png`, `qto-dialog-dark.png`, `accent-light.png`. They are the real pages with trial CSS on top.
+Everything as it looks today, 250 pictures: `../INDEX.md` beside that folder; start with its contact sheets.
 
 ## In short
 
@@ -30,7 +31,7 @@ The mall's steps, sized for this app. "Files" are estimates of files changed by 
 |---|---|---|---|---|
 | 0 Count | **Done** | 85 files, 31 figures | 0 | no |
 | 1 Budget | **Smaller** | 8 of the 31 figures | 3 | no |
-| 2 Groundwork | **Smaller**: the plain faults | 10 faults | 9 | yes, small |
+| 2 Groundwork | **Smaller**: the plain faults | 9 faults | 8 | yes, small |
 | 3 One set of values | **Do** | 3 sets, 7 roles named twice | 8 | no |
 | 4 Frame, table, dialog | **Mostly skip** | 1 table, 1 dialog; 4 Windows message boxes | 2 | 4 boxes |
 | 5 The rest of the parts | **Do** | 0 shared parts, 27 button looks | 10 | with step 7 |
@@ -55,7 +56,6 @@ released alone if needed.
 | **Lager** looks the same open and shut; Filter and Lager don't tell a screen reader they are on | `viewer/viewer.css:311` |
 | **Färga** looks the same on and off; the rule for its gear no longer applies | `viewer/sheet.css:244`, `table.js:242` |
 | White fields, boxes and lists in dark: the pages never tell the browser they are dark | `viewer.css`, `sheet.css:205,271` |
-| Property **names invisible** in DWG when the app is light (white on white, `app-11-dwg-light.png`) | `app/Views/DwgPage.xaml.cs:244` |
 | Closing a drawing: a 13 x 11 px target | `viewer/drawing.css` |
 | Failed-rule red (2.52:1) and the eye and header icons (2.1 to 2.9:1) are too faint; text needs 4.5, icons 3 | `sheet.css` |
 | No visible focus on header icons and property set headings | `sheet.css:117,306` |
@@ -63,7 +63,9 @@ released alone if needed.
 | Inställningar and Om lack the centring the sister apps have | `SettingsPage.xaml:10`, `AboutPage.xaml:10` |
 | The README's font advice, `--mv-font: inherit`, doesn't work (see *The portals*) | `viewer/lib/README.md` |
 
-To check separately, not verified: **Mät yta** in 1.0.76 may only select and leave its panel empty (behaviour, not look).
+**Repaired separately (DS7, another session):** DWG property names white on white, the DWG area's dark empty text in a
+light app, Mät yta ignoring clicks, no message when a model fails to open in QTO, Eget fönster white in dark, and the
+cut-off table head with nothing open. Yellow text on white in a drawing is the drawing's own colour and is left alone.
 
 ### 3. One set of values
 `--sp-*` and `--dw-*` move onto the `--mv-*` names **at today's values**, so before and after pictures must be
@@ -153,6 +155,11 @@ Windows blue next to orange. The shell sends the colour with the theme and again
 - **On this PC** the dark theme will hardly change: its Windows accent is `#f38064`, close to our orange. In light it
   becomes `#c21c14`, near the error red, which is one reason errors always carry a sign and text.
 - **Pictures:** `accent-dark.png`, `accent-light.png`.
+- **Because an accent can be red** (measured in light: this PC's accent and the error red are nearly the same, OKLab
+  distance 2), the two are kept apart by shape, never by colour alone: a filled ground is only ever the accent (on, or the
+  main button); an error or warning is never a filled ground, always a sign and words on the ordinary ground.
+- **A fixed blue in the whole app was weighed and turned down:** it would tell red and error apart better (distance 33), but
+  the app and its sisters follow Windows on purpose (the note in `App.xaml`), and that decision stands.
 
 ## The design system page
 
@@ -236,6 +243,8 @@ at once, each in their own worktree. New files are marked +.
 - **A first agrees the names** of the values, classes and functions, so B and C can start the same day.
 - **A and B share one message:** the page address and the `settings` message gain `accent` and `onAccent`, both `#rrggbb`.
   `parts.js` has the one function that applies them; each view calls it in its own step. Until then they are ignored.
+- **DS7 first:** it edits `viewer.js`, the QTO and DWG scripts and `DwgPage.xaml.cs`. E1 to E3 start from its result;
+  C and D don't touch its files; B follows it in the same worktree.
 - **After A, nobody else edits A's new files, `build.mjs` or the `.html` pages.** A missing part is asked for, and A's owner adds it.
 - **Only F runs the inventory for keeps**, since every step changes its figures. When A and C are
   joined, whoever joins them records the new parts in the budget once, with the reason. After that, in rounds 2 and 3
