@@ -50,6 +50,10 @@ const viewer = createViewer(document.getElementById("viewer"), {
   progress: !webview,
   // The Box and "Snittbox runt" turn to the element's own heading: a slanted wall gets a box along it.
   boxOrient: "auto",
+  // The app has no properties pane of its own: the viewer's panel (the rail's "i") is it, open from the start.
+  info: "open",
+  // The model's grid lines, on the rail's #: on from the start, until the person turns them off (remembered).
+  grids: "on",
 });
 
 for (const type of ["progress", "opened", "failed", "select", "cached", "cache-bad"]) {

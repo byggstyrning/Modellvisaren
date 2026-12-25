@@ -2,14 +2,20 @@
  * The right-click menu (src/viewer.js decides what is in it): a short list of
  * commands at the pointer, in the viewer's own root so two viewers on one page
  * keep theirs apart. It closes on a choice, Esc, a press outside it, the wheel,
- * or the window losing focus. No three.js here.
+ * or the window losing focus. No three.js here. Those are heard, while it is
+ * open, on the window the viewer is in then: a host may move the viewer into
+ * another window (the Ritning page's pop-out).
  *
  * `items`: `{ label, run, disabled? }`, or "-" for a rule between groups.
  */
 export function createContextMenu(root, element) {
   let open = false;
+  /** The window listeners of the menu on show. */
+  let watching = null;
 
   function close() {
+    watching?.abort();
+    watching = null;
     if (!open) {
       return;
     }
@@ -42,6 +48,12 @@ export function createContextMenu(root, element) {
     }
     element.hidden = false;
     open = true;
+    watching?.abort();
+    watching = new AbortController();
+    const win = root.ownerDocument.defaultView ?? window;
+    win.addEventListener("pointerdown", outside, { capture: true, signal: watching.signal });
+    win.addEventListener("wheel", outside, { capture: true, passive: true, signal: watching.signal });
+    win.addEventListener("blur", close, { signal: watching.signal });
     const bounds = root.getBoundingClientRect();
     const size = element.getBoundingClientRect();
     const left = Math.min(x - bounds.left, bounds.width - size.width - 4);
@@ -56,9 +68,6 @@ export function createContextMenu(root, element) {
       close();
     }
   };
-  window.addEventListener("pointerdown", outside, { capture: true });
-  window.addEventListener("wheel", outside, { capture: true, passive: true });
-  window.addEventListener("blur", close);
   element.addEventListener("keydown", (event) => {
     // The menu's keys are the menu's: the viewer's own (the arrows and W A S D move the
     // camera, F fits, H goes home) must not act while a choice is being made in it.
@@ -70,7 +79,7 @@ export function createContextMenu(root, element) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const buttons = [...element.querySelectorAll("button:not(:disabled)")];
-      const at = buttons.indexOf(document.activeElement);
+      const at = buttons.indexOf(root.ownerDocument.activeElement);
       const next = buttons[(at + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length];
       next?.focus({ preventScroll: true });
     }
@@ -88,9 +97,6 @@ export function createContextMenu(root, element) {
     },
     destroy() {
       close();
-      window.removeEventListener("pointerdown", outside, { capture: true });
-      window.removeEventListener("wheel", outside, { capture: true });
-      window.removeEventListener("blur", close);
     },
   };
 }

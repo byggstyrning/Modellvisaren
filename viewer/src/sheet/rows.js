@@ -10,6 +10,9 @@
  * (operan-pulse-portal, src/lib/rumsdata/group-rooms.ts), for any class.
  */
 
+import { BIP_COLUMNS, BIP_GROUP, bipIndex, bipSource, classify } from "./bip.js";
+import { defaultLookups, lookupRow } from "./lookup.js";
+
 /** The column group the element's own attributes are listed under. */
 export const ATTRIBUTES = "Attribut";
 
@@ -131,7 +134,7 @@ export function predefinedTypeOf(item) {
  * SEVERAL classes, the whole building: every row then says which class it is
  * of, in the column Klass, which stands first.
  */
-export function tableBuilder({ classes = null } = {}) {
+export function tableBuilder({ classes = null, lookups = defaultLookups() } = {}) {
   const columns = new Map();
   // `kind`: what a column is when it is no plain property of a set - what the element is classified as
   // ("classification"), made of ("material") or grouped in ("group"), or a quantity made of others
@@ -242,6 +245,17 @@ export function tableBuilder({ classes = null } = {}) {
           row.values[key] = [...new Set(row.files)].join(", ");
         }
       }
+      // Uppslag (lookup.js): each lookup that is on, in its order, its columns first in the table.
+      (lookups ?? []).forEach((lookup, at) => {
+        if (lookup?.enabled === false) {
+          return;
+        }
+        if (lookup?.builtin === "bip") {
+          addBipColumns(column, columns, rows, lookup, at);
+        } else if (lookup) {
+          addLookupColumns(column, columns, rows, lookup, at);
+        }
+      });
       // The two a table shows only when they are chosen, after the element's own attributes.
       const id = column(ATTRIBUTES, ID_COLUMN, "id");
       const count = column(ATTRIBUTES, COUNT_COLUMN, "count");
@@ -255,8 +269,14 @@ export function tableBuilder({ classes = null } = {}) {
       }
       const lead = [CLASS_COLUMN, "Name", TYPE_COLUMN, "ObjectType", "Tag", BUILDING_COLUMN, STOREY_COLUMN, FILE_COLUMN];
       const rank = (c) => {
+        // What a lookup said a value means stands first of all (user, 2026-11-16).
+        if (c.kind === "bip" || c.kind === "lookup") {
+          return -1;
+        }
         if (c.group !== ATTRIBUTES) {
-          return lead.length + 2;
+          // The sets a quantity take-off starts from first (SET_ORDER), the others after them by name.
+          const at = SET_ORDER.findIndex((test) => test(c));
+          return lead.length + 2 + (at < 0 ? SET_ORDER.length : at);
         }
         if (c.opt) {
           return lead.length + 1;
@@ -264,11 +284,105 @@ export function tableBuilder({ classes = null } = {}) {
         const at = lead.indexOf(c.name);
         return at < 0 ? lead.length : at;
       };
+      const looked = (c) => c.kind === "bip" || c.kind === "lookup";
       const ordered = [...columns.values()].sort((a, b) =>
-        rank(a) - rank(b) || a.group.localeCompare(b.group, "sv") || a.name.localeCompare(b.name, "sv"));
+        rank(a) - rank(b)
+        // The lookups' columns in the lookups' order, and each lookup's as it lists them (Kategori before Underkategori).
+        || (looked(a) && looked(b) ? a.order - b.order : 0)
+        || a.group.localeCompare(b.group, "sv")
+        || a.name.localeCompare(b.name, "sv"));
       return { columns: ordered, rows };
     },
   };
+}
+
+/**
+ * The order of the sets in a table: a quantity take-off starts from the
+ * project's own properties (Pset BIP), what BIP says they mean, the quantities
+ * and the materials (user, 2026-11-15: "utgå från Pset BIP och sen
+ * BaseQuantities samt se Materials"). Every other set comes after, by name.
+ */
+const SET_ORDER = [
+  (c) => /^BIP$/i.test(c.group),
+  (c) => /^BaseQuantities$/i.test(c.group),
+  (c) => c.kind === "material",
+];
+
+/** The BIP list, read once and only for a table that has a BSABe column. */
+let bipIndexCache = null;
+
+/**
+ * The column a lookup reads its keys from: the one it names (`modelKey`), or
+ * - where it names none, as bipkoder.se does to begin with - the BSABe column
+ * (bip.js bipSource). Null where the table has no such column.
+ */
+function keyColumnOf(columns, lookup) {
+  if (lookup.modelKey) {
+    return columns.has(lookup.modelKey) ? lookup.modelKey : null;
+  }
+  return bipSource([...columns.values()])?.bsabe ?? null;
+}
+
+/**
+ * Kategori, Underkategori, Disciplin and Typbeteckning from bipkoder.se for
+ * every row with a code in the lookup's key column, BSABe to begin with (bip.js
+ * says how a code is looked up: the TypeID picks among a code's types). Those
+ * the lookup chose (`columns`, by name), of their own kind ("bip"): no IFC holds
+ * them, so an export writes them as it writes the file a row is from, and a
+ * mall cannot ask for them. A column no row has a value in is not added.
+ * `at`: the lookup's place among the lookups, which orders the columns.
+ */
+function addBipColumns(column, columns, rows, lookup = {}, at = 0) {
+  const key = keyColumnOf(columns, lookup);
+  if (!key) {
+    return;
+  }
+  const typeId = bipSource([...columns.values()])?.typeId ?? null;
+  bipIndexCache ??= bipIndex();
+  const found = rows.map((row) => {
+    const code = row.values[key];
+    return code === undefined ? null : classify(bipIndexCache, code, typeId ? row.values[typeId] : "");
+  });
+  const chosen = new Set(lookup.columns ?? BIP_COLUMNS.map((c) => c.name));
+  BIP_COLUMNS.forEach(({ name, field }, order) => {
+    if (!chosen.has(name) || !found.some((one) => one?.[field])) {
+      return;
+    }
+    const made = column(BIP_GROUP, name, "bip");
+    columns.get(made).order = at * 1000 + order;
+    rows.forEach((row, i) => {
+      if (found[i]?.[field]) {
+        row.values[made] = found[i][field];
+      }
+    });
+  });
+}
+
+/**
+ * A lookup the person opened (lookup.js), for every row with a value in its
+ * key column: the columns it chose, named as its headers and grouped under its
+ * name, of the kind "lookup" (no IFC holds them either). A column no row has a
+ * value in is not added.
+ */
+function addLookupColumns(column, columns, rows, lookup, at = 0) {
+  const key = keyColumnOf(columns, lookup);
+  if (!key || !Array.isArray(lookup.headers)) {
+    return;
+  }
+  const found = rows.map((row) => (row.values[key] === undefined ? null : lookupRow(lookup, row.values[key])));
+  (lookup.columns ?? []).forEach((index, order) => {
+    const header = lookup.headers[index];
+    if (!header || index === lookup.keyColumn || !found.some((one) => one?.[index])) {
+      return;
+    }
+    const made = column(lookup.name, header, "lookup");
+    columns.get(made).order = at * 1000 + order;
+    rows.forEach((row, i) => {
+      if (found[i]?.[index]) {
+        row.values[made] = found[i][index];
+      }
+    });
+  });
 }
 
 /** The table of `items`, all at once (`tableBuilder`). */
@@ -532,6 +646,57 @@ export function rowsInOrder(rows, groups) {
   };
   walk(groups);
   return out;
+}
+
+/**
+ * The innermost groups of `groups` (groupRows), in the order the tree lists
+ * them: one each of every combination of the values grouped on. These are
+ * the rows of a take-off, as Solibri merges them.
+ */
+export function innermostGroups(groups) {
+  return groups.flatMap((g) => (g.groups.length > 0 ? innermostGroups(g.groups) : [g]));
+}
+
+/**
+ * What a table grouped as a take-off draws: one merged row per innermost
+ * group (`{ kind: "group", group, depth: 0 }`), the elements under it while its
+ * key is in `expanded`. Sorted on a summed column, the merged rows are sorted
+ * by their sums across the whole table; on any other column they keep the
+ * tree's order, which sorts on the grouped values.
+ */
+export function mergedList(groups, expanded, sort = null, summed = new Set()) {
+  let merged = innermostGroups(groups);
+  if (sort && summed.has(sort.column)) {
+    const sign = sort.desc ? -1 : 1;
+    merged = [...merged].sort((a, b) => sign * ((a.sums[sort.column] ?? 0) - (b.sums[sort.column] ?? 0)));
+  }
+  const out = [];
+  for (const group of merged) {
+    out.push({ kind: "group", group, depth: 0 });
+    if (expanded.has(group.key)) {
+      for (const row of group.rows) {
+        out.push({ kind: "row", row, depth: 1 });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The different values `rows` hold in the column `key`, each once (as it is
+ * shown), in order, without the empty: what a merged row shows in a column
+ * that is neither grouped on nor summed - all its values in one cell.
+ */
+export function distinctOf(rows, key) {
+  const seen = new Map();
+  for (const row of rows) {
+    const value = row.values[key];
+    const text = formatCell(value);
+    if (text !== "" && !seen.has(text)) {
+      seen.set(text, value);
+    }
+  }
+  return [...seen.values()].sort(compareValues);
 }
 
 /**

@@ -26,10 +26,17 @@ const HOME = icon(`<path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/><pat
 /** Orbit, lit by default; off is Titta runt (look around): a globe. */
 const LOOK = icon(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M4.5 7.5h15M4.5 16.5h15"/>`);
 
+/** Information: an i in a circle. */
+const INFO = icon(`<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01" stroke-width="2.2"/>`);
+
 /** The models and point clouds shown or hidden: sheets stacked. */
+/** The grid lines: two axes each way, a bubble at one end. */
+const GRID = icon(`<path d="M8 7v14M16 7v14M3 11h18M3 17h18"/><circle cx="8" cy="4" r="2"/><circle cx="16" cy="4" r="2"/>`);
 const LAYERS = icon(`<path d="M12 4 3 8.5 12 13l9-4.5z"/><path d="M3 12.5 12 17l9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>`);
 
 const ISOLATE =`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/><rect x="5.5" y="5.5" width="5" height="5" fill="currentColor" stroke="none"/></svg>`;
+/** Referens: a box drawn faint, beside a solid one. */
+const REFERENCE = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="8" rx="1" stroke-dasharray="1.6 1.4" opacity="0.7"/><rect x="6.5" y="6.5" width="8" height="8" rx="1" fill="currentColor" fill-opacity="0.35"/></svg>`;
 const BOX = `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14 4.7v6.6L8 14.5 2 11.3V4.7z"/><path d="M2 4.7 8 8l6-3.3M8 8v6.5"/></svg>`;
 
 export const MARKUP = `
@@ -41,6 +48,7 @@ export const MARKUP = `
   <button type="button" data-mv="section-add" class="mv-tool-add">${PLUS}<span></span></button>
   <button type="button" data-mv="section-box" class="mv-tool-box">${BOX}<span></span></button>
   <button type="button" data-mv="section-isolate" class="mv-tool-box">${ISOLATE}<span></span></button>
+  <button type="button" data-mv="section-reference" class="mv-tool-box">${REFERENCE}<span></span></button>
   <div class="mv-tool-boxaxes">
     <button type="button" data-box-axis="0">X</button>
     <button type="button" data-box-axis="2">Y</button>
@@ -57,6 +65,16 @@ export const MARKUP = `
   <button type="button" class="mv-rail-button" data-mv="home" hidden>${HOME}</button>
   <button type="button" class="mv-rail-button on" data-mv="look" aria-pressed="true">${LOOK}</button>
   <button type="button" class="mv-rail-button" data-mv="cloud-toggle" hidden>${LAYERS}</button>
+  <button type="button" class="mv-rail-button" data-mv="info-toggle" aria-pressed="false">${INFO}</button>
+  <button type="button" class="mv-rail-button" data-mv="grid-toggle" aria-pressed="false" hidden>${GRID}</button>
+</div>
+<div class="mv-panel mv-info" data-mv="info" hidden>
+  <div class="mv-panel-head">
+    <span class="mv-panel-title" data-mv="info-title"></span>
+    <button type="button" class="mv-info-close" data-mv="info-close" aria-label="Close">&#x2715;</button>
+  </div>
+  <div class="mv-info-item" data-mv="info-item"></div>
+  <div class="mv-info-body" data-mv="info-body"></div>
 </div>
 <div class="mv-panel mv-cloud-panel" data-mv="cloud" hidden>
   <div class="mv-panel-head"><span class="mv-panel-title" data-mv="cloud-title"></span></div>

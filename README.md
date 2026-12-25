@@ -5,7 +5,7 @@ properties appear in a native pane beside the model: the attributes, the propert
 the property sets of its type. Laser scans open beside the models: E57 point clouds of hundreds of millions of
 points, streamed so the view stays smooth ([below](#point-clouds)).
 
-A second tab, *Ritning*, puts a sheet PDF exported from Revit beside the model and a table of its elements,
+A second tab, *QTO* (quantity take-off; *Ritning* until 1.0.70), puts a sheet PDF exported from Revit beside the model and a table of its elements,
 joined by the Revit ElementId ([below](#the-ritning-tab)). The table is written out as Excel or CSV as it is set
 up there, in IfcCSV's terms, and so is its mall: a template that says the same set-up without the values, in the
 layout the quantity pipeline's own templates have, from which a pipeline makes the table again from an IFC file.
@@ -28,15 +28,17 @@ against GitHub (below).
 | Add another model | *Lägg till* (the open button says so once a model is in the view), or drag in the next one: it is added beside the ones already in the view |
 | Orbit / pan / zoom | left drag / middle or right drag / wheel |
 | Look around a room (*Titta runt*) | `G`, or the globe button on the rail, top right. The globe is lit in orbit (the default) and goes dark in *Titta runt*; `G` again or the button goes back to orbit. A drag turns the camera where it stands, the wheel moves it toward the cursor and back, right or middle drag pans. Switching moves nothing: back in orbit the camera turns about what is straight ahead. `F` fits and goes back to orbit. |
-| See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the pane |
+| See an element's properties | click it — attributes, property sets, quantity sets and type property sets show in the panel top left (below) |
 | Clear the selection | `Esc`, wherever the focus is (the model, the pane or the bar) |
 | Fit the model to the view | `F`, or the frame button on the rail, top right |
 | Empty the viewer | *Stäng modell* — every model goes, also one that is still opening |
 | Cut a section | the *Snitt* tool, bottom left of the view (below) |
 | Filter on IFC class or property | the gear, at the top of the rail (below) |
+| An element's properties | the panel top left, open from the start: a click on an element shows its GlobalId and attributes, then its property sets, each folded until clicked. A set left open stays open for the next element. The *i* at the bottom of the rail, or the panel's ×, closes it, and the *i* opens it again. A panel closed that way stays closed at the next start, until the *i* opens it. |
 | See annotations (IfcAnnotation) | they are drawn as their text, lines and fills, in their styles; on and off as the class IfcAnnotation in the filter (below) |
+| See the grid lines (IfcGrid) | drawn from the start when a model has them: each axis a teal chain line, its name in a circle at both ends, at the grid's own height. A grid repeated on every storey (as Revit writes it) is drawn once, at the lowest storey, and under a *Plan* cut at the storey in view. The *#* on the rail turns them off and on; it is there only while an open model has a grid, and a choice made with it is kept at the next start. They cannot be clicked, and the *Snitt* cuts them like the model. |
 | Hide or show a whole model or point cloud; colour and size the points | the layers button (stacked sheets) on the rail, top right (below) |
-| See a sheet beside the model | the *Ritning* tab (below) |
+| See a sheet beside the model | the *QTO* tab (below) |
 
 **Several models side by side.** Every open adds a model to the view; only *Stäng modell* empties it. A file
 that is already open is not opened twice, and several files dropped at once open one after another. Fragments
@@ -45,10 +47,12 @@ places each model after the first in the first one's coordinates, so the discipl
 different coordinate systems land as far apart as those systems are: the R-510 model of the same project,
 from Civil 3D in SWEREF 99, opens 6 400 km from A-400, which is in a local project system. IFC2X3 carries
 no IfcMapConversion to bridge the two, and the viewer does not guess one. With several models open, the
-properties pane names the file the element is from; a click picks the nearest element in any model.
+properties panel names the file the element is from; a click picks the nearest element in any model.
 
 **Spaces (IfcSpace) are hidden** unless *Inställningar → Visa rum (IfcSpace)* is on: a room is a solid box that
-hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either.
+hides the building and takes the clicks meant for its walls. Hidden spaces cannot be clicked either. Ticking
+IfcSpace in the filter shows them all the same, and a model of rooms only (nothing but IfcSpace on screen) shows
+them without either.
 **Zones (IfcSpatialZone)** - takt zones, fire compartments - are always drawn; untick the class in the
 filter to hide them.
 
@@ -77,8 +81,8 @@ The gear at the top of the rail (top right) opens the filter beside it. A dot on
 the panel is closed.
 
 - **IFC-klasser** lists every IFC class that has drawn elements, with how many, across all the models open.
-  Untick a class to hide it; *Alla* / *Inga* switch them all. IfcSpace follows *Inställningar → Visa rum*: while
-  that is off its row is greyed out.
+  Untick a class to hide it; *Alla* / *Inga* switch them all. IfcSpace starts as *Inställningar → Visa rum* says
+  (unticked while that is off, unless the models are rooms only); tick it to show the spaces anyway.
 - **Egenskap** narrows one class, or *Alla synliga klasser*, by a property. Choose the class, then the property:
   the element's attributes (Name, ObjectType, Tag …) and every property and quantity in its own sets and its
   type's, grouped by set; where an instance and its type both carry a set of the same name the instance's value
@@ -194,7 +198,7 @@ and how many objects in each. A click on a line or a text shows its type, layer,
 pane. The moon button at the top left switches the background between dark and white (the file's black and white
 lines follow), and the choice is kept for next time. It is its own page (`drawing.html`, `src/drawing-page.js`): no IFC engine is loaded for it.
 
-## The Ritning tab
+## The QTO tab
 
 A table beside the model, and a sheet beside both. Open an IFC and choose an IFC class: its elements are shown
 alone in the model and listed in a table. Open a sheet PDF exported from the same Revit file as well, and the
@@ -229,8 +233,11 @@ only when IfcSpace itself is chosen: they would hide the building.
 | See only what is on the sheet | *Bara … på ritningen* (on by default, there while a sheet is chosen). Off, the table and the model hold every element of the class. |
 | Find an element | click it on the sheet, in the model or in the table: it is lit amber in all three, and the other two bring it into view |
 | Light everything with the same value | click a cell: every row with that value in that column is lit (Alt+click: that row only, Ctrl+click: add or remove a row). *Rensa* or `Esc` lets go. |
-| Group and sum | *Gruppera* → *+ kolumn…*, one or several levels. A group shows its count and the sums of its lengths, areas and volumes, each in its column; a click on it lights its elements. When the first column shown is itself a summed one, its sum stands beside the group's label, in a cell made wider for the two. |
+| Group and sum (a take-off) | the icon at the left of a column's header: the rows with the same value merge into one, as in Solibri's take-off. Click more headers' icons to merge on the combination (a small number says the order); click a lit icon to stop. In a merged row a length, area, volume or count is summed, and any other column lists every value its elements have in one cell (the first four, then how many more; all of them in its hover), as the export writes a grouped table. Its chevron, or a double-click, folds out its elements; a click lights them. |
 | Sort, search, choose columns | a click on a column header; the search box; the gear. A few columns are widened to fill the table's width; more than it holds, and it scrolls sideways. |
+| Set up a take-off by dragging | the gear opens the properties at the table's left, set by set: *BIP* first, then *bipkoder.se*, *BaseQuantities* and *Material*, then the others. Drag a property by its grip (⠿) onto the header to put it there. Drag a header along the header to move it, or back to the properties to hide it. The order is kept with the rest of how the table is set up. (below) |
+| Group by what an element is, from BIP | the columns *bipkoder.se · Kategori*, *Underkategori*, *Disciplin* and *Typbeteckning*, there wherever the elements have a *BIP · BSABe*. Group on them as on any column. (below) |
+| Colour the groups in the model | *Färga*, in the table's bar, while the table is grouped: every merged row gets a colour of its own, in the model and at its start, as the rows of a take-off in Solibri. What is lit or checked is drawn over it. |
 | Have the GlobalId, or how many, as a column | the gear: *Attribut GlobalId* and *Attribut Antal*. Every table has the two, and shows them when they are ticked. *Antal* is 1 on a row, and a group's row and *Totalt* say how many they hold. Written out, the table has them when it shows them (*Antal* under the heading `st`). |
 | Write the table out, or its mall | *Exportera…* at the right end of the bar above the table: *Excel (.xlsx)*, *CSV (.csv)* or *Mall (.xlsx)* (below) |
 | Format a column | the gear: the narrow **ƒ** field beside a column. `scale({{value}}, 0.001, 2)`, `upper({{value}})`, `round({{value}}, 0.01)` … (the list offers some): the cells are shown through it, and it is row 6 of the mall and goes into every export. Sorting, grouping and the search stay on the values themselves. |
@@ -272,6 +279,39 @@ it fills nothing. Both files must come from the same Revit model, or the numbers
 
 The page reads the sheet with pdf.js, in the page: there is no engine beside the app (docs/BESLUT.md 2, 24).
 Its own viewer is apart from the Modell tab's: a model open in one is not open in the other.
+
+### A quantity take-off: BIP, BaseQuantities and Material
+
+The table is a take-off as it stands: open the IFCs (several at once), choose *Hela byggnaden* or a class, drag
+the properties the take-off needs onto the header, group on what it is to be summed by, and write it out. The
+sets a take-off starts from stand first in the gear and in the table: the project's own *BIP*, then what BIP says
+its codes mean (*bipkoder.se*), then *BaseQuantities* and *Material* (docs/BESLUT.md 27).
+
+**What a BSABe code is, from BIP.** An element's *BIP · BSABe* (an AMA code: `27.D/34`) is looked up in BIP's
+list of type designations (bipkoder.se, *Typbeteckningar*), and the table gets four columns from it:
+*Kategori* (BIP's Huvudkategori: *Bärverk*), *Underkategori* (*Pelare, stål*), *Disciplin* (*Bygg*) and
+*Typbeteckning* (the BIP type it matched: `PSxx`). How a code is looked up:
+
+1. As it stands: `27.D/34` is *Bärverk › Pelare, stål*.
+2. Without what follows its `/`, which is the material (`/34` steel, `/21` brick, `/11` concrete) and which BIP
+   leaves out for most parts: `27.B/21` is *Bärverk › Innervägg, bärande*, `27.F/11` *Bärverk › Bjälklag*.
+
+Where BIP lists several types for one code (`43.CB`: three kinds of inner wall), the element's *BIP · TypeID* picks
+among them by BIP's syntax (`IV06` is `IVxx`, *Innervägg*). It never picks a type of another code: a TypeID is the
+project's own name, and `SB05` for a steel beam is BIP's `SBxx` of *Rumskomplettering*. When it cannot pick, the
+column says what they agree on and lists the rest (*Innervägg / Innervägg, väggskikt för installationer / Nät och
+gallerväggar*), or *(flera)* for more than three; the table does not guess. A code BIP does not list (`45`) gets no
+category. Measured on three test IFCs together (264 elements, 2026-11-15): 174 to one Underkategori, 44 to a
+short list (36 inner walls `43.CB` and 8 ceilings `43.E` without a TypeID), 15 to *(flera)*, and 31 to none (no
+code, or one BIP does not list).
+
+**The list travels with the app.** The app is offline (docs/BESLUT.md 5): BIP's list is `viewer/src/sheet/bip-data.json`,
+the 239 types that name a BSABe code, as of BIP 3.0.2 (packaged 2026-02-22). `node tools/update-bip.mjs` in
+`viewer\` fetches it again from where bipkoder.se reads it; look at the diff and commit it.
+
+**No IFC holds the BIP columns**, so the IfcCSV export writes them as it writes *Modell*: last, with their values,
+under `BIP Kategori` and so on, and a *Mall* cannot ask for them. A table grouped on them keeps that grouping in
+the app (it is kept with the table's set-up), but a mall made from it is grouped on its other columns only.
 
 ### The table as a file, and its mall
 
@@ -533,7 +573,7 @@ without taking the mouse, the keyboard or the foreground from whoever is at the 
 `Set-MvPagePort` names a port a Debug build listens on (this machine only; a release has none), and
 `node viewer\tools\dev-page.mjs` chooses, clicks and reads in the page through it.
 
-`python tools\check_ifccsv.py` holds the Ritning tab's export and `tools\table_from_mall.py` to one another and
+`python tools\check_ifccsv.py` holds the QTO tab's export and `tools\table_from_mall.py` to one another and
 to the real IfcCSV: the spellings of awkward names, the class queries, and the app's own code against the script
 on a model it makes, every mall read the way the pipeline's own script reads a template; and with a model and an
 exported table it compares the export with what the script makes from the model. It needs `pip install ifcopenshell ifccsv openpyxl` and node, and is run when IfcCSV has a new
@@ -554,8 +594,20 @@ serves `app\Assets\viewer\`. It never ships.
 
 A point cloud's cache file (`.mvpc`) among them opens as a point cloud (`bench.add("/model/<file>.mvpc")`).
 
-With a sheet PDF among the files (`node viewer\harness.mjs model.ifc sheet.pdf`) it also prints the URL of the
-Ritning page (`sheet.html?model=…&sheet=…`), which keeps its state in the browser's localStorage there.
+It also prints the URL of the Ritning page (`sheet.html?model=…&sheet=…`), which keeps its state in the
+browser's localStorage there. Without any file (`node viewer\harness.mjs`) open `http://127.0.0.1:5180/sheet.html`:
+in a plain browser the page has its own *Öppna IFC…* (one or more files, added to those open), takes IFC files
+dropped anywhere on it, and *Stäng* closes them all. The files are read in slices straight from disk, nothing is
+uploaded. In the app none of this is on the page: the app opens the files.
+
+In a plain browser the page is laid out as Solibri lays out a take-off: the model on top (the sheet beside it when
+one is open), the picked element's properties at its right, and the table under them, with a splitter between
+whose place is kept. Click an element in the model or a row of the table and the properties panel lists every
+attribute and property of it, set by set in the table's order (BIP, bipkoder.se, BaseQuantities, Material, then
+the rest), with a search. Drag a property onto the table's header (or anywhere on its rows: last) to make it a
+column (the icon in its header then groups on it); a double-click adds it last. What is a column already is marked; a
+property the table has no column for (the element is of another class than the table's) is dimmed, and a drop of
+it says so. `?layout=app` gives the browser the app's side-by-side layout instead (the canary checks that).
 
 ## Releasing
 
@@ -593,7 +645,7 @@ the cache is pluggable. [`viewer/lib/README.md`](viewer/lib/README.md) documents
 cache, the events, theming), and `viewer/lib/index.d.ts` holds its types.
 
 Modellvisaren's own pages are two hosts of the library: `viewer/src/page.js`, the model, and
-`viewer/src/sheet/sheet-page.js`, the Ritning tab (the sheet view and the table around it are that page's, not
+`viewer/src/sheet/sheet-page.js`, the QTO tab (the sheet view and the table around it are that page's, not
 the library's). The model page: it turns the app's WebView2 messages
 into library calls. Outside a WebView2 (the bench), the page talks through the page itself:
 `window.viewer.receive(message)` goes in and a window `viewer` CustomEvent comes out. The messages are in the table

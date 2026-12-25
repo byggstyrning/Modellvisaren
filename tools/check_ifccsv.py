@@ -1,4 +1,4 @@
-"""The Ritning tab's export and its mall, put to the real IfcCSV.
+"""The QTO tab's export and its mall, put to the real IfcCSV.
 
 The app writes its table in IfcCSV's terms and makes a mall - a template, in the layout the quantity
 pipeline's own templates have - from which tools/table_from_mall.py makes the same table from an IFC

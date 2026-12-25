@@ -39,6 +39,12 @@ const NAME = "canary.ifc";
 /** Three storeys of three see-through IfcSpatialZone takt zones over a slab each (IFC4, made with ifcopenshell.api). */
 const ZONES = join(here, "..", "fixtures", "canary-zones.ifc");
 const ZONES_NAME = "canary-zones.ifc";
+/** A radial IFC4 grid (test/fixtures/make-grids.mjs): grids-drawn. */
+const GRIDS = join(here, "..", "fixtures", "grids-ifc4.ifc");
+const GRIDS_NAME = "grids-ifc4.ifc";
+/** IFC4 with textures stored the standard way (test/fixtures/make-textures.py): textures-drawn. */
+const TEXTURES = join(here, "..", "fixtures", "textures-ifc4.ifc");
+const TEXTURES_NAME = "textures-ifc4.ifc";
 const headed = process.argv.includes("--headed");
 
 // The fixture in the viewer's frame (metres, Y up, IFC Y -> -Z): wall A runs
@@ -82,7 +88,7 @@ function expect(condition, message) {
 
 const LIB = join(here, "..", "..", "dist", "lib");
 const bench = await startBench({
-  models: [FIXTURE, SHEET, CLOUD, ZONES],
+  models: [FIXTURE, SHEET, CLOUD, ZONES, GRIDS, TEXTURES],
   port: 0,
   mounts: { "/lib/": LIB, "/fixtures/": join(here, "..", "fixtures"), "/lib-test/": here },
 });
@@ -105,7 +111,7 @@ async function newPage({ url = bench.url(NAME), before } = {}) {
   });
   page.on("console", (message) => {
     // A request the checks make fail on purpose (lib-fragments-fallback) is not an error.
-    if (message.type() === "error" && !/no-such\.frag/.test(message.location()?.url ?? "")) {
+    if (message.type() === "error" && !/no-such\.frag|no-such-image\.png/.test(message.location()?.url ?? "")) {
       record.errors.push(message.text());
     }
   });
@@ -265,6 +271,65 @@ async function clickCentre(page, { eye, target }) {
   }), before);
 }
 
+/**
+ * Presses, drags (left and right), right-clicks and turns the wheel with the REAL
+ * mouse on each of `spots` - overlay UI over the 3D view - and returns what of
+ * that reached the view: a pick (the viewer's `lastHit` written), a camera move
+ * (the eye or its turn), the viewer's right-click menu. `debugOf` is the page's
+ * expression for the viewer's debug object (`window.bench`, a library viewer's
+ * `.debug`). A spot is `{ name, selector, actions? }`; the default is every action.
+ * Operan's room-compare page let a click on its Layers panel pick the element
+ * behind it and a drag there orbit (2026-12-18); this is the guard for ours.
+ */
+async function throughPanels(page, debugOf, spots) {
+  const UNTOUCHED = "untouched";
+  const state = () => page.evaluate(`(() => {
+    const d = ${debugOf};
+    return { eye: d.engine.camera.position.toArray(), turn: d.engine.camera.quaternion.toArray(),
+      picked: d.lastHit !== "${UNTOUCHED}", menu: Boolean(d.menu?.open) };
+  })()`);
+  const reached = [];
+  for (const { name, selector, actions = ["click", "drag", "rdrag", "right", "wheel"] } of spots) {
+    const box = await page.locator(selector).first().boundingBox();
+    expect(box && box.width > 0, `${name} (${selector}) is not on screen`);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const run = {
+      click: () => page.mouse.click(x, y),
+      right: () => page.mouse.click(x, y, { button: "right" }),
+      drag: async () => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 25, y + 8, { steps: 8 });
+        await page.mouse.up();
+      },
+      rdrag: async () => {
+        await page.mouse.move(x, y);
+        await page.mouse.down({ button: "right" });
+        await page.mouse.move(x + 25, y + 8, { steps: 8 });
+        await page.mouse.up({ button: "right" });
+      },
+      wheel: async () => {
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, 400);
+      },
+    };
+    for (const action of actions) {
+      await page.evaluate(`(${debugOf}).lastHit = "${UNTOUCHED}"`);
+      const before = await state();
+      await run[action]();
+      await settle(page, 500);
+      const after = await state();
+      const moved = Math.hypot(...after.eye.map((v, i) => v - before.eye[i])) + Math.hypot(...after.turn.map((v, i) => v - before.turn[i]));
+      const what = [after.picked && "pick", moved > 1e-6 && "camera", !before.menu && after.menu && "menu"].filter(Boolean);
+      if (what.length > 0) {
+        reached.push(`${name} ${action}: ${what.join("+")}`);
+      }
+    }
+  }
+  return reached;
+}
+
 try {
   // ----------------------------------------------------------- first open
   const { page, record } = await newPage();
@@ -345,6 +410,44 @@ try {
     expect(Number(value("Qto_WallBaseQuantities", "Length")) === 10000, `Qto Length is ${value("Qto_WallBaseQuantities", "Length")}`);
     expect(String(value("Canary_Type", "Manufacturer")) === "Canary AB", "the type's set Canary_Type is missing");
     return [...sets.keys()].join(", ");
+  });
+
+  await check("app-info-panel-open", "the app's page has the viewer's properties panel on from the start, GlobalId first", async () => {
+    const shown = await page.evaluate(() => {
+      const root = document.querySelector("[data-mv='info']");
+      return {
+        hidden: root.hidden,
+        lit: document.querySelector("[data-mv='info-toggle']").classList.contains("on"),
+        name: root.querySelector(".mv-info-name")?.textContent,
+        first: root.querySelector("details.mv-info-set dt")?.textContent,
+        guid: root.querySelector("details.mv-info-set dd")?.textContent,
+      };
+    });
+    expect(!shown.hidden && shown.lit, `panel hidden ${shown.hidden}, i lit ${shown.lit}`);
+    expect(shown.name === "Wall A", `the panel names ${shown.name}`);
+    expect(shown.first === "GlobalId" && shown.guid === "1Canary0000000000000WA", `first row ${shown.first} = ${shown.guid}`);
+    return `open, Wall A, ${shown.first} first`;
+  });
+
+  await check("app-info-panel-remembered", "a person's off (the panel's x) is kept to the next start; the i on again is kept too", async () => {
+    const own = await newPage();
+    const shown = () => own.page.evaluate(() => !document.querySelector("[data-mv='info']").hidden);
+    const ready = () => own.page.waitForSelector("[data-mv='rail']:not([hidden])", { timeout: 60000 });
+    try {
+      await ready();
+      expect(await shown(), "the panel was not open at the first start");
+      await own.page.click("[data-mv='info-close']");
+      await own.page.reload();
+      await ready();
+      expect(!(await shown()), "the panel closed with x was open again after a restart");
+      await own.page.click("[data-mv='info-toggle']");
+      await own.page.reload();
+      await ready();
+      expect(await shown(), "the panel opened with the i was closed after a restart");
+      return "closed stays closed, opened stays open";
+    } finally {
+      await own.page.close();
+    }
   });
 
   await check("section-clips-picking", "getClippingPlanesEvent hands the cut to the fragments worker's raycast (BESLUT 9)", async () => {
@@ -816,6 +919,95 @@ try {
   });
   await zoned.page.close();
 
+  // ----------------------------------------------------------------- grids
+  const gridded = await newPage({ url: bench.url(GRIDS_NAME) });
+  await check("grids-drawn", "IfcGrid read from the importer's model beside the annotations (Dispose wrapped, BESLUT 16 and 32), drawn and switched by the rail's #", async () => {
+    await until(gridded.page, "opened");
+    const seen = await gridded.page.evaluate(() => {
+      const entry = window.bench.models()[0];
+      const toggle = document.querySelector('[data-mv="grid-toggle"]');
+      return {
+        grids: window.bench.grids?.grids?.length ?? 0,
+        axes: window.bench.grids?.grids?.[0]?.axes.length ?? 0,
+        refused: window.bench.grids?.refused?.map((r) => r.reason) ?? [],
+        group: Boolean(entry.grids?.group.parent),
+        visible: entry.grids?.group.visible,
+        button: toggle && !toggle.hidden,
+      };
+    });
+    expect(seen.grids === 1 && seen.axes === 9, `${seen.grids} grids, ${seen.axes} axes; expected 1 and 9`);
+    expect(seen.refused.length === 1 && /IfcGridPlacement/.test(seen.refused[0]), `refused: ${seen.refused.join("; ")}`);
+    expect(seen.group && seen.visible === true, "the grid is not in the scene, or not shown (the page asks for grids: \"on\")");
+    expect(seen.button, "the rail's # is not shown");
+    await gridded.page.click('[data-mv="grid-toggle"]');
+    const off = await gridded.page.evaluate(() => window.bench.models()[0].grids.group.visible);
+    expect(off === false, "the # did not hide the grid");
+    return "1 grid, 9 axes, 1 refused; # hides it";
+  });
+  await gridded.page.close();
+
+  // ------------------------------------------------- textures stored in the IFC
+  const textured = await newPage({ url: bench.url(TEXTURES_NAME) });
+  await check("textures-drawn", "IfcIndexedTriangleTextureMap and IfcBlobTexture read from the importer's model beside the annotations (Dispose wrapped), the blob's bytes from the file (web-ifc cuts an IfcBinary short); fragments draws the colour, the viewer the image over it", async () => {
+    await until(textured.page, "opened");
+    await textured.page.evaluate(() => Promise.all(window.bench.models().map((e) => e.texturesReady)));
+    const stats = await textured.page.evaluate(() => window.bench.models()[0].model.textures?.stats() ?? null);
+    expect(stats, "no textures drawn");
+    // Arrow, Mixed and Mapped share the blob; Missing's IfcImageTexture is not beside the file: its colour.
+    expect(stats.images === 1 && stats.items === 3 && stats.triangles === 6, `drawn: ${JSON.stringify(stats)}`);
+    expect(Object.keys(stats.skipped).some((r) => /IfcImageTexture/.test(r)), `skipped: ${JSON.stringify(stats.skipped)}`);
+    // The Arrow seen from its front: the image's lower left blue, lower right white, upper left red, upper right
+    // green (IFC: T up, not mirrored), twice along. Points of its face set, projected as the engine draws them.
+    await textured.page.evaluate(() => {
+      const entry = window.bench.models()[0];
+      const arrow = window.bench.annotations.textures.meshes.find((m) => Math.max(...m.uvs) === 2);
+      // The page has no three.js of its own: its classes from the model's root.
+      const Vector3 = entry.model.object.position.constructor;
+      const world = entry.model.object.matrixWorld.clone().multiply(new (entry.model.object.matrixWorld.constructor)().fromArray(arrow.matrix));
+      const at = (x, y, z) => new Vector3(x, y, z).applyMatrix4(world);
+      const centre = at(1000, 0, 500);
+      // The front: the face set's local -Y.
+      const front = at(1000, -1000, 500).sub(centre).normalize();
+      window.bench.lookAt(centre.clone().addScaledVector(front, 3).toArray(), centre.toArray());
+      window.bench.probeAt = (x, z) => window.bench.onScreen(at(x, 0, z).toArray());
+    });
+    // Projected once the camera has moved and a frame has been drawn.
+    await settle(textured.page, 400);
+    const probes = await textured.page.evaluate(() => {
+      const points = { blue: [250, 250], white: [750, 250], red: [250, 750], green: [750, 750], blue2: [1250, 250], green2: [1750, 750] };
+      return Object.fromEntries(Object.entries(points).map(([name, [x, z]]) => [name, window.bench.probeAt(x, z)]));
+    });
+    const png = await textured.page.locator(".mv-stage canvas").screenshot();
+    const { width, height, channels, data } = decodePng(png);
+    const colourAt = ([x, y]) => {
+      const px = Math.round((x + 1) / 2 * width);
+      const py = Math.round((1 - y) / 2 * height);
+      const i = (py * width + px) * channels;
+      return [data[i], data[i + 1], data[i + 2]];
+    };
+    const kind = ([r, g, b]) => (b > 150 && r < 100 && g < 100 ? "blue" : r > 150 && g < 100 && b < 100 ? "red"
+      : g > 90 && r < 100 && b < 100 ? "green" : r > 170 && g > 170 && b > 170 ? "white" : `${r},${g},${b}`);
+    const seen = Object.fromEntries(Object.entries(probes).map(([name, p]) => [name, kind(colourAt(p))]));
+    for (const [name, got] of Object.entries(seen)) {
+      expect(got === name.replace(/2$/, ""), `${name} quarter is ${got}: ${JSON.stringify(seen)}`);
+    }
+    // Selected, the item is drawn in the selection colour: its texture steps aside.
+    const arrowId = await textured.page.evaluate(async () => {
+      const entry = window.bench.models()[0];
+      const guid = window.bench.annotations.textures.meshes.find((m) => Math.max(...m.uvs) === 2).guid;
+      const [id] = await entry.model.localIdsOf([guid]);
+      await window.bench.select(id);
+      return id;
+    });
+    const selected = await textured.page.evaluate(() => window.bench.models()[0].model.textures.stats().triangles);
+    expect(selected === 4, `selected #${arrowId}: ${selected} triangles drawn, expected 4`);
+    await textured.page.evaluate(() => window.bench.select(null));
+    const back = await textured.page.evaluate(() => window.bench.models()[0].model.textures.stats().triangles);
+    expect(back === 6, `let go: ${back} triangles, expected 6`);
+    return `1 image over 3 items; the right way up and not mirrored; steps aside while selected`;
+  });
+  await textured.page.close();
+
   // ------------------------------------------- the stage before viewer.css applied
   // components' renderer puts an inline `position: relative` on a stage it finds
   // `static`, as it does when the page's sheet has not applied yet (seen in the
@@ -1040,6 +1232,69 @@ try {
     return `listed ${listed.models[0]} and ${listed.clouds[0]}; hidden, fit on the scan alone, kept hidden by a filter reset, shown again`;
   });
 
+  await check("panels-swallow-pointer", "the viewer's panels are siblings of the stage and every window-level pointer handler asks stage.contains(target): a press, drag, right click or wheel on a panel picks nothing, moves no camera and opens no menu (Operan's Layers panel did, 2026-12-18)", async () => {
+    const p = cloudPage;
+    await clickCentre(p, WALL_A_FRONT);
+    await p.evaluate(() => window.bench.lookAt([5, 1.5, 10], [5, 1.5, 0]));
+    await settle(p);
+    const click = (selector) => p.evaluate((s) => document.querySelector(s).click(), selector);
+    const spots = [];
+    const probe = async (more) => {
+      spots.push(...more.map((spot) => spot.name));
+      return throughPanels(p, "window.bench", more);
+    };
+    const reached = [];
+    reached.push(...await probe([
+      { name: "info panel head", selector: "[data-mv='info'] .mv-panel-title" },
+      { name: "info panel body", selector: "[data-mv='info-body']" },
+      { name: "rail", selector: "[data-mv='rail']", actions: ["drag", "rdrag", "right", "wheel"] },
+      { name: "section toolbar", selector: "[data-mv='section-title']" },
+    ]));
+    await click("[data-mv='section'] [data-axis='plan']");
+    await settle(p);
+    reached.push(...await probe([{ name: "section slider", selector: "[data-mv='section-slider']" }]));
+    await p.evaluate(() => window.bench.section.off());
+    await click("[data-mv='cloud-toggle']");
+    await settle(p);
+    reached.push(...await probe([
+      { name: "layers panel head", selector: "[data-mv='cloud'] .mv-panel-title" },
+      { name: "layers checkbox", selector: "[data-mv='layer-model-list'] input" },
+      { name: "layers point size", selector: "[data-mv='cloud-size']" },
+    ]));
+    // The click unticked the IFC: tick it again.
+    await p.evaluate(() => {
+      const box = document.querySelector("[data-mv='layer-model-list'] input");
+      if (!box.checked) {
+        box.click();
+      }
+    });
+    await click("[data-mv='cloud-toggle']");
+    await click("[data-mv='filter-toggle']");
+    await settle(p);
+    reached.push(...await probe([
+      { name: "filter panel head", selector: "[data-mv='filter'] .mv-panel-title" },
+      { name: "filter class list", selector: "[data-mv='filter-classes'] label" },
+      { name: "filter scope", selector: "[data-mv='filter-scope']" },
+    ]));
+    await click("[data-mv='filter-reset']");
+    await click("[data-mv='filter-toggle']");
+    await settle(p);
+    // The right-click menu: open, a wheel or a drag on it moves nothing (a click there is its own).
+    const canvas = await p.locator(".mv-stage canvas").boundingBox();
+    await p.mouse.click(canvas.x + canvas.width / 2 - 90, canvas.y + canvas.height / 2 + 30, { button: "right" });
+    await p.waitForFunction(() => window.bench.menu.open, null, { timeout: 10000 });
+    reached.push(...await probe([{ name: "right-click menu", selector: "[data-mv='menu']", actions: ["drag", "wheel"] }]));
+    await p.keyboard.press("Escape");
+    expect(reached.length === 0, `reached the 3D view through a panel: ${reached.join("; ")}`);
+    // The same hands on the bare canvas DO reach it: the check can see a leak.
+    const control = await throughPanels(p, "window.bench", [{ name: "canvas", selector: ".mv-stage canvas" }]);
+    await p.keyboard.press("Escape");
+    for (const [action, what] of [["click", "pick"], ["drag", "camera"], ["wheel", "camera"], ["right", "menu"]]) {
+      expect(control.some((line) => line.startsWith(`canvas ${action}:`) && line.includes(what)), `on the bare canvas a ${action} gave no ${what}: ${control.join("; ")}`);
+    }
+    return `${spots.length} panels x click/drag/right/wheel: nothing reached the view; on the canvas: ${control.join("; ")}`;
+  });
+
   await check("cloud-close", "close() takes the clouds away with the models", async () => {
     await cloudPage.evaluate(() => window.bench.receive({ type: "close" }));
     await settle(cloudPage, 300);
@@ -1173,11 +1428,261 @@ try {
     return "b: one from the cache, one converted from a File";
   });
 
+  await check("lib-grids-cache-cases", "cache entries made before the grids were read: reconverted only when the .frag holds a grid; a bare .frag draws fragments' stored axes (BESLUT 32)", async () => {
+    const seen = await libPage.evaluate(async () => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
+      document.body.append(host);
+      const c = window.lib.createViewer(host, { assets: "/lib/assets/", lang: "en", grids: "on", cache: {
+        get: async (key) => (window.lib.store.has(key) ? { bytes: window.lib.store.get(key) } : null),
+        put: async (key, bytes) => { window.lib.store.set(key, bytes.slice()); },
+      } });
+      // An entry as the viewer wrote them before the grids were read: the same, without `grids`. In case 4 fragments
+      // leaves out 5 axes (trimmed curves, a circle, and since 3.6.2 R15, an IfcIndexedPolyCurve with an arc, which
+      // 3.4.8 stored as straight lines through the arc's points) and the grid placed by an IfcGridPlacement: 6 said.
+      const strip = (bytes) => {
+        const n = bytes.byteLength;
+        const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(n - 12, true);
+        const start = n - 12 - length;
+        const json = JSON.parse(new TextDecoder().decode(bytes.subarray(start, n - 12)));
+        delete json.grids;
+        const body = new TextEncoder().encode(JSON.stringify(json));
+        const out = new Uint8Array(start + body.byteLength + 12);
+        out.set(bytes.subarray(0, start), 0);
+        out.set(body, start);
+        new DataView(out.buffer).setUint32(start + body.byteLength, body.byteLength, true);
+        out.set(bytes.subarray(n - 8), out.byteLength - 8);
+        return out;
+      };
+      const state = (v = c) => ({ from: v.debug.from, grids: v.debug.grids?.grids?.length ?? 0, fallback: v.debug.grids?.fallback ?? null, refused: v.debug.grids?.refused?.length ?? 0 });
+      // Where axis "0" of the radial grid starts and ends in the scene: its world points through the data's
+      // coordination (viewer = C (x, z, -y)) and the grid group's own matrix (the model's place in the scene).
+      const ends = (v) => {
+        const entry = v.debug.models()[0];
+        const data = v.debug.grids;
+        const C = data.coordination ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        const m = entry.grids.group.matrixWorld.elements;
+        const at = (q, p) => [0, 1, 2].map((i) => q[i] * p[0] + q[4 + i] * p[1] + q[8 + i] * p[2] + q[12 + i]);
+        const axis = data.grids[0].axes.find((a) => a.tag === "0");
+        return axis.points.map((p) => at(m, at(C, [p[0], p[2], -p[1]])));
+      };
+      const out = {};
+      const grid = { url: "/fixtures/grids-ifc4.ifc", name: "grids-ifc4.ifc" };
+      await c.open({ ...grid, cacheKey: "g1" });
+      out.converted = state();
+      await c.close();
+      await c.open({ ...grid, cacheKey: "g1" });
+      out.ours = state();
+      out.oursEnds = ends(c);
+      await c.close();
+      window.lib.store.set("g2", strip(window.lib.store.get("g1")));
+      await c.open({ ...grid, cacheKey: "g2" });
+      out.reconverted = state();
+      await c.close();
+      window.lib.store.set("k2", strip(window.lib.store.get("k")));
+      await c.open({ url: "/fixtures/canary.ifc", name: "canary.ifc", cacheKey: "k2" });
+      out.noGrid = state();
+      await c.close();
+      await c.open({ fragments: { bytes: strip(window.lib.store.get("g1")) }, name: "bare.frag" });
+      out.bare = state();
+      out.bareEnds = ends(c);
+      await c.destroy();
+      // The library's default, grids off: an old entry with a grid costs nothing until they are turned on.
+      const d = window.lib.createViewer(host, { assets: "/lib/assets/", lang: "en", cache: {
+        get: async (key) => (window.lib.store.has(key) ? { bytes: window.lib.store.get(key) } : null),
+        put: async (key, bytes) => { window.lib.store.set(key, bytes.slice()); },
+      } });
+      window.lib.store.set("g3", strip(window.lib.store.get("g1")));
+      await d.open({ ...grid, cacheKey: "g3" });
+      out.off = { ...state(d), converter: Boolean(d.debug.converter) };
+      d.setShowGrids(true);
+      for (let i = 0; i < 300 && !(d.debug.grids?.grids?.length > 0); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const g3 = window.lib.store.get("g3");
+      out.turnedOn = { ...state(d), recached: new TextDecoder().decode(g3.subarray(Math.max(0, g3.byteLength - 20000))).includes('"grids"') };
+      await d.destroy();
+      host.remove();
+      return out;
+    });
+    expect(seen.converted.from === "ifc" && seen.converted.grids === 1, `first open: ${JSON.stringify(seen.converted)}`);
+    expect(seen.ours.from === "cache" && seen.ours.grids === 1 && seen.ours.fallback === null, `case 1, our section: ${JSON.stringify(seen.ours)}`);
+    expect(seen.reconverted.from === "ifc" && seen.reconverted.grids === 1, `case 3, grid items and the IFC at hand: ${JSON.stringify(seen.reconverted)}`);
+    expect(seen.noGrid.from === "cache" && seen.noGrid.grids === 0, `case 2, no grid items: ${JSON.stringify(seen.noGrid)}`);
+    expect(seen.bare.from === "fragments" && seen.bare.grids === 1 && seen.bare.fallback === "fragments" && seen.bare.refused === 6,
+      `case 4, a bare .frag: ${JSON.stringify(seen.bare)}`);
+    // Fragments' stored axis lands where ours does in the scene (either way round: fragments ignores SameSense).
+    const far = (a, b) => Math.max(...a.flatMap((p, i) => p.map((v, k) => Math.abs(v - b[i][k]))));
+    const off = Math.min(far(seen.bareEnds, seen.oursEnds), far(seen.bareEnds, [...seen.oursEnds].reverse()));
+    expect(off < 1e-4, `case 4's axis "0" is ${off} m from ours: ${JSON.stringify(seen.bareEnds)} vs ${JSON.stringify(seen.oursEnds)}`);
+    expect(seen.off.from === "cache" && seen.off.grids === 0 && !seen.off.converter, `grids off, an old entry with a grid: ${JSON.stringify(seen.off)}`);
+    expect(seen.turnedOn.grids === 1 && seen.turnedOn.fallback === null && seen.turnedOn.recached, `turned on: ${JSON.stringify(seen.turnedOn)}`);
+    return `1 ours from the cache, 3 reconverted, 2 not, 4 from fragments' items (6 left out, said; axis "0" ${off.toExponential(1)} m from ours); off: no conversion until turned on, then ours and re-cached`;
+  });
+
+  await check("lib-grids-host-frag", "a .frag the host hands over draws the grids it stores (3.4.3 pairs, 3.4.8 and 3.6.2 triples), never fetching the IFC beside it; gridsFromIfc converts it on request (BESLUT 32)", async () => {
+    const asked = [];
+    const listen = (request) => asked.push(new URL(request.url()).pathname);
+    libPage.on("request", listen);
+    let seen;
+    try {
+      seen = await libPage.evaluate(async () => {
+        const host = document.createElement("div");
+        host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
+        document.body.append(host);
+        const store = new Map();
+        const cache = { get: async (k) => (store.has(k) ? { bytes: store.get(k) } : null), put: async (k, b) => { store.set(k, b.slice()); } };
+        const make = (more = {}) => window.lib.createViewer(host, { assets: "/lib/assets/", lang: "en", grids: "on", cache, ...more });
+        /** Every point of every drawn axis, in the scene: world points through the data's coordination and the grid group's matrix. */
+        const points = (v) => {
+          const entry = v.debug.models()[0];
+          const data = v.debug.grids;
+          const C = data.coordination ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+          const m = entry.grids.group.matrixWorld.elements;
+          const at = (q, p) => [0, 1, 2].map((i) => q[i] * p[0] + q[4 + i] * p[1] + q[8 + i] * p[2] + q[12 + i]);
+          const out = {};
+          for (const g of data.grids) {
+            for (const a of g.axes) {
+              out[`${g.id}/${a.list}/${a.tag}`] = a.points.map((p) => at(m, at(C, [p[0], p[2], -p[1]])));
+            }
+          }
+          return out;
+        };
+        const ifc = "/fixtures/grids-revit-ifc4.ifc";
+        const out = {};
+        // The IFC path, for the positions.
+        let v = make();
+        await v.open({ url: ifc, name: "ifc" });
+        out.ifc = { from: v.debug.from, points: points(v), report: v.gridReport()[0] };
+        await v.destroy();
+        for (const version of ["3.4.3", "3.4.7", "3.4.8", "3.6.2"]) {
+          window.__mark = `host-${version}`;
+          v = make();
+          await v.open({ fragments: { url: `/fixtures/grids-revit-ifc4-${version}.frag` }, url: ifc, name: "host", cacheKey: `h${version}` });
+          out[version] = { from: v.debug.from, points: points(v), report: v.gridReport()[0], hasGrids: v.hasGrids(), drawn: v.debug.gridChoice() };
+          await v.close();
+          // The same .frag again, now from the cache, kept as it came: still no IFC.
+          await v.open({ fragments: { url: `/fixtures/grids-revit-ifc4-${version}.frag` }, url: ifc, name: "host", cacheKey: `h${version}` });
+          out[`${version}-cached`] = { from: v.debug.from, fallback: v.debug.grids?.fallback ?? null };
+          await v.destroy();
+        }
+        // A 3.4.3 .frag that stored none of its grids (fragments threw on the untagged axis): said, and no # offered.
+        v = make();
+        await v.open({ fragments: { url: "/fixtures/grids-ifc4-3.4.3.frag" }, name: "lost" });
+        out.lost = { hasGrids: v.hasGrids(), report: v.gridReport()[0] ?? null, button: !host.querySelector('[data-mv="grid-toggle"]').hidden };
+        await v.destroy();
+        // Asked for: the IFC's reading, converted once and cached.
+        v = make({ gridsFromIfc: true });
+        await v.open({ fragments: { url: "/fixtures/grids-revit-ifc4-3.4.3.frag" }, url: ifc, name: "asked", cacheKey: "asked" });
+        out.asked = { from: v.debug.from, fallback: v.debug.grids?.fallback ?? null, grids: v.debug.grids?.grids?.length ?? 0 };
+        await v.destroy();
+        host.remove();
+        return out;
+      });
+    } finally {
+      libPage.off("request", listen);
+    }
+    const ifcAsked = asked.filter((p) => p.endsWith("grids-revit-ifc4.ifc"));
+    // One for the IFC path, one for gridsFromIfc: none for the host's .frag, fresh or from the cache.
+    expect(ifcAsked.length === 2, `the IFC was requested ${ifcAsked.length} times (expected 2: the IFC path and gridsFromIfc): ${JSON.stringify(asked.filter((p) => /grids-revit/.test(p)))}`);
+    let worst = 0;
+    for (const version of ["3.4.3", "3.4.7", "3.4.8", "3.6.2"]) {
+      const got = seen[version];
+      expect(got.from === "fragments" && got.report?.fallback === "fragments" && got.hasGrids, `${version}: ${JSON.stringify({ from: got.from, report: got.report, hasGrids: got.hasGrids })}`);
+      expect(got.report.grids === 4 && got.report.axes === 20 && got.report.refused.length === 0, `${version} report: ${JSON.stringify(got.report)}`);
+      // Only a stamped writer (3.4.8 on) lists what it left out.
+      expect(got.report.complete === (version === "3.4.8" || version === "3.6.2") && (got.report.complete || /may be missing/.test(got.report.note)), `${version} complete: ${JSON.stringify(got.report)}`);
+      expect(seen[`${version}-cached`].from === "cache" && seen[`${version}-cached`].fallback === "fragments", `${version} from the cache: ${JSON.stringify(seen[`${version}-cached`])}`);
+      // Every point of every axis where the IFC path puts it, in the scene.
+      const keys = Object.keys(seen.ifc.points);
+      expect(Object.keys(got.points).length === keys.length, `${version}: ${Object.keys(got.points).length} axes, the IFC path ${keys.length}`);
+      for (const key of keys) {
+        const a = seen.ifc.points[key];
+        const b = got.points[key];
+        expect(b && b.length === a.length, `${version} ${key}: ${b?.length} points, the IFC path ${a.length}`);
+        a.forEach((p, i) => p.forEach((x, k) => { worst = Math.max(worst, Math.abs(x - b[i][k])); }));
+      }
+      // The copies as one, the lowest drawn.
+      expect(got.drawn.drawn[0].length === 2, `${version}: drawn ${JSON.stringify(got.drawn)}`);
+    }
+    expect(worst < 1e-4, `largest deviation from the IFC path ${worst} m`);
+    expect(!seen.lost.hasGrids && !seen.lost.button && seen.lost.report?.grids === 0 && /stored 0 of the model's 2 grids/.test(seen.lost.report.refused[0]?.reason),
+      `nothing to draw: ${JSON.stringify(seen.lost)}`);
+    expect(seen.asked.from === "ifc" && seen.asked.fallback === null && seen.asked.grids === 4, `gridsFromIfc: ${JSON.stringify(seen.asked)}`);
+    return `3.4.3, 3.4.7 (unstamped, triples), 3.4.8 and 3.6.2: 4 grids, 20 axes each, unstamped ones said to list no dropped axes, every point within ${worst.toExponential(1)} m of the IFC path, no IFC request (fresh or cached); none stored: said, no #; gridsFromIfc: converted, ours`;
+  });
+
   await check("lib-select-stays-in-its-viewer", "two viewers on a page: a click in one selects there only", async () => {
     const selected = await clickViewer("a", WALL_A_FRONT);
     expect(selected.length === 1 && selected[0].viewer === "a", `select events: ${JSON.stringify(selected.map((e) => e.viewer))}`);
     expect(selected[0].item?.name === "Wall A", `viewer a picked ${selected[0].item?.name}`);
     return "Wall A, in viewer a only";
+  });
+
+  await check("lib-host-panel-swallows-pointer", "a host's own panel laid over the viewer (Operan's Layers, top right) needs no stopPropagation: the viewer reacts only to presses inside its stage, and camera-controls listens on the canvas alone", async () => {
+    await libPage.evaluate(([e, t]) => window.lib.viewers.a.debug.lookAt(e, t), [WALL_A_FRONT.eye, WALL_A_FRONT.target]);
+    await settle(libPage);
+    // As a host does it: a plain panel with a checkbox, absolutely placed in the viewer's container over the model.
+    await libPage.evaluate(() => {
+      const panel = document.createElement("div");
+      panel.id = "host-layers";
+      panel.style.cssText = "position:absolute;top:40px;left:35%;width:30%;height:45%;z-index:5;background:#fff;padding:8px";
+      panel.innerHTML = `<label><input type="checkbox" checked id="host-layer-box"> Layer</label><div style="height:200px">a list</div>`;
+      document.getElementById("a").appendChild(panel);
+      window.hostTicks = 0;
+      document.getElementById("host-layer-box").addEventListener("change", () => window.hostTicks++);
+    });
+    try {
+      const reached = await throughPanels(libPage, "window.lib.viewers.a.debug", [
+        { name: "host panel", selector: "#host-layers" },
+        { name: "host checkbox", selector: "#host-layer-box" },
+      ]);
+      expect(reached.length === 0, `reached the 3D view through the host's panel: ${reached.join("; ")}`);
+      const ticks = await libPage.evaluate(() => window.hostTicks);
+      expect(ticks > 0, "the real click did not reach the host's checkbox");
+    } finally {
+      await libPage.evaluate(() => document.getElementById("host-layers").remove());
+      await libPage.keyboard.press("Escape");
+    }
+    return "click, drag, right click and wheel on a host's panel and its checkbox: nothing reached viewer a";
+  });
+
+  await check("lib-info-panel", "the rail's i: a click shows the element's attributes and folded property sets top left", async () => {
+    const toggle = libPage.locator("#a [data-mv='info-toggle']");
+    const panel = libPage.locator("#a [data-mv='info']");
+    expect(await panel.isHidden(), "the info panel shows before the i is pressed");
+    // Picked first, then the i: it shows what is picked already. (Clicked before, as
+    // the open panel covers the middle of this 500 px wide viewer.)
+    await clickViewer("a", WALL_A_FRONT);
+    await toggle.click();
+    expect(await panel.isVisible(), "the i did not open the panel");
+    const shown = await libPage.evaluate(() => {
+      const root = document.querySelector("#a [data-mv='info']");
+      const sets = [...root.querySelectorAll("details.mv-info-set")];
+      const box = root.getBoundingClientRect();
+      const host = document.querySelector("#a").getBoundingClientRect();
+      return {
+        name: root.querySelector(".mv-info-name")?.textContent,
+        sets: sets.map((d) => ({ title: d.querySelector("summary span").textContent, open: d.open, rows: d.querySelectorAll("dt").length })),
+        left: box.left - host.left,
+      };
+    });
+    expect(shown.name === "Wall A", `the panel names ${shown.name}`);
+    expect(shown.sets[0]?.open && shown.sets[0].rows > 0, `the attributes: ${JSON.stringify(shown.sets[0])}`);
+    const psets = shown.sets.slice(1);
+    expect(psets.length > 0 && psets.every((s) => !s.open && s.rows > 0), `the property sets: ${JSON.stringify(psets)}`);
+    expect(shown.left < 40, `the panel is ${shown.left}px from the left`);
+    // A set folds out with a click.
+    const set = libPage.locator("#a details.mv-info-set", { hasText: psets[0].title }).first();
+    await set.locator("summary").click();
+    expect(await set.evaluate((d) => d.open), "the set did not fold out");
+    if (process.env.CANARY_SHOTS) {
+      await settle(libPage, 300);
+      await libPage.locator("#a").screenshot({ path: join(process.env.CANARY_SHOTS, "lib-info-panel.png") });
+    }
+    await toggle.click();
+    expect(await panel.isHidden(), "the i did not close the panel");
+    return `Wall A: ${psets.length} sets, ${psets.map((s) => s.title).join(", ")}`;
   });
 
   await check("lib-styles-scoped-and-themable", "host styles do not leak in; --mv-* tokens re-theme one viewer", async () => {
@@ -1583,6 +2088,52 @@ try {
     return `ghosted ${out.ghosted}/${out.others} drawn, plain 0, back ${out.back}`;
   });
 
+  await check("lib-see-through", "a ghosted isolation and a colour with opacity are see-through IN PIXELS: fragments 3.4.8 drew the opaque original under a see-through highlight, and every other check passed (engine_fragment #318)", async () => {
+    const seen = await libPage.evaluate(async ({ eye, target }) => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px";
+      document.body.append(host);
+      const v = window.lib.createViewer(host, { assets: "/lib/assets/", lang: "en" });
+      try {
+        await v.open({ url: "/fixtures/canary.ifc", name: "see-through" });
+        v.debug.lookAt(eye, target);
+        // capture() is the view with no background: the middle pixel's alpha is how much of it the wall covers.
+        // Nothing stands behind the wall there (the room is hidden).
+        const alpha = async () => {
+          await new Promise((d) => setTimeout(d, 500));
+          const image = new Image();
+          image.src = v.capture();
+          await image.decode();
+          const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return context.getImageData(image.width >> 1, image.height >> 1, 1, 1).data[3];
+        };
+        const [A, B] = ["1Canary0000000000000WA", "1Canary0000000000000WB"];
+        const r = { plain: await alpha() };
+        await v.isolate([B], { ghost: 0.2 });
+        r.ghost = await alpha();
+        await v.isolate(null);
+        r.back = await alpha();
+        await v.setGuidColours([{ guids: [A], colour: "#ff0000", opacity: 0.3 }]);
+        r.coloured = await alpha();
+        await v.setGuidColours([{ guids: [A], colour: "#ff0000" }]);
+        r.solid = await alpha();
+        return r;
+      } finally {
+        await v.destroy();
+        host.remove();
+      }
+    }, WALL_A_FRONT);
+    const said = JSON.stringify(seen);
+    expect(seen.plain === 255 && seen.back === 255 && seen.solid === 255, `the wall is not solid where it should be: alpha ${said}`);
+    // One to a few layers of 0.2 or 0.3: seen, and seen through.
+    for (const key of ["ghost", "coloured"]) {
+      expect(seen[key] > 20 && seen[key] < 200, `${key} is not see-through: alpha ${said}`);
+    }
+    return `alpha ${said}`;
+  });
+
   await check("lib-section-box-arrows", "X Y Z put arrows on the box's sides; dragging one moves that side and nothing else, and selects nothing", async () => {
     const before = await libPage.evaluate(async () => {
       const b = window.lib.viewers.b;
@@ -1943,7 +2494,7 @@ try {
   await libPage.close();
 
   // The Ritning page (sheet.html): a sheet PDF, the model and a table of one class.
-  const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf`;
+  const sheetUrl = `${origin}/sheet.html?model=/model/${NAME}&sheet=/sheet/canary-sheet.pdf&layout=app`;
   const ritning = await newPage({ url: sheetUrl });
   const sheetPage = ritning.page;
   /**
@@ -2061,9 +2612,9 @@ try {
       `the mall is the template's layout: types in row 4, names in row 5, the formats' row empty and nothing under it: ${mall.Mall.slice(-900)}`);
     expect(mall.Mall === table.Mall, "the table carries the very sheet that is its mall");
     expect(!mallParts.map((f) => f.text).join("").includes(">1001</t>") && !mall.Mall.includes("Canary AB"), "the mall holds none of the model's values");
-    // Grouped with the table's own control, the export is a row a group: the group's values, the sums, and how many.
-    const typeKey = await sheetPage.evaluate(() => [...document.querySelectorAll(".tb-add option")].find((o) => o.textContent === "Typ")?.value);
-    await sheetPage.selectOption(".tb-add", typeKey);
+    // Grouped with the table's own control (the icon in a header), the export is a row a group: the group's values, the sums, and how many.
+    await sheetPage.evaluate(() => [...document.querySelectorAll(".tb-th[data-sort]")].find((th) => th.querySelector(".tb-column-name").textContent === "Typ")
+      .querySelector(".tb-group-toggle").click());
     const grouped = await exported();
     const groupedCsv = new TextDecoder().decode(bytes(grouped, "csv"));
     const groupedLines = groupedCsv.split("\r\n");
@@ -2097,7 +2648,7 @@ try {
     // Shown again, it is on the sheet as it was.
     const outlinesAfter = await outlines();
     expect(outlinesAfter === outlinesBefore, `the sheet's outlines before the eye: ${outlinesBefore}; after: ${outlinesAfter}`);
-    await sheetPage.click(".tb-chip [data-ungroup]");
+    await sheetPage.click(".tb-group-toggle.tb-on");
     // The two columns put away again: the table as the checks after this one expect it, and written out as at first.
     await choose2(false);
     Object.assign(made, await exported());
@@ -2117,25 +2668,29 @@ try {
       const pause = (ms) => new Promise((done) => setTimeout(done, ms));
       const heads = () => [...document.querySelectorAll(".tb-head .tb-cell[data-sort]")];
       const before = heads().length;
-      // Only the walls' length shown: a table of a quantity alone, as one is set up for a mall.
+      // The walls' type and length shown, grouped on the type (its header's icon), then the type put away:
+      // a table of a quantity alone, grouped on a column not shown, as one is set up for a mall.
       document.querySelector(".tb-gear").click();
       await pause(50);
-      for (const box of document.querySelectorAll(".tb-columns-list input[type=checkbox]")) {
-        const keep = /Qto_WallBaseQuantities.Length$/.test(box.dataset.columnKey);
-        if (box.checked !== keep) {
-          box.click();
-          await pause(20);
+      const only = async (wanted) => {
+        for (const box of document.querySelectorAll(".tb-columns-list input[type=checkbox]")) {
+          const keep = wanted.test(box.dataset.columnKey);
+          if (box.checked !== keep) {
+            box.click();
+            await pause(20);
+          }
         }
-      }
-      const add = document.querySelector(".tb-add");
-      add.value = [...add.options].find((o) => o.textContent === "Typ").value;
-      add.dispatchEvent(new Event("change"));
+      };
+      await only(/Qto_WallBaseQuantities.Length$|^Attribut.Typ$/);
+      heads().find((c) => c.querySelector(".tb-column-name").textContent === "Typ").querySelector(".tb-group-toggle").click();
+      await pause(50);
+      await only(/Qto_WallBaseQuantities.Length$/);
       await pause(100);
       const group = document.querySelector(".tb-group");
       const closed = {
         head: heads().map((c) => `${c.querySelector(".tb-column-name").textContent} ${c.offsetWidth}`),
         total: [document.querySelector(".tb-total .tb-label-text")?.textContent, document.querySelector(".tb-total .tb-label-sum")?.textContent],
-        group: [group?.querySelector(".tb-value")?.textContent, group?.querySelector(".tb-label-sum")?.textContent, group?.querySelector(".tb-group-label")?.offsetWidth],
+        group: [group?.dataset.label, group?.querySelector(".tb-merged-text")?.textContent, group?.querySelector(".tb-cell")?.offsetWidth],
       };
       // Opened, the group's sum stands over its elements' numbers: the same right edge.
       group.querySelector(".tb-chevron").click();
@@ -2149,12 +2704,12 @@ try {
       const open = {
         numbers: rows.map((row) => row.querySelector(".tb-cell").textContent),
         // Of the rows that have a number: one of the canary's walls has no length.
-        edges: [document.querySelector(".tb-group .tb-label-sum"), ...rows.map((row) => row.querySelector(".tb-cell")).filter((cell) => cell.textContent)].map(right),
+        edges: [document.querySelector(".tb-group .tb-merged-text"), ...rows.map((row) => row.querySelector(".tb-cell")).filter((cell) => cell.textContent)].map(right),
       };
       // Back as it was: not grouped, every column shown, the chooser shut.
-      document.querySelector(".tb-chip [data-ungroup]").click();
-      await pause(50);
       document.querySelector(".tb-columns-all").click();
+      await pause(50);
+      document.querySelector(".tb-group-toggle.tb-on").click();
       await pause(50);
       document.querySelector(".tb-gear").click();
       await pause(50);
@@ -2218,7 +2773,8 @@ try {
   });
 
   await check("sheet-whole-building", "fragments' getSpatialStructure still gives the tree the engine reads an element's storey from (classes and items in turn, a storey's elements under it); and the page's first choice is the whole building: every class in one table, each row with its class, grouped on it to begin with, written out with the classes as its query", async () => {
-    const options = await sheetPage.evaluate(() => [...document.querySelectorAll(".sp-class option")].map((o) => ({ value: o.value, text: o.textContent })));
+    // The classes, not the malls (the standard ones are there from the start, in their optgroup).
+    const options = await sheetPage.evaluate(() => [...document.querySelectorAll(".sp-class > option")].map((o) => ({ value: o.value, text: o.textContent })));
     const classes = options.filter((o) => o.value && o.value !== "*");
     const total = classes.reduce((sum, o) => sum + Number(/\((\d+)\)$/.exec(o.text)[1]), 0);
     // First in the list, and no "choose a class" before it: with a model open the table is never of nothing.
@@ -2247,8 +2803,8 @@ try {
         storeys: state.rows.map((row) => `${value(row, "Name")}: ${value(row, "Våning") || "-"}`),
         buildings: state.rows.filter((row) => value(row, "Byggnad")).length,
         count: document.querySelector(".sp-count").textContent,
-        chips: [...document.querySelectorAll(".tb-chip")].map((chip) => chip.textContent.replace("×", "").trim()),
-        groups: [...document.querySelectorAll(".tb-group .tb-value")].map((e) => e.textContent),
+        chips: [...document.querySelectorAll(".tb-group-toggle.tb-on")].map((b) => b.closest("[data-sort]").querySelector(".tb-column-name").textContent),
+        groups: [...document.querySelectorAll(".tb-group")].map((e) => e.dataset.label),
         head: [...document.querySelectorAll(".tb-head .tb-cell[data-sort] .tb-column-name")].map((e) => e.textContent),
         kept: JSON.parse(localStorage.getItem("modellvisaren.sheet.state") ?? "{}").layouts?.["*"] ?? null,
         mall: await file("mall"),
@@ -2458,12 +3014,10 @@ try {
 
   await check("sheet-table-groups-and-checks", "grouping gives a row per value with its count; a checkmark is drawn on the sheet and asked to be kept", async () => {
     const grouped = await sheetPage.evaluate(async () => {
-      const add = document.querySelector(".tb-add");
-      const name = [...add.options].find((o) => o.textContent === "Name");
-      add.value = name.value;
-      add.dispatchEvent(new Event("change"));
+      [...document.querySelectorAll(".tb-th[data-sort]")].find((th) => th.querySelector(".tb-column-name").textContent === "Name")
+        .querySelector(".tb-group-toggle").click();
       await window.bench.idle();
-      const groups = [...document.querySelectorAll(".tb-group .tb-value")].map((e) => e.textContent);
+      const groups = [...document.querySelectorAll(".tb-group")].map((e) => e.dataset.label);
       document.querySelector(".tb-group input[data-check]").click();
       await window.bench.idle();
       return {
@@ -2536,7 +3090,7 @@ try {
     const tableOnly = await state();
     expect(tableOnly.sheet === 0 && tableOnly.model === 0 && tableOnly.splitters === 0 && tableOnly.table > all.table, `the table alone: ${JSON.stringify(tableOnly)}`);
     // Picked with both other views closed: nothing to turn or frame in, and nothing fails.
-    await sheetPage.locator(".tb-group .tb-value").first().click();
+    await sheetPage.locator(".tb-group .tb-merged-text").first().click();
     await sheetPage.waitForFunction(() => window.bench.page().pick, null, { timeout: 10000 });
     await panes(true, true, true);
     await sheetPage.waitForFunction(() => window.bench.sheet.debug.view.zoom > 0 && document.querySelectorAll(".sv-item.sv-lit").length === 1, null, { timeout: 10000 });
@@ -2613,6 +3167,30 @@ try {
       return "model and table, 2 walls listed";
     } finally {
       await alone.page.close();
+    }
+  });
+
+  await check("sheet-embedded", "inside a host page (`?embed`, a portal's same-origin iframe) the page has no Öppna IFC of its own and opens what the host sends: an `open` carrying a viewer source (a plain URL here), heard back on the window's \"viewer\" event", async () => {
+    const hosted = await newPage({ url: `${origin}/sheet.html?embed`, before: () => {
+      window.heard = [];
+      window.addEventListener("viewer", (event) => window.heard.push(event.detail));
+    } });
+    try {
+      await hosted.page.waitForFunction(() => window.heard.some((m) => m.type === "ready"), null, { timeout: 60000 });
+      const own = await hosted.page.evaluate(() => Boolean(document.querySelector(".sp-ifc-open, .sp-ifc-close")));
+      expect(!own, "the page shows its own Öppna IFC / Stäng in embed mode");
+      await hosted.page.evaluate(() => window.viewer.receive({
+        type: "open", id: "embedded-1", name: "canary.ifc", source: { url: "/fixtures/canary.ifc", cacheKey: `embed-canary-${Date.now()}` },
+      }));
+      await hosted.page.waitForFunction(() => [...document.querySelector(".sp-class").options].some((o) => o.value === "IFCWALL"), null, { timeout: 60000 });
+      await hosted.page.selectOption(".sp-class", "IFCWALL");
+      await hosted.page.waitForFunction(() => window.bench.page().rows.length === 2, null, { timeout: 60000 });
+      const opened = await hosted.page.evaluate(() => window.heard.filter((m) => m.type === "opened").length);
+      expect(opened === 1, `"opened" heard ${opened} times`);
+      expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));
+      return "opened from the host, 2 walls listed";
+    } finally {
+      await hosted.page.close();
     }
   });
 
@@ -2747,7 +3325,7 @@ try {
       await hosted.page.waitForFunction(() => window.bench.page().class === "mall:Mina väggar" && window.bench.page().listed.length === 2
         && /Mina väggar: 2 element/.test(document.querySelector(".sp-saved-text").textContent), null, { timeout: 60000 });
       const opened = await hosted.page.evaluate(() => ({
-        option: document.querySelector(".sp-class optgroup option")?.textContent,
+        option: document.querySelector('.sp-class optgroup option[value="mall:Mina väggar"]')?.textContent,
         chosen: document.querySelector(".sp-class").value,
         cells: [...document.querySelectorAll('.tb-window [data-column="0"]')].map((c) => c.textContent),
         heads: [...document.querySelectorAll(".tb-th .tb-column-name")].length,
@@ -2769,7 +3347,7 @@ try {
 
       // Out of the list again.
       await hosted.page.click(".sp-mall-remove");
-      await hosted.page.waitForFunction(() => !document.querySelector(".sp-class optgroup") && window.bench.page().class !== "mall:Mina väggar", null, { timeout: 30000 });
+      await hosted.page.waitForFunction(() => !document.querySelector('.sp-class option[value="mall:Mina väggar"]') && window.bench.page().class !== "mall:Mina väggar", null, { timeout: 30000 });
       const failed = await hosted.page.evaluate(() => window.host.posted.filter((m) => m.type === "failed").map((m) => m.message));
       expect(failed.length === 0, failed.join("; "));
       expect(hosted.record.errors.length === 0, hosted.record.errors.slice(0, 3).join("; "));

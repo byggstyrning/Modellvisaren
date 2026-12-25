@@ -1,0 +1,585 @@
+{
+ "file": "t3_ifc4x3_ft_storeys_triangular.ifc",
+ "schema": "IFC4X3_ADD2",
+ "length_unit_m": 0.3048,
+ "frame": "metres; world = full IfcLocalPlacement chain applied. 'wcs' variants also apply the context WorldCoordinateSystem. IfcMapConversion / TrueNorth are NOT applied (see notes).",
+ "wcs_matrix_file_units": [
+  [
+   1.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   1.0,
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0,
+   1.0,
+   0.0
+  ],
+  [
+   0,
+   0,
+   0,
+   1
+  ]
+ ],
+ "notes": [
+  "IFC4X3_ADD2 in FEET (IfcConversionBasedUnit FOOT = 0.3048 m).",
+  "IfcSite at z = 100 ft; storey 2 at +12 ft. One grid per storey, each contained in its own storey; each grid's z is its storey's.",
+  "'Plan 1 rutnät': no representation. 'Plan 2 triangulärt': U, V and W axes (TRIANGULAR), placed at (10,10) ft rotated 45 deg, with a FootPrint. Second U axis has no tag. V2 is an IfcIndexedPolyCurve. W1 is stored backwards with SameSense=.F.",
+  "In IFC4X3 IfcGrid is an IfcPositioningElement; ObjectPlacement is mandatory (HasPlacement)."
+ ],
+ "grids": [
+  {
+   "globalId": "1p6mMHCcv8jeY5z6UMEoQT",
+   "name": "Plan 1 rutnät",
+   "has_representation": false,
+   "placement_matrix_file_units": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     100.0
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "axes": [
+    {
+     "family": "U",
+     "tag": "A",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      0.0,
+      -1.524,
+      30.48
+     ],
+     "end": [
+      0.0,
+      13.716,
+      30.48
+     ],
+     "points": [
+      [
+       0.0,
+       -1.524,
+       30.48
+      ],
+      [
+       0.0,
+       13.716,
+       30.48
+      ]
+     ],
+     "start_wcs": [
+      0.0,
+      -1.524,
+      30.48
+     ],
+     "end_wcs": [
+      0.0,
+      13.716,
+      30.48
+     ]
+    },
+    {
+     "family": "U",
+     "tag": "B",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      6.096,
+      -1.524,
+      30.48
+     ],
+     "end": [
+      6.096,
+      13.716,
+      30.48
+     ],
+     "points": [
+      [
+       6.096,
+       -1.524,
+       30.48
+      ],
+      [
+       6.096,
+       13.716,
+       30.48
+      ]
+     ],
+     "start_wcs": [
+      6.096,
+      -1.524,
+      30.48
+     ],
+     "end_wcs": [
+      6.096,
+      13.716,
+      30.48
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "1",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      -1.524,
+      0.0,
+      30.48
+     ],
+     "end": [
+      7.62,
+      0.0,
+      30.48
+     ],
+     "points": [
+      [
+       -1.524,
+       0.0,
+       30.48
+      ],
+      [
+       7.62,
+       0.0,
+       30.48
+      ]
+     ],
+     "start_wcs": [
+      -1.524,
+      0.0,
+      30.48
+     ],
+     "end_wcs": [
+      7.62,
+      0.0,
+      30.48
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "2",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      -1.524,
+      12.192,
+      30.48
+     ],
+     "end": [
+      7.62,
+      12.192,
+      30.48
+     ],
+     "points": [
+      [
+       -1.524,
+       12.192,
+       30.48
+      ],
+      [
+       7.62,
+       12.192,
+       30.48
+      ]
+     ],
+     "start_wcs": [
+      -1.524,
+      12.192,
+      30.48
+     ],
+     "end_wcs": [
+      7.62,
+      12.192,
+      30.48
+     ]
+    }
+   ]
+  },
+  {
+   "globalId": "25xdlDzZv6_eRIBm6pLMGY",
+   "name": "Plan 2 triangulärt",
+   "has_representation": true,
+   "placement_matrix_file_units": [
+    [
+     0.707106781,
+     -0.707106781,
+     0.0,
+     10.0
+    ],
+    [
+     0.707106781,
+     0.707106781,
+     0.0,
+     10.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     112.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "axes": [
+    {
+     "family": "U",
+     "tag": "U1",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      1.970369,
+      1.970369,
+      34.1376
+     ],
+     "end": [
+      12.746677,
+      12.746677,
+      34.1376
+     ],
+     "points": [
+      [
+       1.970369,
+       1.970369,
+       34.1376
+      ],
+      [
+       12.746677,
+       12.746677,
+       34.1376
+      ]
+     ],
+     "start_wcs": [
+      1.970369,
+      1.970369,
+      34.1376
+     ],
+     "end_wcs": [
+      12.746677,
+      12.746677,
+      34.1376
+     ]
+    },
+    {
+     "family": "U",
+     "tag": null,
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      -1.762653,
+      5.703392,
+      34.1376
+     ],
+     "end": [
+      9.013654,
+      16.479699,
+      34.1376
+     ],
+     "points": [
+      [
+       -1.762653,
+       5.703392,
+       34.1376
+      ],
+      [
+       9.013654,
+       16.479699,
+       34.1376
+      ]
+     ],
+     "start_wcs": [
+      -1.762653,
+      5.703392,
+      34.1376
+     ],
+     "end_wcs": [
+      9.013654,
+      16.479699,
+      34.1376
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "V1",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      3.44244,
+      1.575929,
+      34.1376
+     ],
+     "end": [
+      1.075799,
+      10.408355,
+      34.1376
+     ],
+     "points": [
+      [
+       3.44244,
+       1.575929,
+       34.1376
+      ],
+      [
+       1.075799,
+       10.408355,
+       34.1376
+      ]
+     ],
+     "start_wcs": [
+      3.44244,
+      1.575929,
+      34.1376
+     ],
+     "end_wcs": [
+      1.075799,
+      10.408355,
+      34.1376
+     ]
+    },
+    {
+     "family": "V",
+     "tag": "V2",
+     "curve": "IfcIndexedPolyCurve",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      7.752963,
+      5.886452,
+      34.1376
+     ],
+     "end": [
+      5.386322,
+      14.718878,
+      34.1376
+     ],
+     "points": [
+      [
+       7.752963,
+       5.886452,
+       34.1376
+      ],
+      [
+       5.386322,
+       14.718878,
+       34.1376
+      ]
+     ],
+     "start_wcs": [
+      7.752963,
+      5.886452,
+      34.1376
+     ],
+     "end_wcs": [
+      5.386322,
+      14.718878,
+      34.1376
+     ]
+    },
+    {
+     "family": "W",
+     "tag": "W1",
+     "curve": "IfcPolyline",
+     "sameSense": false,
+     "bounded": true,
+     "start": [
+      8.830594,
+      6.964083,
+      34.1376
+     ],
+     "end": [
+      -0.001832,
+      9.330724,
+      34.1376
+     ],
+     "points": [
+      [
+       8.830594,
+       6.964083,
+       34.1376
+      ],
+      [
+       -0.001832,
+       9.330724,
+       34.1376
+      ]
+     ],
+     "start_wcs": [
+      8.830594,
+      6.964083,
+      34.1376
+     ],
+     "end_wcs": [
+      -0.001832,
+      9.330724,
+      34.1376
+     ],
+     "trap": "SameSense=.F.: curve points stored end->start"
+    },
+    {
+     "family": "W",
+     "tag": "W2",
+     "curve": "IfcPolyline",
+     "sameSense": true,
+     "bounded": true,
+     "start": [
+      13.141117,
+      11.274606,
+      34.1376
+     ],
+     "end": [
+      4.308691,
+      13.641247,
+      34.1376
+     ],
+     "points": [
+      [
+       13.141117,
+       11.274606,
+       34.1376
+      ],
+      [
+       4.308691,
+       13.641247,
+       34.1376
+      ]
+     ],
+     "start_wcs": [
+      13.141117,
+      11.274606,
+      34.1376
+     ],
+     "end_wcs": [
+      4.308691,
+      13.641247,
+      34.1376
+     ]
+    }
+   ]
+  }
+ ],
+ "columns": [
+  {
+   "globalId": "02TkGhFoD0QQSxv3T7lV6V",
+   "name": "K-B2",
+   "origin": [
+    6.096,
+    12.192,
+    30.48
+   ],
+   "origin_wcs": [
+    6.096,
+    12.192,
+    30.48
+   ],
+   "nearest_intersection": {
+    "grid": "Plan 1 rutnät",
+    "U": "B",
+    "V": "2"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "0UHtudR3b0vQF99LjEiRnp",
+   "name": "K-U2V1W1",
+   "origin": [
+    1.470239,
+    8.936284,
+    34.1376
+   ],
+   "origin_wcs": [
+    1.470239,
+    8.936284,
+    34.1376
+   ],
+   "nearest_intersection": {
+    "grid": "Plan 2 triangulärt",
+    "U": null,
+    "V": "V1",
+    "W": "W1"
+   },
+   "dist_xy_m": 0.0
+  },
+  {
+   "globalId": "1BKc9NyA56jOzKUKnJ0XZU",
+   "name": "K-U1V2W1",
+   "origin": [
+    7.358523,
+    7.358523,
+    34.1376
+   ],
+   "origin_wcs": [
+    7.358523,
+    7.358523,
+    34.1376
+   ],
+   "nearest_intersection": {
+    "grid": "Plan 2 triangulärt",
+    "U": "U1",
+    "V": "V2",
+    "W": "W1"
+   },
+   "dist_xy_m": 0.0
+  }
+ ],
+ "walls": [
+  {
+   "globalId": "0VJjrwuZn2WOMzE72Eb0r6",
+   "name": "Vägg A1-A2",
+   "axis_start": [
+    0.0,
+    0.0,
+    30.48
+   ],
+   "axis_end": [
+    0.0,
+    12.192,
+    30.48
+   ],
+   "start_at": {
+    "U": "A",
+    "V": "1"
+   },
+   "end_at": {
+    "U": "A",
+    "V": "2"
+   }
+  }
+ ]
+}

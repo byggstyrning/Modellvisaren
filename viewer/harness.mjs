@@ -3,6 +3,7 @@
  * the way the app serves it, without an app.
  *
  *   node harness.mjs path\to\model.ifc [more.ifc ...] [sheet.pdf ...] [port]
+ *   node harness.mjs [port]     no model: open /sheet.html and pick the IFCs with its Öppna IFC…
  *
  * Open http://localhost:5180/index.html?model=/model/<file name> and the page
  * opens that model as if the app had said `open`. Every model given is served
@@ -172,9 +173,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const pdfs = models.filter((arg) => extname(arg).toLowerCase() === ".pdf");
   const ifcs = models.filter((arg) => !pdfs.includes(arg));
   console.log(bench.url(ifcs[0] ? basename(resolve(ifcs[0])) : null));
-  if (pdfs.length > 0) {
-    // The Ritning page, with every model and every sheet given.
-    const part = (kind, list) => list.map((arg) => `${kind}=/${kind}/${encodeURIComponent(basename(resolve(arg)))}`);
-    console.log(`http://127.0.0.1:${bench.port}/sheet.html?${[...part("model", ifcs), ...part("sheet", pdfs)].join("&")}`);
-  }
+  // The Ritning page, with every model and every sheet given; with none, its own Öppna IFC opens the person's files.
+  const part = (kind, list) => list.map((arg) => `${kind}=/${kind}/${encodeURIComponent(basename(resolve(arg)))}`);
+  const given = [...part("model", ifcs), ...part("sheet", pdfs)];
+  console.log(`http://127.0.0.1:${bench.port}/sheet.html${given.length > 0 ? `?${given.join("&")}` : ""}`);
 }

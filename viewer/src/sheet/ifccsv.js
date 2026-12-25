@@ -108,12 +108,25 @@ export function keyOf(name, asPattern = false) {
  * `building.Name` Hus 2 for a wall of an SBUF export. Two kinds of column
  * IfcCSV cannot give, and `attribute` is null: "file" (the file a row is from,
  * which no IFC says of itself) and "unreadable" (a property named `id`: IfcCSV
- * keeps the set's own id under that name and throws the property away).
+ * keeps the set's own id under that name and throws the property away), and
+ * "bip" (a BIP category, looked up from the element's BSABe code by the table
+ * itself, bip.js: no IFC holds it).
  *
  * `attributes`: the names of the attribute columns of the table, so that a set
  * of the same name is not mistaken for one.
  */
 export function attributeOf(column, attributes = new Set()) {
+  if (column.kind === "bip") {
+    return { attribute: null, from: "bip" };
+  }
+  if (column.kind === "lookup") {
+    // A value looked up in a table the person opened (lookup.js, BSAB's benämning): no IFC holds it either.
+    return { attribute: null, from: "lookup" };
+  }
+  if (column.kind === "check") {
+    // What the model check found (check.js): the rules an element fails, which no IFC holds.
+    return { attribute: null, from: "check" };
+  }
   if (column.kind === "mall") {
     // A column a mall named that is no column of the model's own (selector.js): its path, as the mall wrote it.
     return { attribute: column.attribute, from: "mall" };
@@ -375,7 +388,7 @@ export function designOf({ columns, groupColumns = [], rows = [], count = "st", 
     }
     return {
       type,
-      name: what.attribute ?? (what.from === "file" ? column.name : `${column.group} · ${column.name}`),
+      name: what.attribute ?? (what.from === "file" ? column.name : what.from === "bip" ? `BIP ${column.name}` : what.from === "lookup" ? `${column.group} ${column.name}` : `${column.group} · ${column.name}`),
       attribute: what.attribute,
       from: what.from,
       column,

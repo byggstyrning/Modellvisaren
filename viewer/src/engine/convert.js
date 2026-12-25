@@ -19,11 +19,15 @@
  * importer opens a second for the attributes) is read before it goes
  * (BESLUT 16). A fragments upgrade that stops disposing that way shows as a
  * model without annotations: the canary check annotations-from-dispose.
+ * The grids (src/grids.js, IfcGrid) are read in the same place and travel in
+ * the same object, as `annotations.grids`.
  */
 
 import * as FRAGS from "@thatopen/fragments";
 import * as WEBIFC from "web-ifc";
 import { readAnnotations } from "../annotations.js";
+import { readGrids } from "../grids.js";
+import { readBlobs, readTextures } from "../textures.js";
 import { classesUnder } from "./schema.js";
 
 /**
@@ -96,10 +100,22 @@ function drawSpatialZones(importer) {
 }
 
 /** Runs `work` with web-ifc's geometry model read for annotations before it is disposed. */
-async function withAnnotations(work) {
+async function withAnnotations(work, read) {
   const api = WEBIFC.IfcAPI.prototype;
   const { Dispose: dispose, StreamMeshes: stream } = api;
   let found = { annotations: [], skipped: {} };
+  // Fragments' own GridReader warns about every grid axis it cannot draw (and every grid it skips), on each
+  // conversion, though the viewer reads them itself (BESLUT 32, review N3). Those lines are held back and
+  // summed up in one of ours, below; every other warning passes as it is.
+  const warn = console.warn;
+  let gridWarnings = 0;
+  console.warn = function quieterGrids(...args) {
+    if (typeof args[0] === "string" && /^Fragments: .*IFCGRID/.test(args[0])) {
+      gridWarnings++;
+      return;
+    }
+    warn.apply(console, args);
+  };
   api.StreamMeshes = function streamMeshes(...args) {
     this.streamedMeshes = true;
     return stream.apply(this, args);
@@ -113,14 +129,78 @@ async function withAnnotations(work) {
         console.warn("annotations", error);
         found = { annotations: [], skipped: {}, error: String(error?.message ?? error) };
       }
+      // The grids (src/grids.js) from the same model, carried in the same cache entry.
+      try {
+        found.grids = readGrids(this, 0, WEBIFC);
+      } catch (error) {
+        console.warn("grids", error);
+        found.grids = { grids: [], refused: [], error: String(error?.message ?? error) };
+      }
+      // The textures (src/textures.js) too: without them a textured body is its style's colour.
+      try {
+        // null when there are none: the key itself says the textures were read (viewer.js texturesOfCached).
+        found.textures = readTextures(this, 0, WEBIFC);
+      } catch (error) {
+        console.warn("textures", error);
+      }
     }
     return dispose.apply(this, args);
   };
   try {
-    return { bytes: await work(), annotations: found };
+    const bytes = await work();
+    // A blob's bytes from the file itself: web-ifc cuts an IfcBinary short (src/textures.js).
+    withBlobs(found.textures, read);
+    if (gridWarnings > 0) {
+      const grids = found.grids ?? { grids: [], refused: [] };
+      console.info(`Modellvisaren: fragments' own grid reader warned ${gridWarnings} time(s) about grids it cannot draw; `
+        + `the viewer reads them itself: ${grids.grids.length} grid(s) read, ${grids.refused.length} axis/grid(s) not drawn (said when shown).`);
+    }
+    return { bytes, annotations: found };
   } finally {
     api.Dispose = dispose;
     api.StreamMeshes = stream;
+    console.warn = warn;
+  }
+}
+
+/** A blob's bytes from the file itself: web-ifc cuts an IfcBinary short (src/textures.js). */
+function withBlobs(textures, read) {
+  if (!textures) {
+    return textures;
+  }
+  const blobs = Object.entries(textures.textures).filter(([, t]) => t.kind === "blob").map(([id]) => Number(id));
+  const data = blobs.length > 0 ? readBlobs(read, blobs) : {};
+  for (const id of blobs) {
+    if (data[id]) {
+      textures.textures[id].data = data[id];
+    } else {
+      textures.skipped["an IfcBlobTexture whose bytes would not read"] = (textures.skipped["an IfcBlobTexture whose bytes would not read"] ?? 0) + 1;
+      delete textures.textures[id];
+    }
+  }
+  return textures;
+}
+
+/**
+ * The textures alone (src/textures.js), for a model converted before they were read
+ * (viewer.js texturesOfCached): web-ifc parses the IFC, no fragments conversion, and only the
+ * textured bodies' placements are asked for. Opened WITHOUT web-ifc's move to the origin, which
+ * depends on which body it meets first: the placements are the IFC's own, `coordinated: false`,
+ * and the page multiplies them by the coordination matrix the converted model keeps
+ * (`model.getCoordinationMatrix()`), which gives the conversion's placements exactly (checked on
+ * four files: within 2e-17). Resolves to the textures, or null when the file has none.
+ */
+export async function readTexturesOnly({ read, wasmPath, webIfc }) {
+  const api = new WEBIFC.IfcAPI();
+  api.SetWasmPath(wasmPath, true);
+  await api.Init();
+  const modelID = api.OpenModelFromCallback(read, { ...webIfc, COORDINATE_TO_ORIGIN: false });
+  try {
+    const textures = withBlobs(readTextures(api, modelID, WEBIFC), read);
+    return textures ? { ...textures, coordinated: false } : null;
+  } finally {
+    api.CloseModel(modelID);
+    api.Dispose?.();
   }
 }
 
@@ -139,5 +219,5 @@ export function convertIfc({ read, wasmPath, webIfc, onProgress }) {
     readFromCallback: true,
     readCallback: read,
     progressCallback: onProgress,
-  }));
+  }), read);
 }

@@ -23,6 +23,7 @@
   --_mv-text: var(--mv-text, #ffffff);
   --_mv-muted: var(--mv-muted, rgba(255, 255, 255, 0.62));
   --_mv-hover: var(--mv-hover, rgba(255, 255, 255, 0.08));
+  --_mv-scroll: var(--mv-scroll, rgba(255, 255, 255, 0.4));
   --_mv-accent: var(--mv-accent, #e8735a);
   --_mv-on-accent: var(--mv-on-accent, #000000);
   --_mv-selection: var(--mv-selection, #2f80ff);
@@ -44,6 +45,7 @@
   --_mv-text: var(--mv-text, #1a1a1a);
   --_mv-muted: var(--mv-muted, rgba(0, 0, 0, 0.6));
   --_mv-hover: var(--mv-hover, rgba(0, 0, 0, 0.05));
+  --_mv-scroll: var(--mv-scroll, rgba(0, 0, 0, 0.36));
   --_mv-accent: var(--mv-accent, #c24e35);
   --_mv-on-accent: var(--mv-on-accent, #ffffff);
 }
@@ -160,12 +162,9 @@
   font-size: 15px;
 }
 
-/* That Open's logo, which components puts bottom left with inline styles.
-   Kept, as they ask, but moved to the bottom right: bottom left is the
-   section tool's. */
+/* That Open's logo: turned off (engine/index.js, showLogo); hidden here too, should a components update bring it back. */
 .mv-root [data-thatopen-logo] {
-  left: auto !important;
-  right: 0.75rem;
+  display: none !important;
 }
 
 /* "Pick face": between pressing it and clicking a face, the button pulses
@@ -255,7 +254,8 @@
   50% { opacity: 0.55; }
 }
 
-.mv-stage.picking-face canvas {
+.mv-stage.picking-face canvas,
+.mv-stage.measuring canvas {
   cursor: crosshair;
 }
 
@@ -309,7 +309,9 @@
 
 /* The filter panel open. */
 .mv-rail-button[data-mv="filter-toggle"].on,
-.mv-rail-button[data-mv="look"].on {
+.mv-rail-button[data-mv="look"].on,
+.mv-rail-button[data-mv="info-toggle"].on,
+.mv-rail-button[data-mv="grid-toggle"].on {
   background: var(--_mv-accent);
   color: var(--_mv-on-accent);
 }
@@ -467,11 +469,6 @@
   display: none;
 }
 
-.mv-filter-locked {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* A filter is on: a dot on the gear, so a half-empty model is not a mystery
    with the panel closed. */
 .mv-rail-button.mv-filtering::after {
@@ -605,4 +602,176 @@
 
 .mv-stage.measuring canvas {
   cursor: crosshair;
+}
+
+/* The "i" panel, top left: the picked element's attributes and property sets
+   (src/info-panel.js). It stops above the section tool bottom left. */
+.mv-info {
+  right: auto;
+  left: 12px;
+  width: 340px;
+  max-height: calc(100% - 84px);
+  gap: 8px;
+  user-select: text;
+}
+
+.mv-panel .mv-info-close {
+  height: 24px;
+  width: 24px;
+  padding: 0;
+  border: none;
+  color: var(--_mv-muted);
+}
+
+.mv-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mv-info-item:empty {
+  display: none;
+}
+
+.mv-info-name {
+  font-weight: 600;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mv-info-sub,
+.mv-info-empty {
+  color: var(--_mv-muted);
+  overflow-wrap: anywhere;
+}
+
+.mv-info-body {
+  overflow-y: auto;
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.mv-info-set {
+  border-top: 1px solid var(--_mv-border);
+}
+
+.mv-info-set > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 2px;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+  user-select: none;
+}
+
+.mv-info-set > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mv-info-set > summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+  flex: none;
+}
+
+.mv-info-set[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.mv-info-set > summary:hover {
+  background: var(--_mv-hover);
+  border-radius: 4px;
+}
+
+.mv-info-set > summary > span:first-of-type {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.mv-info-tag,
+.mv-info-count {
+  font-weight: 400;
+  color: var(--_mv-muted);
+  font-size: 12px;
+}
+
+.mv-info-set dl {
+  display: grid;
+  grid-template-columns: minmax(0, 45%) minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0 0 8px 13px;
+}
+
+.mv-info-set dt {
+  color: var(--_mv-muted);
+  overflow-wrap: anywhere;
+}
+
+.mv-info-set dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mv-info-number {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbars in the viewer's own panels (the info panel, the filter's lists, the layers),
+   as WinUI draws them: no arrows and no track, a thin rounded thumb that thickens under the
+   pointer. Not hidden until the list is hovered: Chromium does not reliably repaint a
+   scrollbar when its parent's :hover changes (seen in Edge 2026-12-15), so it stays shown.
+   Chromium (WebView2, Chrome, Edge) takes the ::-webkit-scrollbar rules; Firefox the
+   standard thin ones below. */
+/* A host's own scrollbar-width or scrollbar-color (Tailwind sets neither, but a global
+   "* { scrollbar-width: thin }" is common) would make Chromium ignore the rules below. */
+@supports selector(::-webkit-scrollbar) {
+  .mv-root * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+
+.mv-root ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.mv-root ::-webkit-scrollbar-track,
+.mv-root ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.mv-root ::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mv-root ::-webkit-scrollbar-thumb {
+  border: 3.5px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: var(--_mv-scroll);
+  min-height: 24px;
+}
+
+.mv-root ::-webkit-scrollbar-thumb:hover,
+.mv-root ::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: var(--_mv-muted);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .mv-root * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--_mv-scroll) transparent;
+  }
 }

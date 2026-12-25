@@ -33,6 +33,8 @@
  * (src/filter-panel.js). IfcAnnotations are drawn too, as the standard means
  * them: their text and lines (src/annotations.js reads them while the model
  * converts, src/annotation-view.js draws them). Fragments alone drops them.
+ * So are the model's grid lines (IfcGrid, src/grids.js), on the rail's # when
+ * the host asks for it (`grids` option, setShowGrids).
  *
  * Everything That Open does is behind src/engine/ (BESLUT 17).
  */
@@ -44,13 +46,16 @@ import { createBoxHandles, createBoxOutline, createGizmo, createPivot } from "./
 import { createContextMenu } from "./context-menu.js";
 import { fromScene, parseView, toScene } from "./view.js";
 import { createUncut, mergeParts } from "./uncut.js";
-import { readSlices } from "./slices.js";
+import { plan, readSlices } from "./slices.js";
 import { toReader } from "./sources.js";
 import { classKey } from "./filter.js";
 import { cssColour } from "./engine/colour.js";
 import { SCHEMA_NAMES, createFilterPanel } from "./filter-panel.js";
-import { packCache, unpackCache } from "./annotations.js";
+import { createInfoPanel, rememberedInfo } from "./info-panel.js";
+import { apply, packCache, unpackCache, viewerFrame } from "./annotations.js";
+import { drawTextures } from "./texture-view.js";
 import { drawAnnotations } from "./annotation-view.js";
+import { gridCopies, gridsFromStored, gridsToViewer, hiddenCopies, rememberGrids, rememberedGrids } from "./grids.js";
 import { MARKUP } from "./markup.js";
 import { Z_UP, createPointClouds } from "./pointcloud/clouds.js";
 import { createCloudPanel } from "./pointcloud/panel.js";
@@ -65,6 +70,14 @@ import { MOVE_KEYS, isTyping, keySpeed, lookDirection, moveDirection, orbitDista
  * entries cached before carry none, so they are converted once more rather
  * than shown without their annotations. `spatial-zones-1`: entries cached
  * before IfcSpatialZone was drawn have no zones, so they are converted again.
+ * The grids (src/grids.js) ride in the annotations' part without a bump of
+ * their own: an entry made before them is converted again only if its .frag
+ * holds a grid at all (gridsOfCached), so no model without one is converted twice.
+ * The textures (src/textures.js) ride there too, without a bump: a bump changes every cache key
+ * (the app's FragCache.KeyFor holds FORMAT), so every cached model would be converted again. An
+ * entry made since holds `textures` (null for none); for one made before, the IFC is scanned for a
+ * texture map's name after the model is on screen, and only a model that has one has its textures
+ * read, without a conversion (texturesOfCached).
  */
 // eslint-disable-next-line no-undef
 export const FORMAT = `${typeof __FRAGMENTS_FORMAT__ === "string" ? __FRAGMENTS_FORMAT__ : "fragments-dev"}+annotations-3+every-kind-1+spatial-zones-1`;
@@ -101,6 +114,17 @@ const ANNOTATIONS = classKey("IfcAnnotation");
  *   cache       { get(key), put(key, bytes), drop?(key) } for converted models,
  *               used for opens that carry a cacheKey; see README.
  *   slice       bytes per slice a model is read in (default 32 MiB).
+ *   info        the rail's "i" (default true): while on, a click shows the element's
+ *               properties in a panel top left. "open" starts it on; false leaves it out.
+ *               A person's own on or off is remembered (localStorage "mv-info") and wins.
+ *   grids       the model's grid lines (IfcGrid) and the rail's # that shows them:
+ *               false (default) neither, true the # with the lines off, "on" the # with
+ *               them on (Modellvisaren's app). The # shows only while an open model has
+ *               a grid. A person's own on or off is remembered (localStorage "mv-grids")
+ *               and wins. setShowGrids(on) draws them or not, with or without the #.
+ *   gridsFromIfc  for a .frag the host hands over with its IFC beside it: read the grids from
+ *               the IFC (convert that model once, and cache it) instead of drawing what the
+ *               .frag stores. Default false: a .frag is not converted for its grids. Also per open.
  *   progress    show an open's progress in the view (default true); off when the
  *               host shows it itself, as Modellvisaren's app does.
  */
@@ -124,6 +148,9 @@ export function createViewer(container, options = {}) {
     return () => listeners.get(type)?.delete(listener);
   }
   function emit(type, detail) {
+    if (type === "select") {
+      info.show(detail.item);
+    }
     for (const listener of listeners.get(type) ?? []) {
       try {
         listener(detail);
@@ -173,6 +200,33 @@ export function createViewer(container, options = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
+  /**
+   * THE WINDOW THE VIEWER IS IN. Drags, keys and the menu's outside presses are heard on the window, and a host may
+   * move the viewer's element into another window of its origin (the Ritning page's pop-out, sheet-page.js). So every
+   * window listener goes through onWindow, which keeps it, and moved() lays them all on the window the viewer is in now.
+   */
+  const windowListeners = [];
+  let heardOn = root.ownerDocument.defaultView ?? window;
+  let windowScope = new AbortController();
+  signal.addEventListener("abort", () => windowScope.abort());
+  function onWindow(type, listener, options = {}) {
+    const { signal: _, ...rest } = options;
+    windowListeners.push([type, listener, rest]);
+    heardOn.addEventListener(type, listener, { ...rest, signal: windowScope.signal });
+  }
+  function rehome() {
+    const now = root.ownerDocument.defaultView ?? window;
+    if (now === heardOn || signal.aborted) {
+      return;
+    }
+    windowScope.abort();
+    windowScope = new AbortController();
+    heardOn = now;
+    for (const [type, listener, options] of windowListeners) {
+      now.addEventListener(type, listener, { ...options, signal: windowScope.signal });
+    }
+  }
+
   // A fixed origin only as three finite numbers: anything else would place the models at NaN.
   const origin = Array.isArray(options.origin) && options.origin.length === 3 && options.origin.every((v) => Number.isFinite(Number(v)))
     ? options.origin.map(Number)
@@ -203,6 +257,85 @@ export function createViewer(container, options = {}) {
   const fitButton = $("fit");
   fitButton.title = t("Visa hela modellen (F)", "Fit the model (F)");
   fitButton.addEventListener("click", () => fit());
+
+  /** The "i": the picked element's properties in a panel top left (src/info-panel.js). */
+  const info = createInfoPanel({ $, t });
+  if (options.info === false) {
+    info.disable();
+  } else {
+    // What the person chose last time wins over the host's default.
+    info.setOn(rememberedInfo() ?? options.info === "open");
+  }
+
+  /**
+   * The grid lines (IfcGrid, src/grids.js; drawn like the annotations, never
+   * picked) and the rail's # that turns them on and off: only with the `grids`
+   * option, and only while an open model has a grid. Each model's grid follows
+   * that model (hidden or closed: no grid) and the section cut (the renderer's
+   * clipping planes are global, as for the annotations).
+   */
+  const gridToggle = $("grid-toggle");
+  gridToggle.title = t("Rutnät: modellens axlar (IfcGrid)", "Grid: the model's grid lines (IfcGrid)");
+  const gridsButton = options.grids === true || options.grids === "on";
+  let showGrids = gridsButton ? (rememberedGrids() ?? options.grids === "on") : false;
+  function setGrids(on) {
+    showGrids = Boolean(on);
+    if (showGrids) {
+      for (const entry of models.values()) {
+        if (entry.gridsDeferred) {
+          resolveDeferredGrids(entry);
+        }
+      }
+    }
+    gridToggle.classList.toggle("on", showGrids);
+    gridToggle.setAttribute("aria-pressed", String(showGrids));
+    for (const entry of models.values()) {
+      if (entry.grids) {
+        entry.grids.group.visible = showGrids && entry.model.shown;
+      }
+    }
+    engine.requestRender();
+  }
+  /**
+   * Of each set of copies of one grid (src/grids.js gridCopies), which is drawn: with no
+   * level cut, the lowest at its own elevation; under one (the Plan cut, a box's top: a
+   * plane facing down), the copy of the storey in view, the highest at or below the cut.
+   * Checked before each frame, acted on when the cut's height changes.
+   */
+  let gridCut;
+  function chooseGridCopies() {
+    let cut = null;
+    for (const plane of engine.clippingPlanes() ?? []) {
+      if (plane.normal.y < -0.999) {
+        const height = plane.constant / -plane.normal.y;
+        cut = cut === null ? height : Math.min(cut, height);
+      }
+    }
+    if (cut !== null) {
+      cut = Math.round(cut * 1000) / 1000;
+    }
+    if (cut === gridCut) {
+      return;
+    }
+    gridCut = cut;
+    for (const entry of models.values()) {
+      if (entry.grids && entry.gridSets?.some((set) => set.ids.length > 1)) {
+        entry.gridHidden = hiddenCopies(entry.gridSets, cut);
+        entry.grids.setHidden(entry.gridHidden);
+      }
+    }
+    engine.requestRender();
+  }
+  /** The # shows while an open model has a grid, or a cached one whose .frag holds one (and the host asked for it). */
+  function refreshGridToggle() {
+    gridToggle.hidden = !gridsButton || ![...models.values()].some((entry) => entry.grids || entry.gridsDeferred?.items > 0);
+  }
+  gridToggle.classList.toggle("on", showGrids);
+  gridToggle.setAttribute("aria-pressed", String(showGrids));
+  gridToggle.addEventListener("click", () => {
+    setGrids(!showGrids);
+    rememberGrids(showGrids);
+  });
 
   // ------------------------------------------------------------ the home view
 
@@ -273,6 +406,11 @@ export function createViewer(container, options = {}) {
    * (test/canary/run.mjs) drive the viewer through it.
    */
   const debug = { engine, stage: "starting" };
+  /** For the bench: the level cut the copies were chosen by, and per model the grids drawn. */
+  debug.gridChoice = () => ({
+    cut: gridCut ?? null,
+    drawn: [...models.values()].filter((e) => e.gridData).map((e) => e.gridData.grids.filter((g) => !e.gridHidden?.has(g.id)).map((g) => ({ id: g.id, storey: g.container?.name ?? null, elevation: g.elevation }))),
+  });
   /**
    * The viewer's work in flight that the host did not await: its queue (inTurn), a Box being laid
    * (boxAround), a camera being turned onto elements (frameGuids). `debug.settled()` resolves once none
@@ -312,6 +450,8 @@ export function createViewer(container, options = {}) {
   let serial = 0;
   /** Throws away the conversion worker that is running, if one is. */
   let stopConversion = null;
+  /** Stops a model's background read of its textures (texturesOfCached), if one runs. */
+  let stopTextures = null;
   let destroyed = false;
 
   /**
@@ -361,7 +501,9 @@ export function createViewer(container, options = {}) {
     // The annotations' level of detail: what each chunk shows by its size on screen (annotation-view.js LOD).
     for (const entry of models.values()) {
       entry.annotations?.update(engine.camera, engine.canvas.clientHeight);
+      entry.grids?.update(engine.camera, engine.canvas.clientHeight);
     }
+    chooseGridCopies();
     drawingSet.update(engine.camera, engine.canvas.clientHeight);
     const size = engine.drawingSize();
     pointClouds.frame({ camera: engine.camera, width: size.x, height: size.y, planes: engine.clippingPlanes() });
@@ -546,6 +688,9 @@ export function createViewer(container, options = {}) {
     if (entry.annotations) {
       entry.annotations.group.visible = Boolean(on) && filter.shows(ANNOTATIONS);
     }
+    if (entry.grids) {
+      entry.grids.group.visible = Boolean(on) && showGrids;
+    }
     if (!on && picked?.model === entry.model) {
       select(null).catch(report);
     }
@@ -596,8 +741,10 @@ export function createViewer(container, options = {}) {
     cloudPlacement = null;
     cloudPlacementFromModel = false;
     cloudPanel.refresh();
-    for (const { model, annotations } of gone) {
+    refreshGridToggle();
+    for (const { model, annotations, grids } of gone) {
       annotations?.dispose();
+      grids?.dispose();
       await engine.dispose(model);
     }
   }
@@ -627,6 +774,10 @@ export function createViewer(container, options = {}) {
     let loaded = null;
     let annotations = null;
     let from = "ifc";
+    /** Grids off and an entry made before they were read: what it holds is found out when they are turned on. */
+    let deferGrids = false;
+    /** The model came as a .frag the host baked (or that .frag kept in the cache): its grids are what it stores. */
+    let hostFrag = false;
     const cached = key && cache ? await cache.get(key).catch((error) => {
       console.warn("cache", error);
       return null;
@@ -635,6 +786,19 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations } = await loadCached(cached, slice, modelId, progress));
         from = "cache";
+        // An entry with no annotations part at all is a host's .frag kept as it came (below), not one of ours.
+        hostFrag = annotations === null;
+        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source, hostFrag) : DEFER);
+        if (grids === DEFER) {
+          deferGrids = true;
+        } else if (grids === null) {
+          // Cached before the grids were read, and it has some: this one model is converted again.
+          await engine.dispose(loaded);
+          loaded = null;
+          from = "ifc";
+        } else {
+          annotations = { annotations: [], skipped: {}, ...annotations, grids };
+        }
       } catch (error) {
         // A cache entry that will not load is the cache's problem, not the
         // model's: say so, drop it, and read the IFC instead.
@@ -650,6 +814,18 @@ export function createViewer(container, options = {}) {
       try {
         ({ loaded, annotations, bytes: downloaded } = await loadCached(source.fragments, slice, modelId, progress));
         from = "fragments";
+        hostFrag = true;
+        const grids = annotations?.grids ?? (showGrids ? await gridsOfCached(loaded, annotations, source, hostFrag) : DEFER);
+        if (grids === DEFER) {
+          deferGrids = true;
+        } else if (grids === null) {
+          await engine.dispose(loaded);
+          loaded = null;
+          downloaded = null;
+          from = "ifc";
+        } else {
+          annotations = { annotations: [], skipped: {}, ...annotations, grids };
+        }
       } catch (error) {
         if (!hasIfc(source)) {
           throw error;
@@ -675,6 +851,23 @@ export function createViewer(container, options = {}) {
     if (!(await show(loaded, name, mine, annotations, id, source))) {
       return null;
     }
+    if (deferGrids && loaded) {
+      const entry = models.get(loaded.modelId);
+      if (entry) {
+        entry.gridsDeferred = { source, key, slice, hostFrag };
+        // With the # on the rail, whether this model has a grid to turn on (its items: no conversion).
+        if (gridsButton) {
+          entry.gridsDeferred.items = await loaded.storedGrids().then((f) => f.items + f.stored.length, () => 0);
+          refreshGridToggle();
+        }
+      }
+    }
+    if (from === "cache" && !hostFrag && annotations && !("textures" in annotations) && hasIfc(source) && loaded) {
+      const entry = models.get(loaded.modelId);
+      if (entry) {
+        entry.texturesReady = texturesOfCached(entry, source, key, slice, mine);
+      }
+    }
     debug.from = from;
     hideProgress();
     emit("opened", { id, name, from });
@@ -698,6 +891,44 @@ export function createViewer(container, options = {}) {
       }
     }
     return { id, name, from };
+  }
+
+  /**
+   * The grids of a model that came from a cache entry or a .frag:
+   * - ours, when the entry has them (src/grids.js readGrids, read when it was converted);
+   * - none, when the .frag holds no IFCGRID / ThatOpenGrid item (no conversion for a model
+   *   without a grid);
+   * - null (convert this one model again, to read them) when it holds some, the IFC is at
+   *   hand, and the .frag is one of the viewer's own cache entries, or the host asked for
+   *   the IFC's reading (`gridsFromIfc`, on the open or the viewer);
+   * - else, and always for a .frag the host handed over (`hostFrag`), the straight axes
+   *   fragments' importer stored (gridsFromStored): the IFC beside it is not fetched for
+   *   grids. A host bakes .frag files so that browsers do not convert (BESLUT 32).
+   */
+  async function gridsOfCached(loaded, annotations, source, hostFrag = false) {
+    if (annotations?.grids) {
+      return annotations.grids;
+    }
+    let found = { items: 0, stored: [], version: null };
+    try {
+      found = await loaded.storedGrids();
+    } catch (error) {
+      console.warn("Modellvisaren: the .frag's grid items would not read", error);
+    }
+    if (found.items === 0 && found.stored.length === 0) {
+      return { grids: [], refused: [], coordination: null };
+    }
+    const fromIfc = hostFrag ? (source.gridsFromIfc ?? options.gridsFromIfc) === true : true;
+    if (fromIfc && hasIfc(source)) {
+      return null;
+    }
+    const grids = gridsFromStored(found.stored, found.items, { version: found.version });
+    const axes = grids.grids.reduce((n, g) => n + g.axes.length, 0);
+    console.warn(`Modellvisaren: ${source.name ?? "a model"}: its grids are drawn from what the .frag stores `
+      + `(fragments ${grids.writer}), straight point-list axes only: ${grids.grids.length} grid(s), ${axes} axis/axes`
+      + (grids.refused.length ? `; not drawn: ${grids.refused.map((r) => `${r.tag ? `"${r.tag}"` : r.grid ? `grid #${r.grid}` : "-"} (${r.reason})`).join(", ")}` : "")
+      + (grids.complete ? "" : `; the list may be incomplete: ${grids.note}`));
+    return grids;
   }
 
   /** A cached model, read in slices and loaded into the fragments worker. */
@@ -795,10 +1026,106 @@ export function createViewer(container, options = {}) {
   }
 
   /**
+   * A model's grids on screen: drawn by the annotations' drawing (lines and flat labels),
+   * never picked (no hit), copies of one grid drawn once (chooseGridCopies), what was not
+   * drawn said in the console and by the "grids" event.
+   */
+  function attachGrids(entry, gridData, name, id) {
+    if (gridData?.grids?.length > 0) {
+      entry.grids = drawAnnotations(gridsToViewer(gridData), entry.model, { theme: root.dataset.theme, linesFrom: 0 });
+      entry.grids.group.name = "IfcGrid";
+      entry.grids.group.visible = showGrids && entry.model.shown !== false;
+      engine.scene.add(entry.grids.group);
+      // Copies of one grid (Revit: one per storey) are drawn once (chooseGridCopies).
+      const frame = viewerFrame(1, gridData.coordination ?? undefined);
+      const lift = entry.grids.group.matrixWorld.elements[13];
+      entry.gridSets = gridCopies(gridData).map(({ ids, elevations }) => ({
+        ids, elevations: elevations.map((z) => apply(frame, [0, 0, z])[1] + lift),
+      }));
+      gridCut = undefined;
+    }
+    // What was not drawn is said, also when nothing at all could be: then no # is offered for this model.
+    const left = gridData?.refused ?? [];
+    if (left.length > 0) {
+      console.warn(`Modellvisaren: ${name}: ${left.length} grid axis/axes or grid(s) not drawn: `
+        + left.map((r) => `${r.tag ? `"${r.tag}"` : r.name ? `grid "${r.name}"` : r.grid ? `grid #${r.grid}` : `#${r.id ?? "-"}`}: ${r.reason}`).join("; "));
+    }
+    if (gridData && (gridData.grids?.length > 0 || left.length > 0)) {
+      emit("grids", gridSummary(id, gridData));
+    }
+    debug.grids = gridData ?? null;
+    entry.gridData = gridData && (gridData.grids?.length > 0 || left.length > 0) ? gridData : null;
+    refreshGridToggle();
+  }
+
+  /**
+   * One model's grids for gridReport() and the "grids" event: the grids and axes DRAWN (a grid
+   * with no axis drawn is not counted), what was not and why, and where they came from.
+   */
+  function gridSummary(id, data) {
+    return {
+      id,
+      grids: data.grids.length,
+      axes: data.grids.reduce((n, g) => n + g.axes.length, 0),
+      refused: data.refused ?? [],
+      fallback: data.fallback ?? null,
+      // False when the grids come from an unstamped .frag (before fragments 3.4.8): it lists none of the axes it left out.
+      complete: data.complete ?? true,
+      note: data.note ?? null,
+    };
+  }
+
+  /** Marks an entry whose grids are found out once they are turned on (openNow, setGrids). */
+  const DEFER = Symbol("defer grids");
+
+  /**
+   * Grids turned on for a model that came from a cache entry made before they were read
+   * (it was put up with grids off, so it cost nothing then): its .frag's grid items say
+   * whether it has any (gridsOfCached); if it has and the IFC is at hand, the IFC is
+   * converted again in the background, in the opens' queue, for the grids alone (the model
+   * on screen stays) and the cache gets the new entry; with no IFC, fragments' stored axes.
+   */
+  async function resolveDeferredGrids(entry) {
+    const deferred = entry.gridsDeferred;
+    entry.gridsDeferred = null;
+    const mine = generation;
+    try {
+      let grids = await gridsOfCached(entry.model, null, deferred.source, deferred.hostFrag);
+      if (grids === null) {
+        const task = queue.then(async () => {
+          if (mine !== generation || !models.has(entry.model.modelId)) {
+            return null;
+          }
+          const name = entry.name;
+          const reader = await toReader(deferred.source);
+          const slices = await readSlices(reader, deferred.slice, { onProgress: (share) => showProgress(name, share / 3) });
+          const { bytes, annotations } = await convertInWorker(slices, deferred.slice, (share) => showProgress(name, 1 / 3 + (share * 2) / 3));
+          hideProgress();
+          if (deferred.key && cache && mine === generation) {
+            await Promise.resolve(cache.put(deferred.key, packCache(bytes, annotations))).catch((error) => console.warn("could not cache the model", error));
+          }
+          return annotations?.grids ?? null;
+        });
+        queue = task.catch(() => {});
+        grids = await task;
+      }
+      if (grids && mine === generation && models.has(entry.model.modelId) && !entry.grids) {
+        attachGrids(entry, grids, entry.name, entry.id);
+        gridCut = undefined;
+        engine.requestRender();
+      }
+    } catch (error) {
+      hideProgress();
+      console.warn("Modellvisaren: the grids could not be read", error);
+    }
+  }
+
+  /**
    * Puts a loaded model on screen beside the ones already there, and frames
    * them all. False when a close came while it was being put up.
    */
   async function show(model, name, mine, annotations, id, source = {}) {
+    const wasSpacesOnly = spacesOnly();
     models.set(model.modelId, { model, name, id, noSpaces: source.showSpaces === false });
     debug.stage = "converted";
     const entry = models.get(model.modelId);
@@ -815,10 +1142,14 @@ export function createViewer(container, options = {}) {
       });
     }
     debug.annotations = annotations ?? null;
+    attachGrids(entry, annotations?.grids, name, id);
+    attachTextures(entry, annotations?.textures, source);
+    refreshGridToggle();
     filter.refresh();
     cloudPanel.refresh();
     await inTurn(async () => {
-      await applyVisibility(model);
+      // A model beside a rooms-only one: that one's spaces go back to the setting.
+      await applyVisibility(wasSpacesOnly !== spacesOnly() ? undefined : model);
       await applyColours(entry);
     });
     debug.stage = "updating";
@@ -849,6 +1180,160 @@ export function createViewer(container, options = {}) {
   }
 
   /**
+   * The textures of a model that came from a cache entry made before they were read (no
+   * `textures` in its annotations; the entry loaded and the model shows exactly as before). In
+   * the background: the IFC is scanned for a texture map's name, a piece at a time in a worker
+   * (no parse, one piece in memory); only when one is there is the IFC read for its textures alone
+   * (engine/convert.js readTexturesOnly: web-ifc's parse, no fragments conversion), in the opens'
+   * queue so it never runs beside a conversion, and they are drawn. Either way the answer is
+   * written into the cache entry (its .frag as it was), so the IFC is never scanned for it again.
+   * Resolves to the drawn textures or null.
+   */
+  async function texturesOfCached(entry, source, key, slice, mine) {
+    const still = () => mine === generation && models.get(entry.model.modelId) === entry;
+    let worker = null;
+    let cancel = null;
+    const stop = () => {
+      worker?.terminate();
+      worker = null;
+      cancel?.(new Error("closed"));
+      cancel = null;
+      stopTextures = null;
+    };
+    const start = () => {
+      worker = new Worker(new URL("convert-worker.js", assets));
+      stopTextures = stop;
+    };
+    const ask = (message, transfer) => new Promise((resolve, reject) => {
+      cancel = reject;
+      worker.onmessage = ({ data }) => (data.type === "error" ? reject(new Error(data.message)) : resolve(data));
+      worker.onerror = (event) => reject(new Error(event.message || "the worker stopped"));
+      worker.postMessage(message, transfer);
+    });
+    try {
+      const started = performance.now();
+      const reader = await toReader(source);
+      start();
+      let found = false;
+      for (const { offset, length } of plan(reader.size, slice)) {
+        if (!still()) {
+          return null;
+        }
+        const bytes = await reader.read(offset, length);
+        ({ found } = await ask({ task: "scan", bytes }, [bytes.buffer]));
+        if (found) {
+          break;
+        }
+      }
+      stop();
+      const scanned = performance.now() - started;
+      let data = null;
+      if (found) {
+        const task = queue.then(async () => {
+          if (!still()) {
+            return undefined;
+          }
+          const slices = await readSlices(reader, slice);
+          start();
+          const { textures } = await ask({ task: "textures", slices, slice, wasmPath: assets, webIfc: engine.webIfcSettings() },
+            slices.map((part) => part.buffer));
+          stop();
+          return textures;
+        });
+        queue = task.catch(() => {});
+        data = await task;
+        if (data === undefined) {
+          return null;
+        }
+        if (data?.coordinated === false) {
+          // Into the converted model's frame: its coordination matrix times the IFC's placement.
+          const coordination = await entry.model.coordination();
+          const m = new THREE.Matrix4();
+          for (const mesh of data.meshes) {
+            mesh.matrix = coordination.clone().multiply(m.fromArray(mesh.matrix)).toArray();
+          }
+          delete data.coordinated;
+        }
+      }
+      console.info(`Modellvisaren: ${entry.name}: cached before textures were read; its IFC `
+        + (found ? `names a texture map (scanned in ${scanned.toFixed(0)} ms) and was read for its textures alone, `
+          + `${(performance.now() - started).toFixed(0)} ms in all` : `names no texture map (scanned in ${scanned.toFixed(0)} ms)`)
+        + "; no conversion.");
+      if (!still()) {
+        return null;
+      }
+      if (key && cache) {
+        try {
+          const cached = await cache.get(key);
+          const parts = cached ? await readSlices(await toReader(cached), slice) : [];
+          const bytes = new Uint8Array(parts.reduce((n, part) => n + part.byteLength, 0));
+          let at = 0;
+          for (const part of parts) {
+            bytes.set(part, at);
+            at += part.byteLength;
+          }
+          const stored = unpackCache(bytes);
+          if (stored.annotations && !("textures" in stored.annotations)) {
+            stored.annotations.textures = data;
+            const packed = packCache(stored.frag, stored.annotations);
+            await cache.put(key, packed);
+            emit("cached", { key, bytes: packed.byteLength });
+          }
+        } catch (error) {
+          console.warn("could not cache the model's textures", error);
+        }
+      }
+      if (!data || !still()) {
+        return null;
+      }
+      attachTextures(entry, data, source);
+      return entry.texturesReady;
+    } catch (error) {
+      if (still()) {
+        console.warn(`Modellvisaren: ${entry.name}: its textures could not be read`, error);
+      }
+      return null;
+    } finally {
+      stop();
+    }
+  }
+
+  /**
+   * The textures the IFC holds (src/textures.js), drawn over the model's bodies when their images
+   * are decoded (src/texture-view.js): the model is on screen in its colours before that, and a
+   * model without any does nothing here. `entry.texturesReady` settles when they are drawn.
+   */
+  function attachTextures(entry, data, source) {
+    if (!data) {
+      entry.texturesReady = Promise.resolve(null);
+      return;
+    }
+    let base = null;
+    try {
+      const at = source.base ?? source.url;
+      base = at ? new URL(at, location.href).href : null;
+    } catch {
+      base = null;
+    }
+    const { model } = entry;
+    entry.texturesReady = drawTextures(data, model, { renderer: engine.renderer, base, name: entry.name, onChange: () => engine.requestRender() })
+      .then((view) => {
+        if (models.get(model.modelId) !== entry) {
+          // Closed while the images were decoded.
+          view?.dispose();
+          return null;
+        }
+        model.attachTextures(view);
+        engine.requestRender();
+        return view;
+      })
+      .catch((error) => {
+        console.warn("textures", error);
+        return null;
+      });
+  }
+
+  /**
    * Frames every model, on the models' own boxes: they are known before every
    * tile has streamed in. The zoom limits, and waiting for a view that has no
    * size yet, are the engine's (engine.fit).
@@ -869,12 +1354,30 @@ export function createViewer(container, options = {}) {
     }
   }
 
+  /** Whether the models on screen draw IfcSpace and nothing else. */
+  function spacesOnly() {
+    let any = false;
+    for (const { classes } of models.values()) {
+      for (const [k, { ids, count }] of classes ?? []) {
+        if ((count ?? ids.length) === 0) {
+          continue;
+        }
+        if (k !== SPACES) {
+          return false;
+        }
+        any = true;
+      }
+    }
+    return any;
+  }
+
   const filter = createFilterPanel({
     $,
     models,
     t,
     changed: () => applyVisibility().catch(report),
-    locked: (k) => k === SPACES && !showSpaces,
+    // Off while Visa rum is off, unless spaces are all there is: a model of rooms only shows them.
+    offByDefault: (k) => k === SPACES && !showSpaces && !spacesOnly(),
   });
   debug.filter = filter;
 
@@ -890,9 +1393,53 @@ export function createViewer(container, options = {}) {
   const hiddenGuids = new Set();
   /** The host's elements, by GlobalId (showOnlyGuids, setGuidColours). Kept for models opened later. */
   let onlyGuids = null;
+  /**
+   * Referens (user, 2026-12-02): what showOnlyGuids leaves out is drawn as it
+   * is instead of hidden, and what it names is marked (REFERENCE_MARK) - the
+   * rest of the model as reference, to see whether something there should have
+   * been in the table too.
+   */
+  let reference = false;
+  /**
+   * The colour of what the host shows while Referens is on (user, 2026-12-02:
+   * a see-through rest took seconds to draw on a large model; the rest is
+   * drawn as it is instead, and what the table lists is marked). Under the
+   * host's own colours (setGuidColours), which win where they are.
+   */
+  const REFERENCE_MARK = "#2563eb";
   let guidColours = [];
   const uncut = createUncut(engine.scene);
   debug.uncut = uncut;
+
+  /**
+   * Mät yta (sheet/measure.js): the faces measured, lit in a colour on the
+   * element's own surface - drawn a hair in front of it, so the side behind
+   * stays as it is - and the hook a click goes to instead of the selection.
+   */
+  const measured = new THREE.Group();
+  measured.renderOrder = 7;
+  engine.scene.add(measured);
+  let measureHook = null;
+  function showMeasured(triangles, colour = "#06b6d4") {
+    for (const child of [...measured.children]) {
+      child.geometry.dispose();
+      child.material.dispose();
+      measured.remove(child);
+    }
+    if (triangles && triangles.length >= 9) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(triangles, 3));
+      const fill = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+        color: new THREE.Color(colour), transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+      }));
+      fill.renderOrder = 7;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), new THREE.LineBasicMaterial({ color: new THREE.Color(colour) }));
+      edges.renderOrder = 8;
+      measured.add(fill, edges);
+    }
+    engine.requestRender();
+  }
   /** What was last asked for (setUncutGuids), so the same again costs nothing. */
   let uncutKey = "";
   /** The opens they apply to, as a list of ids; null: every model. */
@@ -922,14 +1469,18 @@ export function createViewer(container, options = {}) {
     // The ghosted context first: the host's colours below win on the elements they name.
     const alone = section?.isolated;
     if (alone && ghostOpacity !== null) {
-      const kept = new Set(await model.localIdsOf(alone));
+      const kept = new Set(await model.drawnIdsOf(alone));
       const ghosted = (await model.drawnIds()).filter((id) => !kept.has(id));
       if (ghosted.length > 0) {
         groups.push({ ids: ghosted, colour: GHOST, opacity: ghostOpacity });
       }
     }
+    // Referens: what the host shows, marked, under its own colours.
+    if (entry.markedIds?.length > 0) {
+      groups.push({ ids: entry.markedIds, colour: REFERENCE_MARK });
+    }
     for (const { guids, colour, opacity } of !colourModels || colourModels.includes(entry.id) ? guidColours : []) {
-      const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+      const ids = await model.drawnIdsOf(guids);
       if (ids.length > 0) {
         groups.push({ ids, colour, opacity });
       }
@@ -961,12 +1512,22 @@ export function createViewer(container, options = {}) {
           entry.annotations.group.visible = annotationsOn;
           engine.requestRender();
         }
-        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && (!showSpaces || entry.noSpaces));
+        if (entry.grids && entry.grids.group.visible !== (showGrids && entry.model.shown)) {
+          entry.grids.group.visible = showGrids && entry.model.shown;
+          engine.requestRender();
+        }
+        const hidden = filter.hiddenIn(entry, (k) => k === SPACES && entry.noSpaces);
+        // Referens: what the host left out is drawn as it is, and what it named marked (applyColours).
+        let marked = [];
         if (onlyGuids && (!onlyModels || onlyModels.includes(entry.id))) {
-          const kept = new Set(await model.localIdsOf(onlyGuids));
-          for (const id of await model.drawnIds()) {
-            if (!kept.has(id)) {
-              hidden.add(id);
+          const kept = new Set(await model.drawnIdsOf(onlyGuids));
+          if (reference) {
+            marked = [...kept].filter((id) => !hidden.has(id));
+          } else {
+            for (const id of await model.drawnIds()) {
+              if (!kept.has(id)) {
+                hidden.add(id);
+              }
             }
           }
         }
@@ -981,7 +1542,7 @@ export function createViewer(container, options = {}) {
         // Isolera, on top of it all: of what would be drawn, only these (ghosted: all, the rest see-through).
         const alone = section?.isolated;
         if (alone && ghostOpacity === null) {
-          const kept = new Set(await model.localIdsOf(alone));
+          const kept = new Set(await model.drawnIdsOf(alone));
           for (const id of await model.drawnIds()) {
             if (!kept.has(id)) {
               hidden.add(id);
@@ -992,6 +1553,12 @@ export function createViewer(container, options = {}) {
         // An ostskiva's drawing goes with its sheet: isolated, filtered or hidden alike.
         if (entry.annotations?.setHidden(hidden)) {
           engine.requestRender();
+        }
+        marked = marked.filter((id) => !hidden.has(id));
+        const before = entry.markedIds ?? [];
+        if (marked.length !== before.length || marked.some((id, i) => id !== before[i])) {
+          entry.markedIds = marked;
+          await applyColours(entry);
         }
         if (picked?.model === model && hidden.has(picked.localId)) {
           await select(null);
@@ -1095,13 +1662,28 @@ export function createViewer(container, options = {}) {
      * can only hit what is isolated: one click does not narrow it to one element (isolationFor).
      */
     const isolateButton = $("section-isolate");
+    /** Referens: the rest of the model beside what the host shows (showOnlyGuids), that marked. */
+    const referenceButton = $("section-reference");
     let isolated = null;
     const refreshBox = () => {
       boxButton.disabled = !boxOn && target().length === 0;
       boxButton.classList.toggle("on", boxOn);
       isolateButton.disabled = !isolated && target().length === 0;
       isolateButton.classList.toggle("on", Boolean(isolated));
+      referenceButton.disabled = !onlyGuids;
+      referenceButton.classList.toggle("on", reference && Boolean(onlyGuids));
+      referenceButton.title = onlyGuids
+        ? (reference
+          ? t("Resten av modellen visas som referens, det tabellen listar i blått. Tryck för att dölja resten", "The rest of the model is shown as reference, what the table lists in blue. Press to hide the rest")
+          : t("Visa resten av modellen som referens: det tabellen listar markeras i blått", "Show the rest of the model as reference: what the table lists is marked in blue"))
+        : t("Referens: när bara en del av modellen visas (en tabell, en mall) visas resten också, och delen markeras", "Reference: when only part of the model is shown (a table, a template) the rest is shown too, and the part marked");
     };
+    function setReference(on) {
+      reference = Boolean(on);
+      refreshBox();
+      emit("reference", { on: reference });
+      return inTurn(() => applyVisibility());
+    }
     /**
      * `ghost` (0..1, from the host's isolate): the rest drawn see-through instead of hidden.
      * Every other path (the button, the menu, a new target, a reset) isolates plainly, so the
@@ -1112,6 +1694,10 @@ export function createViewer(container, options = {}) {
       ghostOpacity = isolated && Number.isFinite(ghost) ? Math.min(1, Math.max(0, ghost)) : null;
       refreshBox();
       emit("isolate", { guids: isolated });
+      // Isolated (the tool's Isolera, or the host's isolate()): the camera turns about what is left.
+      if (isolated) {
+        void orbitAbout(isolated).catch(report);
+      }
       return inTurn(async () => {
         await applyVisibility();
         for (const entry of models.values()) {
@@ -1155,6 +1741,10 @@ export function createViewer(container, options = {}) {
       "Show only the selection in the model. Press again to show everything");
     isolateButton.addEventListener("click", () => {
       isolate(isolated ? null : target()).catch(report);
+    });
+    referenceButton.querySelector("span").textContent = t("Referens", "Reference");
+    referenceButton.addEventListener("click", () => {
+      setReference(!reference).catch(report);
     });
     refreshBox();
     flip.title = t("Visa andra sidan", "Show the other side");
@@ -1455,7 +2045,7 @@ export function createViewer(container, options = {}) {
     async function worldBoxOf(guids) {
       const around = new THREE.Box3();
       for (const { model } of models.values()) {
-        const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+        const ids = await model.drawnIdsOf(guids);
         if (ids.length > 0) {
           around.union(await model.boxOf(ids));
         }
@@ -1726,7 +2316,7 @@ export function createViewer(container, options = {}) {
       return { kind: "cut", index: best.index, point };
     }
 
-    window.addEventListener("pointerdown", (event) => {
+    onWindow("pointerdown", (event) => {
       if (event.button === 0 && event.shiftKey && stage.contains(event.target)) {
         const ray = rayOf(event);
         const grab = shiftGrab(ray);
@@ -1785,7 +2375,7 @@ export function createViewer(container, options = {}) {
       stage.classList.add("dragging-cut");
     }, { capture: true, signal });
 
-    window.addEventListener("pointermove", (event) => {
+    onWindow("pointermove", (event) => {
       if (boxDrag) {
         event.stopImmediatePropagation();
         const ray = rayOf(event);
@@ -1852,8 +2442,8 @@ export function createViewer(container, options = {}) {
       hot(false);
       stage.classList.remove("dragging-cut");
     };
-    window.addEventListener("pointerup", endDrag, { capture: true, signal });
-    window.addEventListener("pointercancel", endDrag, { capture: true, signal });
+    onWindow("pointerup", endDrag, { capture: true, signal });
+    onWindow("pointercancel", endDrag, { capture: true, signal });
 
     debug.section = {
       choose,
@@ -1927,6 +2517,9 @@ export function createViewer(container, options = {}) {
       },
       /** The box on now (boxState), or null. */
       get box() { return boxOn ? boxState() : null; },
+      setReference,
+      /** The host's showOnlyGuids changed: Referens is there to press or not. */
+      refresh: refreshBox,
       /** The theme changed: the cut in the new accent. */
       retint() {
         gizmo.setAccent(accent());
@@ -1945,11 +2538,13 @@ export function createViewer(container, options = {}) {
         refreshBox();
         tool.hidden = false;
         rail.hidden = false;
+        info.unpark();
       },
       /** A model is in: the tool and the rail show (nothing else changes). */
       reveal() {
         tool.hidden = false;
         rail.hidden = false;
+        info.unpark();
       },
       /** No model: no cut and no tool. */
       hide() {
@@ -1961,6 +2556,7 @@ export function createViewer(container, options = {}) {
         refreshBox();
         tool.hidden = true;
         rail.hidden = true;
+        info.park();
       },
     };
   })();
@@ -2121,7 +2717,7 @@ export function createViewer(container, options = {}) {
     const eye = engine.camera.position.clone();
     let best = null;
     const hits = await Promise.all([...models.values()].map((entry) => (entry.model.shown
-      ? entry.model.raycast(event.clientX, event.clientY).then((hit) => hit && { ...hit, model: entry.model }, (error) => {
+      ? entry.model.raycast(event.clientX, event.clientY).then((hit) => hit && { ...hit, localId: entry.model.elementOf(hit.localId), model: entry.model }, (error) => {
         console.warn("raycast", error);
         return null;
       })
@@ -2150,10 +2746,7 @@ export function createViewer(container, options = {}) {
    * What is under the pointer: every model is asked, and the hit nearest the
    * camera wins - a model in front hides the one behind it, as on screen.
    */
-  async function pick(event) {
-    if (nothingOpen()) {
-      return;
-    }
+  async function hitAt(x, y) {
     const eye = engine.camera.position;
     let hit = null;
     let model = null;
@@ -2161,12 +2754,22 @@ export function createViewer(container, options = {}) {
       if (!entry.model.shown) {
         continue;
       }
-      const found = await entry.model.raycast(event.clientX, event.clientY);
+      const found = await entry.model.raycast(x, y);
       if (found && (!hit || found.point.distanceTo(eye) < hit.point.distanceTo(eye))) {
-        hit = found;
+        // A panel of a curtain wall is the curtain wall (engine/assembly.js).
+        hit = { ...found, localId: entry.model.elementOf(found.localId) };
         model = entry.model;
       }
     }
+    return { hit, model };
+  }
+
+  async function pick(event) {
+    if (nothingOpen()) {
+      return;
+    }
+    const eye = engine.camera.position;
+    let { hit, model } = await hitAt(event.clientX, event.clientY);
     const ray = new THREE.Raycaster();
     const rect = engine.canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -2228,13 +2831,32 @@ export function createViewer(container, options = {}) {
   const onStage = (event) => stage.contains(event.target);
   // The canvas takes keyboard focus on a press, so Esc and F reach the viewer after a click.
   engine.canvas.tabIndex = -1;
-  window.addEventListener("pointerdown", (event) => {
+  onWindow("pointerdown", (event) => {
     if (onStage(event)) {
       engine.canvas.focus({ preventScroll: true });
     }
     pressed = event.button === 0 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
   }, { capture: true, signal });
-  window.addEventListener("pointerup", (event) => {
+
+  /** The middle of what `guids` are, in the scene, or null where no model holds them. */
+  async function centreOf(guids) {
+    const around = new THREE.Box3();
+    for (const { model } of models.values()) {
+      const ids = await model.drawnIdsOf(guids);
+      if (ids.length > 0) {
+        around.union(await model.boxOf(ids));
+      }
+    }
+    return around.isEmpty() ? null : around.getCenter(new THREE.Vector3());
+  }
+  /** Orbit about the middle of `guids`: what is isolated. */
+  async function orbitAbout(guids) {
+    const centre = guids && guids.length > 0 ? await centreOf(guids) : null;
+    if (centre) {
+      engine.setOrbitPoint(centre);
+    }
+  }
+  onWindow("pointerup", (event) => {
     if (pressed && event.button === 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 5) {
       // Measuring takes the click (a point of the length), not a pick.
       (measure.on ? measure.click(event) : pick(event)).catch(report);
@@ -2371,7 +2993,7 @@ export function createViewer(container, options = {}) {
       }
     })().catch((error) => console.warn("pan depth", error));
   }, { signal });
-  window.addEventListener("pointermove", (event) => {
+  onWindow("pointermove", (event) => {
     if (!panning) {
       return;
     }
@@ -2387,9 +3009,9 @@ export function createViewer(container, options = {}) {
   const endPan = () => {
     panning = null;
   };
-  window.addEventListener("pointerup", endPan, { signal });
-  window.addEventListener("pointercancel", endPan, { signal });
-  window.addEventListener("blur", endPan, { signal });
+  onWindow("pointerup", endPan, { signal });
+  onWindow("pointercancel", endPan, { signal });
+  onWindow("blur", endPan, { signal });
 
   engine.onNavigation((mode) => {
     const on = mode === "look";
@@ -2544,7 +3166,7 @@ export function createViewer(container, options = {}) {
       drag.ready = true;
     });
   }, { signal });
-  window.addEventListener("pointermove", (event) => {
+  onWindow("pointermove", (event) => {
     if (!orbiting) {
       return;
     }
@@ -2577,9 +3199,9 @@ export function createViewer(container, options = {}) {
       }
     });
   };
-  window.addEventListener("pointerup", endOrbit, { signal });
-  window.addEventListener("pointercancel", endOrbit, { signal });
-  window.addEventListener("blur", endOrbit, { signal });
+  onWindow("pointerup", endOrbit, { signal });
+  onWindow("pointercancel", endOrbit, { signal });
+  onWindow("blur", endOrbit, { signal });
   engine.onCameraMove(() => pivot.fitToView(engine.camera, engine.canvas.clientHeight));
   debug.pivot = pivot;
 
@@ -2595,10 +3217,10 @@ export function createViewer(container, options = {}) {
   const menu = createContextMenu(root, $("menu"));
   let rightPress = null;
   stage.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
-  window.addEventListener("pointerdown", (event) => {
+  onWindow("pointerdown", (event) => {
     rightPress = event.button === 2 && onStage(event) ? { x: event.clientX, y: event.clientY } : null;
   }, { capture: true, signal });
-  window.addEventListener("pointerup", (event) => {
+  onWindow("pointerup", (event) => {
     const press = rightPress;
     rightPress = null;
     if (options.contextMenu === false || event.button !== 2 || !press
@@ -2655,7 +3277,8 @@ export function createViewer(container, options = {}) {
       if (!entry.model.shown) {
         continue;
       }
-      const ids = (await entry.model.localIdsOf(guids)).filter((localId) => localId !== null && localId !== undefined);
+      // A curtain wall's panels with it (engine/assembly.js).
+      const ids = await entry.model.drawnIdsOf(guids);
       if (ids.length > 0) {
         box.union(await entry.model.boxOf(ids));
       }
@@ -2754,13 +3377,13 @@ export function createViewer(container, options = {}) {
       engine.translate(right * step, up * step, forward * step);
       frame = requestAnimationFrame(tick);
     }
-    window.addEventListener("keyup", (event) => {
+    onWindow("keyup", (event) => {
       if (event.key === "Shift") {
         state.fast = false;
       }
       held.delete(event.code);
     }, { signal });
-    window.addEventListener("blur", () => state.clear(), { signal });
+    onWindow("blur", () => state.clear(), { signal });
     root.addEventListener("focusout", (event) => {
       if (!root.contains(event.relatedTarget)) {
         state.clear();
@@ -2927,6 +3550,7 @@ export function createViewer(container, options = {}) {
       hideProgress();
       generation++;
       stopConversion?.();
+      stopTextures?.();
       section.hide();
       await clearModels();
       await engine.update();
@@ -3149,6 +3773,7 @@ export function createViewer(container, options = {}) {
       return inTurn(async () => {
         onlyGuids = guids ? [...guids] : null;
         onlyModels = scope ? [...scope] : null;
+        section.refresh();
         await applyVisibility();
         let found = 0;
         if (onlyGuids) {
@@ -3189,6 +3814,18 @@ export function createViewer(container, options = {}) {
       return section.setBoxTarget(guids, options);
     },
     /**
+     * Referens (the section tool's button): what showOnlyGuids leaves out is
+     * drawn as it is, as reference, instead of hidden, and what it names is
+     * marked in blue. Emits "reference".
+     */
+    setReference(on) {
+      return section.setReference(on);
+    },
+    /** Referens is on. */
+    get reference() {
+      return reference;
+    },
+    /**
      * Puts the section box around the elements `guids`. False when no model holds any. `orient`: "auto" turns the box
      * to the elements' own heading in plan, a number turns it that many radians about scene Y, 0 keeps it on the
      * world's axes; the default is the viewer's `boxOrient` option, else 0. `margin`, `top`, `bottom` override
@@ -3220,8 +3857,9 @@ export function createViewer(container, options = {}) {
         }
         // One call for them all: a table's worth of elements, one at a time, was a worker call each.
         const boxes = await model.boxesOf(held.map((h) => h.id));
-        for (const [i, { guid }] of held.entries()) {
-          const box = boxes[i];
+        for (const [i, { guid, id }] of held.entries()) {
+          // A curtain wall has no box of its own: its parts'.
+          const box = model.withParts([id]).length > 1 ? await model.boxOf(model.withParts([id])) : boxes[i];
           if (box && box.min.x <= box.max.x) {
             out.set(guid, { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] });
           }
@@ -3275,7 +3913,7 @@ export function createViewer(container, options = {}) {
           if (id === null || id === undefined || out.has(guids[i])) {
             continue;
           }
-          const { parts, world } = await model.geometryOf([id]);
+          const { parts, world } = await model.geometryOf(model.withParts([id]));
           const flat = [];
           for (const part of parts) {
             if (!part.positions || !part.indices) {
@@ -3291,6 +3929,23 @@ export function createViewer(container, options = {}) {
         }
       }
       return out;
+    },
+    /**
+     * Mät yta: `hook({ guid, point, normal, shift })` gets every click on the
+     * model instead of the selection (null: clicks select again). `point` and
+     * `normal` are the hit's in the scene, null where the click hit nothing.
+     */
+    setMeasureHook(hook) {
+      measureHook = typeof hook === "function" ? hook : null;
+      stage.classList.toggle("measuring", Boolean(measureHook));
+    },
+    /** The camera turns about the middle of `guids` from now on, not moved itself (the host's own isolation). */
+    orbitAbout(guids) {
+      return orbitAbout(guids);
+    },
+    /** Lights `triangles` (as trianglesOfGuids gives them) in `colour` on the model's surface; null takes them away. */
+    showMeasured(triangles, colour) {
+      showMeasured(triangles, colour);
     },
     /** Takes the section box away. */
     clearSectionBox() {
@@ -3342,7 +3997,7 @@ export function createViewer(container, options = {}) {
         const items = [];
         for (const { guids, colour, edge, opacity = 0.25 } of list) {
           for (const { model } of models.values()) {
-            const ids = (await model.localIdsOf(guids)).filter((id) => id !== null && id !== undefined);
+            const ids = await model.drawnIdsOf(guids);
             if (ids.length > 0) {
               const { parts, world } = await model.geometryOf(ids);
               items.push({ geometry: mergeParts(parts, world), colour, edge: edge ?? colour, opacity });
@@ -3367,9 +4022,28 @@ export function createViewer(container, options = {}) {
       root.dataset.theme = theme === "light" ? "light" : "dark";
       for (const entry of models.values()) {
         entry.annotations?.setTheme(root.dataset.theme);
+        entry.grids?.setTheme(root.dataset.theme);
       }
       drawingSet.setTheme(root.dataset.theme);
       section.retint();
+    },
+    /**
+     * Draws the models' grid lines (IfcGrid), or not, whether or not the rail has
+     * its # (`grids` option). The host's call: not remembered as a person's choice.
+     */
+    setShowGrids(on) {
+      setGrids(on);
+    },
+    /** Whether an open model has a grid to draw. */
+    hasGrids() {
+      return [...models.values()].some((entry) => entry.grids);
+    },
+    /**
+     * Per open model with grids: `{ id, grids, axes, refused, fallback, complete, note }`, the axes not drawn
+     * and why (also said in the console and by the "grids" event).
+     */
+    gridReport() {
+      return [...models.values()].filter((entry) => entry.gridData).map((entry) => gridSummary(entry.id, entry.gridData));
     },
     /** Draws IfcSpace, or not. */
     setShowSpaces(on) {
@@ -3549,6 +4223,15 @@ export function createViewer(container, options = {}) {
       return engine.canvas;
     },
 
+    /**
+     * Call after moving the container into another window of the same origin, or back (a pop-out): the viewer's
+     * drags, keys and menu are heard on that window from then on. The models, the camera and the WebGL context stay.
+     */
+    moved() {
+      rehome();
+      engine.requestRender();
+    },
+
     /** Stops everything, frees the WebGL context and the workers, and takes the viewer out of the container. */
     async destroy() {
       if (destroyed) {
@@ -3557,6 +4240,7 @@ export function createViewer(container, options = {}) {
       destroyed = true;
       generation++;
       stopConversion?.();
+      stopTextures?.();
       lifetime.abort();
       menu.destroy();
       await clearModels().catch(() => {});

@@ -35,12 +35,16 @@ apart as their systems are (seen with Friedländers gata 20, R-510 from Civil 3D
 6 400 km). The viewer does not try to bridge them: IFC2X3 has no IfcMapConversion, and a guessed shift
 would put the models wrong without saying so.
 
-## 4 · The properties pane is native WinUI; the page sends plain JSON
+## 4 · The properties are the viewer's own panel; the page still sends plain JSON
 
 The page renders the model and handles picking. When an element is clicked it reads the element's attributes,
-property sets, quantity sets and type property sets and posts them to the app as plain JSON. The pane that
-shows them is native WinUI, so it looks, scrolls, selects and copies like the rest of the app and follows its
-theme and language. The page knows nothing of the pane; the app knows nothing of IFC.
+property sets, quantity sets and type property sets and posts them to the app as plain JSON (`select`).
+
+**Changed 2026-12-15, the release after 1.0.72.** Until 1.0.72 a native WinUI pane on the right showed them. 1.0.72 gave the
+viewer its own panel (the rail's *i*, top left), so every host of `@byggstyrning/viewer` has one, and the app
+then showed the same properties twice. At the user's word the WinUI pane is gone: the app's page starts the
+viewer's panel open (`info: "open"`), and the app shows no properties of its own. The JSON still goes to the
+app; the app knows nothing of IFC.
 
 ## 5 · Offline: one origin, served by the app
 
@@ -94,7 +98,8 @@ One cut at a time, as a three.js renderer clipping plane, also handed to the mod
 in a clicked face and turned toward the viewer. A slider moves it; there is no metre reading, because the
 loader's COORDINATE_TO_ORIGIN makes the viewer's frame differ from the project's levels. A section box (six
 planes) was not built: one plane answers "look inside here", and a box is a second tool's worth of UI.
-That Open's logo moved to the bottom right to leave the corner to the tool; it is kept, as they ask.
+That Open's logo first moved to the bottom right to leave the corner to the tool; since 2026-12-03 it is not shown
+(the user's word; `showLogo = false`, which components offers, under its MIT licence; THIRD-PARTY-NOTICES.md keeps the credit).
 
 The cut faces are filled by colouring BACK faces flat while a clipping plane is on (`viewer/src/caps.js`): through
 a cut, a back face shows exactly where the line of sight enters a closed solid, so this fills every cut solid
@@ -1043,3 +1048,197 @@ and the filter's IfcSpatialZone row hides them like any other class.
 How see-through a zone is, is the file's (user, same day: "file decides"); the viewer does not force zones
 transparent the way fragments' `forceTransparentSpaces` does IfcSpace. web-ifc reads transparency only from
 `IfcSurfaceStyleRendering`, so a zone styled with a plain `IfcSurfaceStyleShading` is drawn solid.
+
+## 30 · A quantity take-off in the Ritning table: BIP first, BIP's categories, dragged columns and coloured groups
+
+**Asked for** (user, 2026-11-15): a QTO tool on Modellvisaren, as Solibri's information take-off: one or more IFCs
+in, properties dragged into a list, the rows grouped; starting from Pset BIP, then BaseQuantities, and the
+materials; and the element's BSABe (an AMA code) looked up on bipkoder.se so the material is grouped by BIP's
+Kategori and Underkategori. Export to Excel/CSV, a set-up kept for reuse, groups coloured in 3D and a row lighting
+its elements were asked for too.
+
+**In the Ritning table, not a panel of its own.** First proposed as a panel docked in the Modell tab's view. The
+Ritning table (24-26) already had most of it - several IFCs, the whole building or a class, grouping and sums,
+materials, Excel/CSV, the mall, a row lighting its elements - and a second table would be a second copy of all of
+it to keep in step. Chosen with the user: build the take-off into that table. What was added:
+
+- **The sets a take-off starts from stand first** (rows.js `SET_ORDER`): BIP, bipkoder.se, BaseQuantities,
+  Material, then the others by name, in the gear and in the table.
+- **BIP's categories as columns** (sheet/bip.js, kind `bip`): Kategori, Underkategori, Disciplin, Typbeteckning,
+  from BSABe; README *A quantity take-off* says how a code is looked up. The TypeID only picks among the types of
+  the element's own code: tried against the test models, `SB05` (a steel beam, 27.E/34) is BIP's `SBxx` of
+  Rumskomplettering (46.Z), so a TypeID matched across codes would call beams furniture.
+- **BIP's list travels in the bundle** (`sheet/bip-data.json`, `tools/update-bip.mjs`), not fetched: the app is
+  offline (5). It is read from the JSON bipkoder.se itself reads (its *Visa API*), and the file says the version.
+- **Columns dragged** (table.js): the gear's list is a tree of the sets, docked at the table's left so the header
+  stays in view (it was a popup over the header's right end, where a drop would land); a property is dragged by
+  its grip onto the header or onto Gruppera, a header along the header, onto Gruppera or back to the list. HTML
+  drag and drop, with a type of its own, so the page's drop of a workbook (Files) is not disturbed. The order is
+  a new part of the kept layout (`order`); a layout without one, and a mall, keep the columns as given.
+- **Färga** colours every innermost group (`groupColours`), the page drawing them under what is lit and checked
+  (`setGuidColours` paints the later over the earlier). Innermost, because that is what a row of a take-off is.
+
+**Not built:** the BIP columns in a mall (no IFC holds them, and the quantity pipeline reads the mall as IfcCSV
+paths); a colour column in the export; colours chosen by hand.
+
+## 31 · Grouping merges rows, from an icon in each header
+
+**Asked (2026-11-16):** no *Gruppera* bar; an icon in every column's header to group on it, and grouping that
+merges the rows with the same value into one, the other columns showing all their values in one cell and the
+quantities summed, as Solibri's take-off does.
+
+**Decided.** The icon toggles the column in the grouping; several make a row one combination of their values,
+a flat list (rows.js `mergedList` over the innermost groups), not a tree of headings. A merged row shows, per
+column, the sum where the table sums the column (summedColumns: lengths, areas, volumes, the count) and else the
+distinct values (`distinctOf`), the first four and how many more. That is the export's rule for a grouped table
+(ifccsv.js designOf: SUM and CONCAT), so what is seen is what is written. The grouping is kept as before
+(`groupBy` in the layout), so malls, Färga and the export are unchanged. *Färga*, the search and the gear moved
+into the table pane's bar (`toolbar`); *Fäll ut alla*/*Fäll ihop alla* went with the bar.
+
+**Not done.** A value written as text with its unit (`163.91 kg`) is not a number, so it is listed, not summed.
+
+## 32 · Grid lines (IfcGrid): read from the axes by the schema, placed by web-ifc, on in the app and off in the library
+
+**Asked (2026-12-16):** the model's grid lines (rutnät) in the app and in the embeddable viewer, each axis with its
+name at both ends, an on/off switch, and above all the right IFC structure.
+
+**What That Open has, and why it is not the reader.** `@thatopen/fragments` reads grids itself (since
+`feat: implement grids`, 2025-11; in 3.4.3, the portals' baker, and in our 3.4.8): its importer's `GridReader` stores
+each IfcGrid in the .frag as a `ThatOpenGrid` item (JSON: `transform` into the viewer's frame, coordination included,
+and per axis `tag` and `curve` in the grid's metres), keeps the IfcGrid itself as an `IFCGRID` item, and
+`FragmentsModel.getGrids()` draws them. But in 3.4.8 (and 3.6.2, the latest, read 2026-12-16) it keeps only
+IfcPolyline and point-list IfcIndexedPolyCurve axes: IfcTrimmedCurve (Revit's arcs and trimmed lines), IfcCircle and
+IfcLine are left out (`unsupportedAxes`), IfcIndexedPolyCurve arc segments are drawn straight (3.6.2: the axis is left out), SameSense is ignored, a
+grid placed by an IfcAxis2Placement2D throws and is lost whole, a grid with no ObjectPlacement goes to the identity,
+and `getGrids()`'s dispose throws on a model with grids (engine_fragment #364, fixed in 3.6.x). So **our reader is
+the source** (`src/grids.js` `readGrids`, from the importer's own web-ifc model in the annotations' Dispose hook,
+BESLUT 16, carried in the cache entry as `annotations.grids`), and fragments' stored items are its **detector and
+fallback** (below). Not upgraded for this; upgraded 2026-12-25 (17), and the reader stays.
+
+**Old cache entries: no mass reconversion.** An entry made before the grids were read has no `grids` part. Its .frag
+says whether that matters (`model.storedGrids()`, the IFCGRID and ThatOpenGrid items; every entry the cache can load
+is from the same fragments version, `FORMAT` carries it): no grid items, no grid, nothing to do; grid items and the
+IFC at hand (the app, a host with a url or a reader), that one model is converted again; grid items and no IFC, the straight axes fragments stored are drawn (`gridsFromStored`) and the
+console says so and names what fragments left out, and how many grids it stored of how many there are.
+
+**A .frag the host hands over is drawn from what it stores, never by converting the IFC (T21, 2026-12-16).** The
+portals open server-built .frag files (bim-pipeline's frag-converter, fragments 3.4.3) with the IFC beside them as a
+fallback for loading. 1.0.74 took "the IFC is at hand" as leave to convert it for grids: Operan's portal then
+downloaded and converted a 259 MB IFC (26.5 s) for each gridded model, the very cost the server bakes to spare. Now a
+`fragments` open (and that .frag kept in the cache as it came: an entry with no annotations part) draws its grids
+from the .frag; the IFC is fetched for them only with `gridsFromIfc` (`open` or `createViewer`, default false). The
+viewer's own cache entries keep the rule above. Canary `lib-grids-host-frag`: no request for the IFC, fresh or from
+the cache; with `gridsFromIfc`, converted.
+
+**What the fallback reads, per fragments version.** The `ThatOpenGrid` item's `curve` is flat numbers in the grid's
+own metres, `transform` takes them into the viewer's frame with the coordination shift. How the numbers make points
+depends on the writer (read from the packed npm builds of 3.4.3 to 3.6.2, review T22 M1). The .frag's metadata names it
+from 3.4.8 on (`version`); 3.4.3, 3.4.5, 3.4.6 and 3.4.7 stamp nothing (there is no 3.4.4):
+- **3.4.8 to 3.6.2** (stamped): always x, y, z (a 2D point gets z 0); the data also has `guid` and `unsupportedAxes`,
+  and in 3.6.2 the grid's `name`, which the reader takes.
+- **3.4.5 to 3.4.7** (unstamped): also always x, y, z, with the same keys as 3.4.3 and no `unsupportedAxes`.
+- **3.4.3**: each point's coordinates as the file has them: x, y for a 2D point (IfcGridAxis WR1, Dim = 2, and what
+  Revit writes: IfcIndexedPolyCurve over an IfcCartesianPointList2D), x, y, z for a 3D one. 1.0.74 read every curve
+  as triples, so a Revit grid from the server came out as one point an axis and was dropped without a word, while the
+  # showed: the portals' bug (T21).
+- **How the reader decides** (`grids.js` `pointLayout`, once per .frag, since one writer wrote every curve): a stamp
+  from 3.4.8 to 3.6.2 → triples. No stamp: a curve count that is not a multiple of 3 cannot come from a triple writer,
+  so it is 3.4.3, read curve by curve (even → pairs, else triples); every count a multiple of 3 with every third number
+  0 (the z of a 2D point) → triples (3.4.5 to 3.4.7; a 3.4.3 .frag whose only axes are 3D 2-point polylines at z 0 reads the same either way); every count
+  a multiple of 3 with some z not 0 → every grid refused, "cannot tell how fragments wrote its points", not
+  guessed (the two cases it still gets wrong are below). A stamp newer than 3.6.2 is read as triples only when its numbers pass the same test, else refused. 1.0.75's
+  first cut (a281e1c) took every unstamped .frag as 3.4.3, which drew every axis of a 3.4.7 bake 190 to 390 m off.
+- All keep only IfcPolyline and IfcIndexedPolyCurve, through their points (up to 3.4.8 Segments ignored, so
+  arcs drawn straight; 3.6.2 follows Segments and leaves an axis with an arc out, listed). No writer
+  before 3.4.8 records what it skipped, so for an unstamped .frag `gridReport()` says `complete: false` (with a
+  `note`) and the console line ends "the list may be incomplete" (review T22 S1). In 3.4.3 a single untagged axis (or
+  any trouble) also makes it store no grid at all for the model; 3.4.3 and 3.4.8 both take an inch written in millimetres as millimetres (the curve unscaled).
+- **Limits, not knowable from the stored data:** a grid without an ObjectPlacement (fragments puts it at the
+  identity), the axes an unstamped writer skipped, and a 3.4.3 .frag whose every curve count is a multiple of 3 with
+  some z not 0 (refused, as above).
+- **Drawn wrong, not refused** (both readings fit the numbers; review T26, both rare):
+  - L1: a 3.4.3 .frag with no 2-point axis anywhere, every curve count a multiple of 6 and every third number 0
+    (3-point axes with x2 = y3 = 0, say) reads as triples. Revit writes 2-point axes, whose 4 numbers force pairs.
+  - L2: a 3D axis in a 3.4.3 .frag beside a 2D one reads as pairs (its 6 numbers as 3 wrong points, z 0 or not):
+    the 2D axis's 4 numbers mark the .frag as 3.4.3, and every even count is then pairs. A 3D axis breaks
+    IfcGridAxis WR1 (Dim = 2).
+- **Never "a grid" with nothing drawn:** an axis that does not come out as two points is refused, a grid with no axis
+  drawn is refused and not counted; `gridReport()` counts drawn `grids` and `axes`. With nothing drawn the model gets
+  no #, and the report and console say why (canary: a 3.4.3 .frag that stored 0 of its 2 grids).
+- Checked: `test/grids.test.mjs` compares every point of every axis of `grids-revit-ifc4.ifc` baked by 3.4.3 and by
+  3.4.8 (one grid per storey, Revit's 2D curves, a 3D polyline) with the IFC path, to 1e-5 m, and the copies and the
+  storey rule on that path; the canary does the same in the scene. No grid of a
+model without one costs a conversion. **Grids off costs nothing** (review S2): while they are off (the library's
+default) such an entry is put up as it is, with no grid work at all; turning them on (`setShowGrids`, the #) finds
+out then, and converts the IFC again in the background, in the opens' queue, for the grids alone - the model on
+screen stays - and re-caches it. With the # on the rail, its .frag's grid items are counted at once (no conversion),
+so the # shows for a model that has a grid to turn on. Canary `lib-grids-cache-cases`, all four cases, the fallback's
+axis against ours in the scene (2e-8 m), and grids off: no conversion until turned on.
+
+**Copies of one grid count once.** Revit writes one grid per storey, every axis repeated (UK0040208: 11 x 23).
+Grids with the same tags on the same lists and the same axes in plan within 1 mm (`gridCopies`) are one set: with no
+level cut the lowest is drawn, at its own elevation; under a level cut (the Plan cut, a box's top: a clipping plane
+facing down) the copy of the storey in view: the highest at least 1 mm BELOW the cut (`hiddenCopies`), never one the
+cut clips away (review S1: a cut 3 cm under Level 1 had chosen Level 1 and showed no grid). Grids that are not
+copies are all drawn. Decided by the orchestrator for the user (2026-12-16: "decide, do not ask").
+
+**What the schema says and what is done** (IFC2X3, IFC4, IFC4X3_ADD2, checked against IfcOpenShell 0.8.5's
+compiled schemas and WHERE rules; buildingSMART's pages refuse automated fetches):
+
+- The geometry is the axes' (`IfcGridAxis.AxisCurve`, 2D in the grid's own xy-plane, WR1), placed by the grid's
+  `ObjectPlacement`; the grid's own Representation (FootPrint, GeometricCurveSet) repeats them and is not read.
+  Attributes are read by name: IfcGrid has 10 in IFC2X3, 11 in IFC4 (`PredefinedType`), and in IFC4X3 sits under
+  IfcPositioningElement.
+- The placement is required in all three (IFC2X3 `IfcGrid.WR41`, IFC4 `IfcGrid.HasPlacement`, IFC4X3
+  `IfcPositioningElement.HasPlacement`): a grid without one is **refused**, not drawn at the origin. Only
+  IfcLocalPlacement chains are followed, by web-ifc's own `GetWorldTransformMatrix` (the transform its geometry is
+  placed with; it handles IfcAxis2Placement2D), then the length unit and web-ifc's coordination matrix exactly as for
+  the annotations. A chain holding an IfcGridPlacement or an IfcLinearPlacement is refused (web-ifc itself logs
+  "unexpected placement type" for IfcGridPlacement and places nothing by it).
+- `SameSense = .F.` reverses the axis's points. Curves read: IfcPolyline, IfcIndexedPolyCurve (line and arc
+  segments), IfcTrimmedCurve on an IfcLine or IfcCircle (by point or parameter as MasterRepresentation prefers,
+  SenseAgreement honoured, circle parameters in the file's plane angle unit), a whole IfcCircle, IfcCompositeCurve,
+  IfcOffsetCurve2D (positive Distance to the left of its basis, corners mitred). Others (IfcEllipse, B-splines, 3D
+  offset curves) are refused per axis, with the reason, in the console and in `gridReport()` / the `grids` event.
+- IfcLine is unbounded. It is drawn over the span of the grid's other axes projected on it, plus a tenth at each end;
+  with no bounded axis in its grid it is refused.
+- IfcMapConversion and the context's WorldCoordinateSystem / TrueNorth are not applied, as web-ifc does not apply
+  them to the geometry: grid and model stay together, also beside another model. Checked on the reviewer's t2, whose
+  WCS is at (500, 200) m: web-ifc's columns stand at the positions without it, and so do the grids.
+- Containment (IfcRelContainedInSpatialStructure) is reported, not used for position. Revit 2027 (IFC4X3) writes one
+  grid per storey, placed relative to the building: those copies are drawn once (above).
+
+**Checked**: `test/grids.test.mjs` on three hand-made files (IFC2X3 mm, IFC4 m and degrees, IFC4X3 feet), each axis's
+end points written out by hand, and web-ifc's own column meshes standing on the drawn intersections with and
+without COORDINATE_TO_ORIGIN; on the reviewer's four (`test/fixtures/grids-review`, each with its `expected.json`:
+a 4-level chain turned 135°, SameSense, a missing tag, a radial grid in degrees, an unbounded IfcLine, an
+IfcVector magnitude, an offset curve, a non-identity WCS, feet with one grid per storey, a triangular W family, a
+grid with no placement, a 2D absolute placement, a full ring); fragments' stored axes against ours where both read
+them; `node viewer/tools/grids.mjs <ifc>` matched IfcOpenShell's placement on all 506 axis end points of a real Revit
+model to 0.4 µm.
+
+**Arcs** are cut into chords no further than 2 mm from the true curve (`ARC_SAG_M`), and never fewer than 64 a full
+circle (review N1: 64 alone sagged 1.8 cm at r = 15 m). **Units**: a conversion-based unit's factor is taken in
+its UnitComponent, prefix included (review N4, shared with the annotations: an inch written as 25.4 MILLI METRE is
+0.0254 m), which is how web-ifc places the geometry (checked: such a column at 100 in stood at 2.54 m).
+**Composite axes**: IfcCompositeCurve segments in order, each by its SameSense; an IFC4X3 IfcCurveSegment (a placed
+stretch of its parent) is refused with that reason, not drawn from its ParentCurve (review N5). **Console**:
+fragments' own grid reader warns about every axis it cannot draw on each conversion; those lines are held back in
+the conversion and summed up in one of ours (review N3).
+
+**Shown**: every axis as a teal chain line (readable on both backgrounds; black would follow the theme's inversion
+and blue is the selection's), its tag bold in a circle just past each end, lying level and reading along world X (an end that another tagged
+axis shares, a radial grid's centre, is left untagged: review N2), drawn by the
+annotations' own drawing (`gridsToViewer` -> `drawAnnotations`) and never asked by a click (no hit), so picking,
+measuring and snapping are untouched. A grid follows its model (hidden, closed) and the section cut (global clipping
+planes).
+
+**On and off**: the app passes `grids: "on"`: the rail's # is lit and shows only while an open model has a grid, and
+a person's own on or off is kept (localStorage `mv-grids`) like the i's. The library's default is `false`, no #
+and nothing drawn, so a portal that upgrades gets nothing new unasked; `grids: true | "on"` and `setShowGrids(on)`
+turn them on.
+
+**Not done.** IfcGridPlacement and IfcLinearPlacement are refused rather than computed. A bare `.frag` (no IFC, no
+section of ours) shows only fragments' straight axes, and a grid fragments put at the identity for want of a
+placement cannot be told from the stored data.
+

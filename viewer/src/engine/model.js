@@ -14,6 +14,7 @@ import { RenderedFaces } from "@thatopen/fragments";
 import { cssColour } from "./colour.js";
 import { ASSOCIATION_QUERY, ITEM_QUERY, associationIds, associationNode, describe } from "./props.js";
 import { drawnClasses } from "../filter.js";
+import { foldClasses, foldOf } from "./assembly.js";
 
 /** How far a tint moves each material's colour toward it: the look operan-pulse-portal's discipline tint had. */
 export const TINT_STRENGTH = 0.35;
@@ -64,6 +65,14 @@ export function wrapModel(model, engine) {
 
   /** What setHidden has hidden, as local ids. */
   let hiddenNow = new Set();
+  /** What select has drawn as selected, as local ids. */
+  let selectedNow = new Set();
+  /**
+   * The textures drawn over this model's bodies (../texture-view.js), or null: they follow what is
+   * hidden, and step aside where the item is drawn in a colour (selected, painted, ghosted).
+   */
+  let textures = null;
+  const coverTextures = () => textures?.setCovered(new Set([...painted.keys(), ...selectedNow]));
   /** The host's colours (viewer.setGuidColours): localId -> { colour: THREE.Color, opacity }. */
   let painted = new Map();
   /** A solid colour over an item: a host's meaning, so its material's own transparency does not count. */
@@ -156,6 +165,20 @@ export function wrapModel(model, engine) {
   }
 
   let places = null;
+  /** The assemblies (./assembly.js foldOf): known once the places are read; none until then. */
+  let fold = { partsOf: new Map(), assemblyOf: new Map() };
+  /** `ids` with the parts of those that are assemblies: what draws them. */
+  const withParts = (ids) => {
+    const out = [];
+    for (const id of ids) {
+      out.push(id);
+      const parts = fold.partsOf.get(id);
+      if (parts) {
+        out.push(...parts);
+      }
+    }
+    return out;
+  };
   async function readPlaces() {
     const where = new Map();
     const containers = new Set();
@@ -179,7 +202,10 @@ export function wrapModel(model, engine) {
       }
     };
     try {
-      walk(await model.getSpatialStructure(), "", null, null);
+      const tree = await model.getSpatialStructure();
+      walk(tree, "", null, null);
+      // A curtain wall and its parts (./assembly.js): one element, drawn by its parts.
+      fold = foldOf(tree);
     } catch (error) {
       // A model without one, or one fragments will not hand over: nothing stands anywhere.
       console.warn("spatial structure", error);
@@ -257,8 +283,12 @@ export function wrapModel(model, engine) {
     /** Draws the item `localId` as selected: in `color`, solid and from both sides. */
     async select(localId, color) {
       // A highlight does not replace what is already on the item (lib-guid-colours); unselect puts that back.
-      await clearHighlight([localId]);
-      await model.highlight([localId], solid(color));
+      // A curtain wall is lit as its parts: it has no geometry of its own.
+      const ids = withParts([localId]);
+      await clearHighlight(ids);
+      await model.highlight(ids, solid(color));
+      selectedNow = new Set(ids);
+      coverTextures();
     },
 
     /**
@@ -267,9 +297,12 @@ export function wrapModel(model, engine) {
      * of the whole model would take the others' off.
      */
     async unselect(localId) {
-      await clearHighlight([localId]);
-      await applyTint([localId]);
-      await applyPainted([localId]);
+      const ids = withParts([localId]);
+      await clearHighlight(ids);
+      await applyTint(ids);
+      await applyPainted(ids);
+      selectedNow = new Set([...selectedNow].filter((id) => !ids.includes(id)));
+      coverTextures();
     },
 
     /**
@@ -283,7 +316,7 @@ export function wrapModel(model, engine) {
       const next = new Map();
       for (const { ids, colour, opacity = 1 } of groups) {
         const shared = { colour: cssColour(colour), opacity };
-        for (const id of ids) {
+        for (const id of withParts(ids)) {
           next.set(id, shared);
         }
       }
@@ -291,6 +324,7 @@ export function wrapModel(model, engine) {
       const same = (a, b) => a && a.opacity === b.opacity && a.colour.equals(b.colour);
       const changed = [...next.keys()].filter((id) => !same(painted.get(id), next.get(id)));
       painted = next;
+      coverTextures();
       if (left.length > 0 || changed.length > 0) {
         await engine.whole(async () => {
           if (left.length > 0) {
@@ -312,9 +346,17 @@ export function wrapModel(model, engine) {
      * coordinates is placed by (src/pointcloud/clouds.js).
      */
     async frame() {
-      const coordination = await model.getCoordinationMatrix();
+      const coordination = await this.coordination();
       model.object.updateMatrixWorld(true);
       return model.object.matrixWorld.clone().multiply(coordination);
+    },
+
+    /**
+     * web-ifc's coordination matrix, which fragments keeps with the model: the move to the origin
+     * its conversion made, IFC coordinates (metres, Y up) to the model's own (a THREE.Matrix4).
+     */
+    async coordination() {
+      return model.getCoordinationMatrix();
     },
 
     /** Shows the whole model, or hides it (and it is not picked while hidden). */
@@ -430,11 +472,14 @@ export function wrapModel(model, engine) {
     },
 
     /** Shows everything except `hidden` (a Set of local ids). Hidden items are not picked either. */
-    async setHidden(hidden) {
+    async setHidden(given) {
+      // A curtain wall hidden is its parts hidden.
+      const hidden = new Set(withParts([...given]));
       // Only what changes: showing everything first would show it, between the two calls.
       const show = [...hiddenNow].filter((id) => !hidden.has(id));
       const hide = [...hidden].filter((id) => !hiddenNow.has(id));
       hiddenNow = new Set(hidden);
+      textures?.setHidden(hiddenNow);
       if (show.length > 0 || hide.length > 0) {
         await engine.whole(async () => {
           if (show.length > 0) {
@@ -454,7 +499,72 @@ export function wrapModel(model, engine) {
      * narrowed to the items with geometry (BESLUT 15).
      */
     async classes() {
-      return drawnClasses(await model.getItemsOfCategories([/.*/]), await model.getItemsIdsWithGeometry());
+      const found = await model.getItemsOfCategories([/.*/]);
+      const drawnNow = await model.getItemsIdsWithGeometry();
+      places ??= readPlaces();
+      await places;
+      // A curtain wall is one element, its mullions and panels none of their own (./assembly.js).
+      return foldClasses(drawnClasses(found, drawnNow), found, fold, drawnNow);
+    },
+
+    /**
+     * What fragments' importer stored about the model's grids: `{ items }` the
+     * IFCGRID items, `{ stored }` the parsed `ThatOpenGrid` data (src/grids.js
+     * gridsFromStored), `{ version }` the fragments version that wrote the .frag (null
+     * before 3.4.8, which stamped none; grids.js pointLayout then tells 3.4.3 from 3.4.5 to 3.4.7). Read from the items, not through getGrids(), whose
+     * dispose threw in 3.4.8 (engine_fragment #364, fixed in 3.6.2).
+     */
+    async storedGrids() {
+      const found = await model.getItemsOfCategories([/^IFCGRID$/i, /^ThatOpenGrid$/]);
+      const ids = (key) => Object.entries(found).filter(([name]) => name.toUpperCase() === key).flatMap(([, list]) => list);
+      const items = ids("IFCGRID").length;
+      const stored = [];
+      const dataIds = ids("THATOPENGRID");
+      if (dataIds.length > 0) {
+        for (const item of await model.getItemsData(dataIds, { attributesDefault: false, attributes: ["data"], relationsDefault: { attributes: false, relations: false } })) {
+          try {
+            stored.push(JSON.parse(item.data?.value ?? "null"));
+          } catch {
+            // A grid fragments could not write is one it could not draw either.
+          }
+        }
+      }
+      // Which fragments wrote it: 3.4.8 and later stamp their version into the metadata; earlier ones nothing (grids.js pointLayout).
+      let version = null;
+      try {
+        version = (await model.getMetadata())?.version ?? null;
+      } catch {
+        // No metadata: an older writer.
+      }
+      return { items, stored: stored.filter(Boolean), version };
+    },
+
+    /**
+     * Textures drawn over this model's bodies (../texture-view.js drawTextures), or null to let
+     * go of them: from now on they are hidden with their items and step aside for a colour.
+     */
+    attachTextures(view) {
+      textures?.dispose();
+      textures = view ?? null;
+      textures?.setHidden(hiddenNow);
+      coverTextures();
+    },
+    /** The textures drawn over this model, or null: for the bench. */
+    get textures() {
+      return textures;
+    },
+
+    /** The element a drawn item is: its curtain wall where it is a part of one, else itself. */
+    elementOf(localId) {
+      return fold.assemblyOf.get(localId) ?? localId;
+    },
+
+    /** `localIds` with the parts of those that are curtain walls: what draws them. */
+    withParts,
+
+    /** The local ids that draw `guids`: theirs, and a curtain wall's parts. */
+    async drawnIdsOf(guids) {
+      return withParts((await model.getLocalIdsByGuids(guids)).filter((id) => id !== null && id !== undefined));
     },
   };
 }

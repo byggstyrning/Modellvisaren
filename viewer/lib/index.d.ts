@@ -33,12 +33,16 @@ export type ModelSource = (ModelData | { fragments: ModelData }) & {
   id?: string | number;
   /** The cache's key for this file; include FORMAT and whatever says the file changed. */
   cacheKey?: string;
+  /** With `fragments` and an IFC: read this model's grids from the IFC (converting it) rather than the .frag. Overrides the viewer's `gridsFromIfc`. */
+  gridsFromIfc?: boolean;
   /** Bytes per slice the model is read in (default 32 MiB). */
   slice?: number;
   /** Leave the camera and a cut as they are when this model comes in, instead of framing them all. */
   keepView?: boolean;
   /** False: this model's IfcSpace is not drawn, whatever the viewer's `showSpaces` says. */
   showSpaces?: boolean;
+  /** Where an IfcImageTexture's file is looked for (its URL resolved against this); `url` when omitted. */
+  base?: string;
 };
 
 /**
@@ -106,6 +110,34 @@ export interface ViewerOptions {
   drawSelection?: boolean;
   /** Show an open's progress in the view (default true). Off when you show it yourself. */
   progress?: boolean;
+  /**
+   * The rail's "i" (default true): while it is on, a click shows the element's attributes and
+   * property sets (folded) in a panel top left. "open" starts it on; false leaves the button out.
+   * A person's own on or off (the i, the panel's ×) is remembered per origin (localStorage "mv-info")
+   * and wins over this default at the next start.
+   */
+  info?: boolean | "open";
+  /**
+   * The model's grid lines (IfcGrid: every axis as a chain line, its AxisTag in a circle at both ends) and the
+   * rail's # that turns them on and off. false (default): neither, nothing new is drawn. true: the # with the
+   * lines off; "on": the # with them on. The # shows only while an open model has a grid. A person's own on or off
+   * (the #) is remembered per origin (localStorage "mv-grids") and wins over this default at the next start.
+   * `setShowGrids` draws them or not whatever this says. Read from the IFC while it converts. A .frag the host
+   * hands over (`fragments`, with or without an IFC beside it) draws the straight axes fragments stored in it, read
+   * as its writer wrote them (x, y from 3.4.3; x, y, z from 3.4.5 on, told by the version stamp or, for the unstamped
+   * 3.4.5 to 3.4.7, by the numbers; refused, not guessed, when they cannot tell), and says in the console and in
+   * `gridReport()` which axes and grids it could not draw (`complete: false` when the writer, being older than 3.4.8,
+   * does not list the axes it left out); the IFC beside it is NOT fetched for grids unless `gridsFromIfc`. A cache entry of the
+   * viewer's own made before grids were read is converted again for them only once grids are on, and only if its
+   * .frag holds a grid.
+   */
+  grids?: boolean | "on";
+  /**
+   * For a .frag the host hands over with its IFC beside it: read the grids from the IFC (that model is converted
+   * once, in the browser, and cached) instead of drawing what the .frag stores. Default false: a .frag is never
+   * converted for its grids. `open({ gridsFromIfc })` says it for one model. 1.0.74 converted the IFC.
+   */
+  gridsFromIfc?: boolean;
   /**
    * The home view: a fresh open goes there instead of staying fitted, and the house on the rail
    * (shown only with a home) and H go back to it. See {@link CameraView}.
@@ -207,8 +239,38 @@ export interface SectionBoxExtent {
   halfSize: [number, number, number];
 }
 
+/** An axis or a grid not drawn, and why (an unread curve type, no placement, a placement on another grid ...). */
+export interface GridRefusal {
+  id: number | null;
+  grid?: number | null;
+  name?: string;
+  tag?: string | null;
+  list?: "U" | "V" | "W" | null;
+  reason: string;
+}
+
+export interface GridReport {
+  id: string | number;
+  /** The grids DRAWN: a grid none of whose axes could be drawn is not counted (it is among `refused`). */
+  grids: number;
+  /** The axes drawn. 0 means nothing is on screen for this model, and no # is offered for it. */
+  axes: number;
+  refused: GridRefusal[];
+  /** "fragments" when the grids are drawn from what a host's .frag stores (fragments' straight axes), not read from the IFC. */
+  fallback: "fragments" | null;
+  /**
+   * False when `refused` may not name every axis left out: a .frag written before fragments 3.4.8 (no version stamp)
+   * does not list the axes it dropped (curved, trimmed, offset). True for grids read from the IFC and for a stamped .frag.
+   */
+  complete: boolean;
+  /** Why `complete` is false, in words; null when it is true. */
+  note: string | null;
+}
+
 export interface ViewerEvents {
   ready: { format: string };
+  /** A model with grids was put up: how many, what was not drawn and why (see {@link GridReport}). */
+  grids: GridReport;
   /** The section box was turned on, moved, resized or turned off. `box` is where it is (min and max in its own frame, see {@link SectionBoxExtent}). */
   "section-box": { on: boolean; box: SectionBoxExtent | null };
   /** Isolera was pressed, or isolate() called: the elements that alone are drawn, or null. */
@@ -217,6 +279,8 @@ export interface ViewerEvents {
   hidden: { guids: string[] };
   /** A length measured (setMeasureMode): metres, and its two ends in the scene. */
   measure: { length: number; from: [number, number, number]; to: [number, number, number] };
+  /** Referens turned on or off (the section tool, or setReference). */
+  reference: { on: boolean };
   progress: { id: string | number; share: number };
   opened: { id: string | number; name: string; from: "ifc" | "cache" | "fragments" };
   /** A point cloud is on screen (openPointCloud): its preview, or the cloud itself. */
@@ -354,6 +418,10 @@ export interface Viewer {
    * and so does `follow: false` (a pick clicked in the 3D view, which is already inside what is isolated).
    */
   setBoxTarget(guids: readonly string[] | null, options?: { follow?: boolean }): Promise<boolean>;
+  /** Referens: what showOnlyGuids leaves out drawn as it is, as reference, instead of hidden; what it names marked in blue. */
+  setReference(on: boolean): Promise<void>;
+  /** Referens is on. */
+  readonly reference: boolean;
   /**
    * Puts the section box around these elements. False when no model holds any. `orient` (default the `boxOrient`
    * option, else 0) turns it; `margin`, `top`, `bottom` replace boxMargin, boxTop, boxBottom for this box (a `margin`
@@ -385,6 +453,12 @@ export interface Viewer {
   clearSelection(): Promise<void>;
   setTheme(theme: "dark" | "light"): void;
   setShowSpaces(on: boolean): void;
+  /** Draws the open models' grid lines (IfcGrid), or not, with or without the rail's # (`grids`). Not remembered. */
+  setShowGrids(on: boolean): void;
+  /** Whether an open model has a grid to draw. */
+  hasGrids(): boolean;
+  /** Per open model with grids: how many, the axes or grids not drawn and why, and `fallback: "fragments"` when only fragments' stored axes were at hand. */
+  gridReport(): GridReport[];
   /** Listens; returns the function that stops listening. */
   on<K extends keyof ViewerEvents>(type: K, listener: (detail: ViewerEvents[K]) => void): () => void;
   /** For drawing things of your own in the view, with the exported THREE. */
@@ -395,6 +469,11 @@ export interface Viewer {
   readonly renderer: ThreeModule.WebGLRenderer;
   /** camera-controls. Advanced: the viewer changes its buttons and limits by navigation mode. */
   readonly controls: unknown;
+  /**
+   * Call after moving the container into another window of the same origin, or back (a pop-out): drags, keys and
+   * the context menu are heard on that window from then on. Models, camera and WebGL context stay.
+   */
+  moved(): void;
   /** Frees the WebGL context and the workers and removes the viewer from its container. */
   destroy(): Promise<void>;
   /** Unstable internals for tests. Not part of the API. */

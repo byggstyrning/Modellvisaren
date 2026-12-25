@@ -173,6 +173,10 @@ box. `boxArrows: { visible, pixels }` (a `createViewer` option) and `viewer.setB
 that, also while a box is on. Hidden arrows leave the box cutting and outlined, with nothing to grab (a small preview
 window, say, that shows them when maximized). A box placed later keeps the setting.
 
+*Referens*, beside *Isolera*, is there while `showOnlyGuids` shows part of the models: the rest is then drawn as it is
+instead of hidden, as reference, and the part marked in blue (under `setGuidColours`) - to see whether something left out should be there too. `viewer.setReference(on)`
+turns it from the host, `viewer.reference` says whether it is on, and `reference` says `{ on }` when it changes.
+
 A host that
 shows the selection through its own colours creates it with `drawSelection: false`: a click still gives `select`, but
 draws nothing over them.
@@ -233,7 +237,7 @@ Everything the viewer draws is under `.mv-root`, and its colours are CSS custom 
 }
 ```
 
-Any CSS colour works in them, also for `setGuidColours` and `setModelTint`. The tokens are `--mv-surface`, `--mv-border`, `--mv-text`, `--mv-muted`, `--mv-hover`, `--mv-accent` (also the
+Any CSS colour works in them, also for `setGuidColours` and `setModelTint`. The tokens are `--mv-surface`, `--mv-border`, `--mv-text`, `--mv-muted`, `--mv-hover`, `--mv-scroll` (the panels' scrollbar thumb), `--mv-accent` (also the
 section cut's colour), `--mv-on-accent`, `--mv-selection` (the picked element), `--mv-shadow`, `--mv-radius` and
 `--mv-font`. `theme: "light" | "dark"` (or `setTheme`) picks their defaults. The view itself has no background
 and no grid, so your page shows through: give the container the background you want behind the model.
@@ -245,8 +249,45 @@ and no grid, so your page shows through: give the container the background you w
   and never otherwise: an idle viewer costs no GPU.
 - **Its own controls**: the section tool bottom left (*Plan* and *Klicka yta*, with **+** for one more face cut); the rail top right with the
   filter, fit (also `F`) and the *Lager* panel (each model and point cloud shown or hidden, the same as
-  `setModelVisible`); and, while a model opens, its progress top centre (`progress: false` when you show
+  `setModelVisible`); the *i*, which while lit shows the clicked element's attributes and folded property
+  sets in a panel top left (the same item `select` carries; `info: "open"` starts it open, `info: false` leaves it out; a person's own on or off is
+  remembered per origin, localStorage `mv-info`, and wins at the next start); the *#* for the model's grid lines, only with
+  `grids: true` or `"on"` (below); and, while a model opens, its progress top centre (`progress: false` when you show
   it yourself).
+- **Grid lines (IfcGrid), off unless asked for.** `grids: true` puts the *#* on the rail (lines off until it is pressed),
+  `grids: "on"` the same with the lines on; the default `false` draws none and shows no button, so upgrading draws
+  nothing new. `setShowGrids(on)` draws them or not from code, with or without the *#*; `hasGrids()` says whether an
+  open model has one. Every IfcGridAxis is a teal chain line where the grid's placement puts it, at the grid's own
+  elevation (a model with a grid per storey shows each at its storey), with its tag in a circle at both ends. They are
+  never picked, measured or snapped to; they go with their model (hidden, closed) and are cut by the section like the
+  model. Copies of one grid (Revit writes one per storey) are drawn once: the lowest, or under a level cut the
+  storey's in view. Read from the IFC while it converts. A cache entry made before that is converted again only when
+  its `.frag` holds a grid, and only once grids are on: with grids off (the default) no model is converted for them (a fresh conversion reads them anyway, at no extra cost).
+- **A `.frag` you hand over draws the grids it stores, and the IFC beside it is not fetched for them.** `open({ fragments,
+  url })`: the straight axes fragments wrote into the `.frag` are drawn, read as its writer wrote them (fragments 3.4.3,
+  the server converters' version, writes 2D points as pairs; 3.4.5 and later as triples; an unstamped .frag whose
+  numbers cannot tell which is refused, not guessed), in the same place as from the IFC. Two rare 3.4.3 cases are still
+  drawn wrong without a word: a .frag with no 2-point axis whose every axis count is a multiple of 6 with every third
+  number 0, and a 3D axis beside 2D ones (docs/BESLUT.md 32, *Limits*).
+  What fragments left out (arcs, lines, offset curves; a grid it could not read) is not drawn and is said: the console,
+  `gridReport()` (`grids` and `axes` count what is drawn; `complete: false` when the writer, older than 3.4.8, does not
+  list what it left out) and the `grids` event; with nothing drawn, no *#*. To have a
+  model's grids read from its IFC instead (converted once in the browser, then cached), pass `gridsFromIfc: true` to
+  `open` or to `createViewer`. **Changed after 1.0.74**: 1.0.74 converted the IFC for grids whenever one was beside a `.frag`;
+  a host that wants that now says `gridsFromIfc: true`. What is read and what is refused: docs/BESLUT.md 32.
+- **Textures stored in the IFC.** An `IfcTriangulatedFaceSet` with an `IfcIndexedTriangleTextureMap` is drawn with
+  its image, repeating by its texture coordinates, the right way up: an `IfcBlobTexture` (PNG or JPEG, inside the
+  file), or an `IfcImageTexture` whose file is fetched beside the IFC (`base` on the open, else its `url`; with
+  neither, or a file that will not load, the style's colour). The item stays what it was: picked, selected, hidden,
+  isolated, coloured and cut as before; while it is drawn in another colour (selected, `setGuidColours`, a ghost)
+  that colour shows instead of the image. One image is decoded and uploaded once however many items use it, and all
+  its items are one draw call. Read from the IFC while it converts, like the grids: **a `.frag` you hand over has
+  none**. `FORMAT` is unchanged, so a cache entry made by an earlier version still opens from the cache; after it is
+  on screen the IFC is scanned in the background for a texture map's name (one slice at a time, no parse; 1.34 GB
+  took 5.2 s), only a model that has one has its textures read (web-ifc alone, no conversion), and the answer is
+  written into the entry, so it happens once. Not drawn,
+  in the colour and said once in the console: `IfcTextureMap` on `IfcFace` bodies, `IfcPixelTexture`, other raster
+  formats; a `TextureTransform` is not applied.
 
 ## Point clouds
 

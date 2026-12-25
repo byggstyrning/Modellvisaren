@@ -7,7 +7,7 @@
 
         . .\tools\dev_drive.ps1
         Start-Mv                        # starts "Modellvisaren (dev)", on the second monitor when there is one
-        Select-Mv NavSheet              # the Ritning tab (AutomationIds are in the XAML)
+        Select-Mv NavSheet              # the QTO tab (AutomationIds are in the XAML)
         Switch-Mv PaneModel             # a ToggleButton
         Choose-Mv SheetChoice SheetChoiceModel
         Invoke-Mv CloseSheet            # a Button
